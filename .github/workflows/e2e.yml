@@ -18,18 +18,24 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-      - name: Start Postgres + MinIO
+      - name: Start Postgres + S3
         run: docker compose -f db/docker-compose.yml up -d
       - name: Install tooling
         run: sudo apt-get update && sudo apt-get install -y postgresql-client psmisc iproute2
-      - name: Wait for Postgres
+      - name: Wait for Postgres + S3
         run: |
           for i in $(seq 1 30); do
-            if docker compose -f db/docker-compose.yml exec -T postgres pg_isready -U postgres -d go_util >/dev/null 2>&1; then
-              echo "postgres ready"; break
+            if docker compose -f db/docker-compose.yml exec -T postgres pg_isready -U postgres -d go_util >/dev/null 2>&1 \
+               && curl -fsS http://127.0.0.1:9000/health >/dev/null 2>&1; then
+              echo "postgres and s3 ready"
+              exit 0
             fi
             sleep 2
           done
+          docker compose -f db/docker-compose.yml logs
+          exit 1
+      - name: Ensure bucket provisioned
+        run: docker compose -f db/docker-compose.yml run --rm createbuckets
       - name: e2e
         run: make e2e
       - name: Tear down

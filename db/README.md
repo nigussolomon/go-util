@@ -1,6 +1,6 @@
 # Local database stack
 
-PostgreSQL 16 and MinIO (S3-compatible), plus a one-shot `createbuckets` job
+PostgreSQL 16 and RustFS (S3-compatible), plus a one-shot `createbuckets` job
 that creates the bucket named by `S3_BUCKET` (default `go-util`).
 
 ```bash
@@ -13,8 +13,8 @@ make db-down      # containers stop; volumes are preserved
 | Service | Port | Notes |
 |---|---|---|
 | PostgreSQL | `5432` | DB/user/password from `.env` (see root `.env.example`) |
-| MinIO API | `9000` | S3 endpoint used by `go-file` |
-| MinIO console | `9001` | Web UI (root user/password from `.env`) |
+| S3 API (RustFS) | `9000` | S3 endpoint used by `go-file` |
+| S3 console (RustFS) | `9001` | Web UI (root user/password from `.env`) |
 
 `db/migrations/` and `db/seed/` hold reference SQL and seed data, added as
 features are implemented (Phase 1+).
