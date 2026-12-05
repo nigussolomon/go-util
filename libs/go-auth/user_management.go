@@ -166,7 +166,9 @@ func (s *Service) ListUsers(c *gin.Context) (userListResult, error) {
 		return userListResult{}, err
 	}
 	users := s.schema.newUsers()
-	if err := query.Order(s.schema.pkDBName + " DESC").Offset((page - 1) * limit).Limit(limit).Find(users).Error; err != nil {
+	// Distinct guards against duplicate rows (e.g. when several identifier columns
+	// match the same search term) so a page never double-counts a single user.
+	if err := query.Distinct().Order(s.schema.pkDBName + " DESC").Offset((page - 1) * limit).Limit(limit).Find(users).Error; err != nil {
 		return userListResult{}, err
 	}
 
@@ -270,16 +272,62 @@ func (s *Service) UpdateUser(c *gin.Context) (map[string]any, error) {
 	return s.userToMap(user, s.opts.UserManagement.ListFields), nil
 }
 
+// resolveActiveField returns the Go field name for the active flag, and whether the
+// consumer's user model actually declares it. When UserManagement is disabled or the
+// column is absent we degrade to "always active" so the feature is non-breaking.
+func (s *Service) resolveActiveField() (string, bool) {
+	if s.opts.UserManagement == nil {
+		return "", false
+	}
+	activeField := s.opts.UserManagement.ActiveField
+	if activeField == "" {
+		activeField = "is_active"
+	}
+	goName, ok := s.schema.resolve(activeField)
+	return goName, ok
+}
+
+// isActive reports whether a user may authenticate. Absent an active column (or
+// UserManagement being disabled) every user is considered active.
+func (s *Service) isActive(user any) bool {
+	goName, ok := s.resolveActiveField()
+	if !ok {
+		return true
+	}
+	return s.schema.boolField(user, goName)
+}
+
+// setUserActive sets the active flag when present. It is a no-op when the column is
+// not part of the consumer schema, so it is safe to call unconditionally.
+func (s *Service) setUserActive(user any, active bool) {
+	goName, ok := s.resolveActiveField()
+	if !ok {
+		return
+	}
+	_ = s.schema.setBool(user, goName, active)
+}
+
 func (s *Service) setActive(c *gin.Context, active bool) error {
 	user, err := s.userByID(convertID(s.schema, s.idParam(c)))
 	if err != nil {
 		return goerror.Keyed(http.StatusNotFound, goerror.AuthUserNotFound, nil)
 	}
-	field := s.schema.mustResolve(s.opts.UserManagement.ActiveField, "is_active")
-	if err := s.schema.setBool(user, field, active); err != nil {
+	goName, ok := s.resolveActiveField()
+	if !ok {
+		return goerror.Keyed(http.StatusInternalServerError, goerror.InternalError, nil)
+	}
+	if err := s.schema.setBool(user, goName, active); err != nil {
 		return err
 	}
-	return s.db.Save(user).Error
+	if err := s.db.Save(user).Error; err != nil {
+		return err
+	}
+	// Deactivating a user must revoke every active session so a held token/session
+	// cannot be used after the account is disabled.
+	if !active {
+		_ = s.invalidateAllSessions(user)
+	}
+	return nil
 }
 
 func (s *Service) DeleteUser(c *gin.Context) error {

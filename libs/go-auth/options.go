@@ -145,9 +145,7 @@ type OnboardingOptions struct {
 
 type RBACOptions struct {
 	DirectPermissionsKey string
-	RolesKey             string
 	UserRolesRelation    string
-	NestedRoleKey        string
 	// RequireAllPermissions controls whether Require / PermissionsMiddleware demand
 	// every listed permission (true) or any one of them (false). Defaults to true
 	// when unset (see Service.requireAllPermissions).

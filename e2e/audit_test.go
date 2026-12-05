@@ -200,8 +200,10 @@ func TestAU7_AuthEventsInTrail(t *testing.T) {
 	email := uniqueName("audit") + "@example.com"
 	registerAndVerify(email, "Example123!")
 
-	// Pull a large page of the trail and look for the auth.login event.
-	code, m, _ := req(http.MethodGet, "/api/posts/auditlogs?limit=100&page=1", adminTok(), "")
+	// Pull a large page of the (unscoped, admin-only) global trail and look for the
+	// auth.login event. The posts-scoped endpoint is now entity-locked to "post",
+	// so cross-entity auth events are only reachable through /api/auditlogs.
+	code, m, _ := req(http.MethodGet, "/api/auditlogs?limit=100&page=1", adminTok(), "")
 	if code != http.StatusOK {
 		t.Fatalf("auditlogs -> %d: %v", code, m)
 	}

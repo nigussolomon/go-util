@@ -166,6 +166,9 @@ func (s *Service[E, C, U]) setOwnershipValue(entity *E, value any) error {
 }
 
 func ownershipField(entity any, name string) reflect.Value {
+	if name == "" {
+		return reflect.Value{}
+	}
 	value := reflect.ValueOf(entity)
 	for value.Kind() == reflect.Ptr {
 		if value.IsNil() {

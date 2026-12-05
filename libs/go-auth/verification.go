@@ -103,6 +103,10 @@ func (s *Service) VerifyAccount(c *gin.Context) (Tokens, error) {
 		attempts := s.schema.intField(user, attemptsField) + 1
 		_ = s.schema.setInt(user, attemptsField, attempts)
 		if attempts >= int64(opts.MaxAttempts) {
+			// Invalidate the pending code on max attempts so it cannot be brute-forced
+			// once the lockout window expires, and lock further attempts.
+			_ = s.schema.setString(user, codeField, "")
+			_ = s.schema.setTime(user, expiresField, nil)
 			locked := now.Add(time.Duration(opts.LockSeconds) * time.Second)
 			_ = s.schema.setTime(user, lockField, &locked)
 		}

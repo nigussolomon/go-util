@@ -225,6 +225,9 @@ func (s *Service) validateToken(raw, expectedType string) (*TokenClaims, any, er
 			return nil, nil, errInvalidToken
 		}
 	}
+	if !s.isActive(user) {
+		return nil, nil, errInvalidToken
+	}
 
 	fieldName := s.accessGoName
 	if expectedType == "refresh" {
@@ -277,6 +280,9 @@ func (s *Service) validateSessionToken(claims *TokenClaims, expectedType string)
 		if !s.schema.boolField(user, verifiedField) {
 			return nil, nil, errInvalidToken
 		}
+	}
+	if !s.isActive(user) {
+		return nil, nil, errInvalidToken
 	}
 	return claims, user, nil
 }

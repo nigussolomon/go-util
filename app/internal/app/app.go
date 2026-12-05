@@ -3,11 +3,10 @@ package app
 
 import (
 	"log"
+	"net/http"
 	"os"
-	"os/signal"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -107,14 +106,16 @@ func logReset(delivery goauth.OTPDelivery) error {
 	return nil
 }
 
-// New wires every package into a single Gin engine.
-func New(cfg config.Config, db *gorm.DB) (*gin.Engine, error) {
+// New wires every package into a single Gin engine. The returned shutdown function
+// drains the async audit buffer (and any other background workers) on process exit;
+// callers should defer it so in-flight audit records are not lost.
+func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	if err := Migrate(db); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	seeds, err := Seed(db)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// e2e seam: record delivered codes so the verification gate can drive
@@ -188,7 +189,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, error) {
 		AuditSink: auditSvc,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// One audit service backs both go-crud's mutation observations and the HTTP
@@ -250,7 +251,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, error) {
 		SuperAdminPermission:       "admin.access",
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	router := gin.New()
@@ -259,24 +260,20 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, error) {
 	// X-Forwarded-For. Behind a load balancer, call SetTrustedProxies with the
 	// proxy's addresses instead of trusting arbitrary client headers.
 	if err := router.SetTrustedProxies(nil); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	router.Use(gin.Logger(), gin.Recovery())
 	// Capture requests/responses before the error handler writes, so audit rows
 	// include the actual body and status for success and failure alike.
 	router.Use(goaudit.Middleware(auditSink))
 
-	// Drain the async audit buffer on shutdown so in-flight records are not lost
-	// when the process is signalled. The sink is safe for concurrent Write after
-	// Close returns.
-	go func() {
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
-		<-ch
+	// shutdown drains the async audit buffer so in-flight records are not lost when
+	// the process exits. The caller (main) wires it to SIGINT/SIGTERM; the sink is
+	// safe for concurrent Write after Close returns.
+	shutdown := func() error {
 		_ = auditSink.Close()
-		signal.Stop(ch)
-		os.Exit(0)
-	}()
+		return nil
+	}
 	router.Use(goerror.LocalizedErrorHandler(goerror.Options{
 		Debug: cfg.Debug, DefaultLang: "en", SupportedLangs: []string{"en"},
 	}))
@@ -318,6 +315,33 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, error) {
 	postsGroup.PATCH("/:id", requireOrPass(permissionsEndpoint["update"]), postCtrl.Update)
 	postsGroup.DELETE("/:id", requireOrPass(permissionsEndpoint["remove"]), postCtrl.Delete)
 
+	// Global, unscoped audit trail (admin only). Unlike /api/posts/auditlogs (which
+	// go-crud scopes to the posts entity), this returns every entity's events —
+	// including cross-entity auth events (entity="auth") — so the security audit
+	// trail and the secret-sweep can observe login/registration activity from a
+	// single endpoint. P2-B: go-crud's scoped endpoint can no longer leak other
+	// entities, so the cross-entity view must live here.
+	api.GET("/auditlogs", authService.JWTMiddleware(), authService.Require("admin.access"), func(c *gin.Context) {
+		var query gocrud.AuditLogQuery
+		if err := c.ShouldBindQuery(&query); err != nil {
+			c.Error(goerror.Keyed(http.StatusBadRequest, goerror.CRUDInvalidFilter, nil))
+			c.Abort()
+			return
+		}
+		result, err := auditSvc.FindAll(query)
+		if err != nil {
+			c.Error(err)
+			c.Abort()
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Fetched audit logs",
+			"data":    result.Data,
+			"meta":    result.Meta,
+			"status":  "success",
+		})
+	})
+
 	gofile.RegisterRoutes(api, files)
 
 	// Persist the Authorize dialog in browser localStorage so a page refresh
@@ -325,5 +349,5 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, error) {
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler,
 		ginSwagger.PersistAuthorization(true)))
 
-	return router, nil
+	return router, shutdown, nil
 }

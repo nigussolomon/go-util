@@ -72,6 +72,9 @@ func (s *Service) validateAPIKey(c *gin.Context, raw string) (*AuthUser, error) 
 	if err != nil {
 		return nil, errInvalidToken
 	}
+	if !s.isActive(user) {
+		return nil, errInvalidToken
+	}
 	authUser := &AuthUser{
 		ID:         convertID(s.schema, key.UserID),
 		Identifier: s.schema.stringField(user, s.identifierGoName),

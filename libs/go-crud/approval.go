@@ -272,6 +272,12 @@ func approvalAfterHook(hooks ApprovalHooks, action string) func(*ApprovalHookCon
 }
 
 func (s *Service[E, C, U]) GetApproval(c *gin.Context, id any) (ApprovalView, error) {
+	// Respect EnforceOwnership: non-owner, non-bypass callers get 404 (no existence
+	// leak). Without this, any authenticated user could read another user's approval
+	// state and the field values stored in CurrentModifications.
+	if _, err := s.findForMutation(c, id); err != nil {
+		return ApprovalView{}, err
+	}
 	approval, err := s.approvalFor(id)
 	if err != nil {
 		return ApprovalView{}, goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
@@ -332,6 +338,19 @@ func (s *Service[E, C, U]) RequestModification(c *gin.Context, id any, payload R
 	approval, err := s.approvalFor(id)
 	if err != nil {
 		return nil, goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
+	}
+	// Only allow requesting modifications while the record is under review
+	// (submitted/resubmitted). Re-requesting after a final approve/reject would
+	// silently reopen a closed record.
+	permitted := false
+	for _, status := range []string{"submitted", "resubmitted"} {
+		if approval.Status == status {
+			permitted = true
+			break
+		}
+	}
+	if !permitted {
+		return nil, goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
 	}
 	previous := approval.Status
 	context := &ApprovalHookContext{ID: id, User: user, Approval: approval,
@@ -435,14 +454,12 @@ func (s *Service[E, C, U]) applyVisibleStatuses(db *gorm.DB) (*gorm.DB, error) {
 	if pipeline == nil || len(pipeline.VisibleStatuses) == 0 {
 		return db, nil
 	}
-	var rows []ApprovalStatus
-	if err := s.db.Select("entity_id").Where("entity = ? AND status IN ?",
-		s.approvalEntityName(), pipeline.VisibleStatuses).Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	ids := []string{}
-	for _, row := range rows {
-		ids = append(ids, row.EntityID)
-	}
-	return db.Where(s.pkDBName+" IN ?", ids), nil
+	// Push the visibility filter into the database as a subquery instead of loading
+	// every approval row into memory. entity_id is stored as text (the stringified
+	// primary key), so cast the entity PK to text to compare safely across integer
+	// and text PK types.
+	sub := s.db.Model(&ApprovalStatus{}).
+		Select("entity_id").
+		Where("entity = ? AND status IN ?", s.approvalEntityName(), pipeline.VisibleStatuses)
+	return db.Where("CAST("+s.pkDBName+" AS TEXT) IN (?)", sub), nil
 }

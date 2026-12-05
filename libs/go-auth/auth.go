@@ -156,6 +156,9 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 	if err := s.db.Create(user).Error; err != nil {
 		return Tokens{}, err
 	}
+	// A freshly registered account is active by default so it can authenticate
+	// immediately (unless deactivated later by an admin).
+	s.setUserActive(user, true)
 	s.setAuditUser(c, user)
 
 	if s.opts.RegisterHooks.AfterRegister != nil {
@@ -226,6 +229,10 @@ func (s *Service) Login(c *gin.Context) (Tokens, error) {
 		return Tokens{}, err
 	}
 	if !s.isVerified(user) {
+		equalizeLoginTiming(password)
+		return Tokens{}, invalidCredentials()
+	}
+	if !s.isActive(user) {
 		equalizeLoginTiming(password)
 		return Tokens{}, invalidCredentials()
 	}

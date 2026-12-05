@@ -38,7 +38,7 @@ func TestDemoAppWiresEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router, err := New(cfg, db)
+	router, _, err := New(cfg, db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestSwaggerDocsServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router, err := New(cfg, db)
+	router, _, err := New(cfg, db)
 	if err != nil {
 		t.Fatal(err)
 	}

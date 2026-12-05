@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-error"
@@ -147,15 +148,29 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	if err != nil || !exists {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileUploadNotConfirmed, nil)
 	}
+	// Ownership: only the uploader (or a bypass/admin) may finalize the upload.
+	// When no user is resolved (e.g. an unauthenticated mount), the route's own
+	// authorization is the only gate, mirroring go-crud's best-effort ownership.
+	if user := s.currentUser(c); user != nil && !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
+		return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+	}
+
 	if s.opts.Upload != nil && s.opts.Upload.MaxFileSize > 0 {
 		size, sizeErr := s.s3.ObjectSize(file.Key)
-		if sizeErr == nil && size > s.opts.Upload.MaxFileSize {
-			// Reject over-size uploads fail-closed: drop the orphaned object so it
-			// does not linger in storage, then report 413.
-			_ = s.s3.DeleteObject(file.Key)
-			return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
+		if sizeErr == nil {
+			file.Size = size
+			if size > s.opts.Upload.MaxFileSize {
+				// Reject over-size uploads fail-closed: drop the orphaned object AND the
+				// pending metadata row so neither lingers, then report 413.
+				_ = s.s3.DeleteObject(file.Key)
+				_ = s.db.Delete(&file).Error
+				return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
+			}
 		}
+	} else if size, sizeErr := s.s3.ObjectSize(file.Key); sizeErr == nil {
+		file.Size = size
 	}
+
 	file.URL = s.publicURL(file.Key)
 	file.UpdatedAt = time.Now().UTC()
 	if err := s.db.Save(&file).Error; err != nil {
@@ -234,15 +249,19 @@ func (s *Service) list(c *gin.Context, query ListQuery, userID string) (ListResu
 	}
 	order := "created_at DESC"
 	if query.OrderBy != "" {
+		// Accept camelCase (the documented DTO shape, e.g. "createdAt") and normalize
+		// to the snake_case DB column before validating, so clients are not forced to
+		// know the column naming.
+		column := camelToSnake(query.OrderBy)
 		allowed := map[string]bool{"created_at": true, "original_name": true, "size": true, "mime_type": true}
-		if !allowed[query.OrderBy] {
+		if !allowed[column] {
 			return ListResult{}, goerror.Keyed(http.StatusBadRequest, goerror.FileInvalidSort, nil)
 		}
 		direction := strings.ToUpper(query.OrderDirection)
 		if direction != "ASC" && direction != "DESC" {
 			direction = "DESC"
 		}
-		order = query.OrderBy + " " + direction
+		order = column + " " + direction
 	}
 	var files []File
 	if err := db.Order(order).Offset((query.Page - 1) * query.Limit).Limit(query.Limit).Find(&files).Error; err != nil {
@@ -251,6 +270,24 @@ func (s *Service) list(c *gin.Context, query ListQuery, userID string) (ListResu
 	meta := map[string]any{"page": query.Page, "limit": query.Limit, "total": total,
 		"totalPages": int((total + int64(query.Limit) - 1) / int64(query.Limit))}
 	return ListResult{Data: files, Meta: meta}, nil
+}
+
+// camelToSnake converts a camelCase identifier to snake_case so API consumers can
+// sort by the documented DTO field names (e.g. "createdAt") while the query hits
+// the underlying snake_case columns.
+func camelToSnake(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			b.WriteRune(unicode.ToLower(r))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func (s *Service) UpdateFile(c *gin.Context, fileID string, dto UpdateFileDTO) (*File, error) {

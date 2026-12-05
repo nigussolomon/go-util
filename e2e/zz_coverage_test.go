@@ -144,14 +144,15 @@ func truncate(s string, n int) string {
 // the admin audit-read endpoint. The audit trail is persisted server-side, so we
 // fetch it through the public API (the suite is stdlib-only and must not open a
 // direct DB connection) and scan the captured request/response/before/after
-// evidence for secret literals.
+// evidence for secret literals. It uses the unscoped global /api/auditlogs so the
+// sweep can see cross-entity auth events (whose request bodies carry passwords).
 func auditTrailDump(t *testing.T) string {
 	t.Helper()
 	var parts []string
 	page := 1
 	const limit = 100
 	for {
-		path := fmt.Sprintf("/api/posts/auditlogs?limit=%d&page=%d", limit, page)
+		path := fmt.Sprintf("/api/auditlogs?limit=%d&page=%d", limit, page)
 		code, m, raw := req(http.MethodGet, path, adminTok(), "")
 		if code != http.StatusOK {
 			t.Fatalf("audit trail fetch -> %d: %v", code, m)

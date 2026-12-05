@@ -503,7 +503,11 @@ func (s *Service) handlePermissions(c *gin.Context) {
 	permissions := []string{}
 	if s.opts.PermissionRegistry != nil {
 		for _, resource := range s.opts.PermissionRegistry.Resources {
-			permissions = append(permissions, resource.Permissions...)
+			for _, permission := range resource.Permissions {
+				// Prefix with the resource so the catalog mirrors the
+				// resource.permission strings used by BuildCRUDPermissions and RBAC.
+				permissions = append(permissions, resource.Resource+"."+permission)
+			}
 		}
 	}
 	respond(c, http.StatusOK, "Permissions fetched successfully", permissions)

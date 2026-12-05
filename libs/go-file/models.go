@@ -46,9 +46,20 @@ func GenerateStoredName(original string) string {
 	return fmt.Sprintf("%d-%s", time.Now().UnixNano(), base)
 }
 
-// GenerateS3Key joins a prefix and a stored name into an S3 key.
+// GenerateS3Key joins a prefix and a stored name into an S3 key. Prefix segments
+// are sanitized so a caller-supplied folder (e.g. "../../other") cannot escape the
+// intended directory: empty, "." and ".." segments are dropped.
 func GenerateS3Key(prefix, storedName string) string {
-	prefix = strings.Trim(strings.ReplaceAll(prefix, `\`, "/"), "/")
+	prefix = strings.ReplaceAll(prefix, `\`, "/")
+	segments := strings.Split(prefix, "/")
+	cleaned := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		if segment == "" || segment == "." || segment == ".." {
+			continue
+		}
+		cleaned = append(cleaned, segment)
+	}
+	prefix = strings.Join(cleaned, "/")
 	if prefix == "" {
 		prefix = "uploads"
 	}

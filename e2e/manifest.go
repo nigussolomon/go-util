@@ -128,7 +128,7 @@ var Manifest = []Scenario{
 	{ID: "AU4", Claims: []string{"go-audit.delete-snapshot"}, Route: "GET /api/posts/auditlogs"},
 	{ID: "AU5", Claims: []string{"go-audit.client-info"}, Route: "GET /api/posts/auditlogs"},
 	{ID: "AU6", Claims: []string{"go-audit.redaction"}, Route: "GET /api/posts/auditlogs"},
-	{ID: "AU7", Claims: []string{"go-audit.auth-events"}, Route: "GET /api/posts/auditlogs"},
+	{ID: "AU7", Claims: []string{"go-audit.auth-events"}, Route: "GET /api/auditlogs"},
 
 	// ---- go-file ----
 	{ID: "F1", Claims: []string{"go-file.upload-url"}, Route: "POST /api/files/upload-url"},

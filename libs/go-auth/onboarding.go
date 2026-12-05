@@ -13,6 +13,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// onboardingClaimsKey stores the parsed onboarding JWT claims on the request so
+// CreateUserFromOnboarding can bind the token's nonce to the specific attempt it
+// was minted for (defense against cross-account onboarding replay).
+const onboardingClaimsKey = "goauth.onboarding.claims"
+
 type OnboardingStartDTO struct {
 	Email string `json:"email" validate:"required" example:"invitee@example.com"`
 }
@@ -156,18 +161,23 @@ func (s *Service) CompleteOnboarding(c *gin.Context) (string, error) {
 }
 
 // CreateUserFromOnboarding consumes the single-purpose token and creates the user.
+//
+// Security: the invitee's identifier is taken exclusively from the authenticated
+// onboarding JWT (its subject), never from the request body. The body `email` is
+// ignored. We also verify the token's nonce matches the pending attempt id, so an
+// onboarding token minted for one invitee can never be replayed to create a
+// different user's account, and a consumed attempt cannot be reused.
 func (s *Service) CreateUserFromOnboarding(c *gin.Context) (Tokens, error) {
-	body, err := readBody(c)
-	if err != nil {
-		return Tokens{}, err
+	authUser := CurrentUser(c)
+	if authUser == nil {
+		return Tokens{}, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
 	}
-	var dto OnboardingCreateUserDTO
-	_ = json.Unmarshal(body, &dto)
-	identifier := dto.Email
+	// The invitee identity is taken exclusively from the authenticated onboarding JWT
+	// (its subject), never from the request body. The middleware sets both ID and
+	// Identifier to the token subject; fall back to ID when Identifier is unset.
+	identifier := authUser.Identifier
 	if identifier == "" {
-		if value, ok := dtoMap(body)["email"].(string); ok {
-			identifier = value
-		}
+		identifier = fmt.Sprint(authUser.ID)
 	}
 	if identifier == "" {
 		return Tokens{}, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
@@ -181,8 +191,21 @@ func (s *Service) CreateUserFromOnboarding(c *gin.Context) (Tokens, error) {
 		return Tokens{}, invalidCredentials()
 	}
 
+	// Bind the onboarding token's nonce to the specific attempt it was issued for.
+	// CompleteOnboarding sets Nonce = fmt.Sprint(attempt.ID), so a token minted for
+	// a different attempt (or a re-issued token after this one is consumed) cannot
+	// create the account.
+	if claims, ok := c.Get(onboardingClaimsKey); ok {
+		if oc, ok := claims.(*TokenClaims); ok && oc.Nonce != fmt.Sprint(attempt.ID) {
+			return Tokens{}, invalidCredentials()
+		}
+	}
+
 	user := s.schema.newUser()
 	hookContext := &RegisterHookContext{Payload: map[string]any{"email": identifier}, DB: s.db}
+	hookContext.AssignRole = func(roleIDOrName string) error {
+		return s.assignRoleToUserByIDOrName(s.schema.primaryKey(user), roleIDOrName)
+	}
 	if s.opts.RegisterHooks.BeforeRegister != nil {
 		if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
 			return Tokens{}, err
@@ -199,6 +222,8 @@ func (s *Service) CreateUserFromOnboarding(c *gin.Context) (Tokens, error) {
 	if err := s.db.Create(user).Error; err != nil {
 		return Tokens{}, err
 	}
+	// Onboarded accounts are active by default so they can authenticate.
+	s.setUserActive(user, true)
 	if s.opts.RegisterHooks.AfterRegister != nil {
 		hookContext.Entity = user
 		hookContext.UserID = s.schema.primaryKey(user)
@@ -236,6 +261,9 @@ func (s *Service) OnboardingJWTMiddleware() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		// Stash the parsed claims so the downstream handler can bind the token's
+		// nonce to the specific onboarding attempt it was issued for.
+		c.Set(onboardingClaimsKey, claims)
 		SetCurrentUser(c, &AuthUser{ID: claims.UserID, Identifier: claims.UserID})
 		c.Next()
 	}

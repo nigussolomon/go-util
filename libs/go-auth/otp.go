@@ -134,6 +134,9 @@ func (s *Service) LoginWithOTP(c *gin.Context) (Tokens, error) {
 	if err != nil || !s.isVerified(user) {
 		return Tokens{}, invalidCredentials()
 	}
+	if !s.isActive(user) {
+		return Tokens{}, invalidCredentials()
+	}
 
 	opts := s.opts.OTP
 	codeField, expiresField, attemptsField, _, lockField, _ := s.otpFields()

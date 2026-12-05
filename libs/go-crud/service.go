@@ -123,7 +123,10 @@ func (s *Service[E, C, U]) FindAll(c *gin.Context, query ListQuery) (ListResult[
 		return ListResult[E]{}, err
 	}
 	var total int64
-	if query.IncludeTotal {
+	// Offset pagination includes totals by default (per the go-crud spec); cursor
+	// pagination (FindAllWithCursor) keeps total opt-in via ?includeTotal=true.
+	countTotal := query.IncludeTotal || query.Cursor == ""
+	if countTotal {
 		if err := countQuery.Count(&total).Error; err != nil {
 			return ListResult[E]{}, err
 		}
@@ -149,7 +152,7 @@ func (s *Service[E, C, U]) FindAll(c *gin.Context, query ListQuery) (ListResult[
 	}
 
 	meta := PaginationMeta{Page: query.Page, Limit: query.Limit, Total: total}
-	if query.IncludeTotal {
+	if countTotal {
 		meta.TotalPages = int((total + int64(query.Limit) - 1) / int64(query.Limit))
 	}
 	return ListResult[E]{Data: entities, Meta: meta}, nil
@@ -257,7 +260,8 @@ func (s *Service[E, C, U]) FindMine(c *gin.Context, userID any, query ListQuery)
 		return ListResult[E]{}, err
 	}
 	var total int64
-	if query.IncludeTotal {
+	countTotal := query.IncludeTotal || query.Cursor == ""
+	if countTotal {
 		if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 			return ListResult[E]{}, err
 		}
@@ -286,7 +290,7 @@ func (s *Service[E, C, U]) FindMine(c *gin.Context, userID any, query ListQuery)
 		return ListResult[E]{}, err
 	}
 	meta := PaginationMeta{Page: query.Page, Limit: query.Limit, Total: total}
-	if query.IncludeTotal {
+	if countTotal {
 		meta.TotalPages = int((total + int64(query.Limit) - 1) / int64(query.Limit))
 	}
 	return ListResult[E]{Data: entities, Meta: meta}, nil
@@ -365,6 +369,18 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 	// "id" field from redirecting Save to a different row (mass-assignment / IDOR).
 	pkBefore := s.primaryKeyValue(entity)
 
+	// Capture the ownership value so non-bypass users cannot reassign ownership via
+	// PATCH (e.g. transfer a record to another user). Bypass (admin) users may set
+	// it explicitly. When no ownership field is configured there is nothing to guard.
+	var ownerField reflect.Value
+	var ownerBefore any
+	if s.opts.UserOwnershipField != "" {
+		ownerField = ownershipField(&entity, s.opts.UserOwnershipField)
+		if ownerField.IsValid() && ownerField.CanInterface() {
+			ownerBefore = ownerField.Interface()
+		}
+	}
+
 	payloadMap, rawBytes, err := rawPayload(payload, firstRaw(raw))
 	if err != nil {
 		return zero, err
@@ -381,6 +397,10 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 		// Restore the primary key captured before the unmarshal (see above).
 		if err := setFieldValue(ownershipField(&entity, s.pkGoName), pkBefore); err != nil {
 			return err
+		}
+		// Restore ownership for non-bypass users to prevent ownership transfer.
+		if s.opts.UserOwnershipField != "" && ownerField.IsValid() && ownerBefore != nil && !s.isOwnershipBypass(s.currentUser(c)) {
+			_ = setFieldValue(ownerField, ownerBefore)
 		}
 		if err := s.validateStatusUpdate(&entity, payloadMap, s.currentUser(c)); err != nil {
 			return err

@@ -1,6 +1,7 @@
 package gocrud
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 
@@ -56,9 +57,6 @@ func (s *Service[E, C, U]) hasTransactionalHooks() bool {
 
 func (s *Service[E, C, U]) transaction(fn func(*gorm.DB) error) error {
 	level := strings.ToUpper(strings.ReplaceAll(s.opts.TransactionConfig.IsolationLevel, " ", "-"))
-	if level == "" {
-		return s.db.Transaction(fn)
-	}
 	var isolation sql.IsolationLevel
 	switch level {
 	case "READ-UNCOMMITTED":
@@ -72,5 +70,16 @@ func (s *Service[E, C, U]) transaction(fn func(*gorm.DB) error) error {
 	default:
 		isolation = sql.LevelDefault
 	}
-	return s.db.Transaction(fn, &sql.TxOptions{Isolation: isolation})
+	opts := &sql.TxOptions{Isolation: isolation}
+	run := func(db *gorm.DB) error {
+		return db.Transaction(fn, opts)
+	}
+	// Apply a per-transaction timeout when configured, so a slow/blocked hook or
+	// statement cannot pin a connection indefinitely.
+	if s.opts.TransactionConfig.Timeout > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), s.opts.TransactionConfig.Timeout)
+		defer cancel()
+		return run(s.db.WithContext(ctx))
+	}
+	return run(s.db)
 }

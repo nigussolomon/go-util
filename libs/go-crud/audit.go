@@ -34,6 +34,7 @@ func (AuditLog) TableName() string { return "audit_logs" }
 
 // AuditLogQuery filters the audit trail.
 type AuditLogQuery struct {
+	Entity    string `form:"entity"`
 	UserID    string `form:"user_id"`
 	StartDate string `form:"start_date"`
 	EndDate   string `form:"end_date"`
@@ -126,6 +127,9 @@ func (a *AuditService) FindAll(query AuditLogQuery) (ListResult[AuditLog], error
 		query.Limit = 20
 	}
 	db := a.db.Model(&AuditLog{})
+	if query.Entity != "" {
+		db = db.Where("entity = ?", query.Entity)
+	}
 	if query.UserID != "" {
 		db = db.Where("user_id = ?", query.UserID)
 	}
@@ -249,6 +253,9 @@ func (s *Service[E, C, U]) findAuditLogs(query AuditLogQuery) (ListResult[AuditL
 	if s.opts.AuditService == nil {
 		return ListResult[AuditLog]{}, goerror.Keyed(404, goerror.NotFound, nil)
 	}
+	// Scope the audit trail to this service's entity so a GET /auditlogs for one
+	// resource never leaks mutations recorded for a different resource.
+	query.Entity = entityName[E]()
 	return s.opts.AuditService.FindAll(query)
 }
 
