@@ -1,0 +1,83 @@
+MODULES := ./libs/go-error ./libs/go-audit ./libs/go-auth ./libs/go-crud ./libs/go-file ./app
+
+# e2e harness connection defaults (override to match your local/CI infra).
+POSTGRES_USER      ?= postgres
+POSTGRES_PASSWORD  ?= postgres
+POSTGRES_DB        ?= go_util
+POSTGRES_PORT      ?= 5432
+MINIO_ROOT_USER    ?= minioadmin
+MINIO_ROOT_PASSWORD ?= minioadmin
+MINIO_PORT         ?= 9000
+S3_BUCKET          ?= go-util
+E2E_S3_ENDPOINT   ?= http://localhost:$(MINIO_PORT)
+
+.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e
+
+# Run a go command once per workspace module. `./...` is not resolvable from the
+# workspace root (no module there), so each module is entered explicitly.
+define per-module
+	@for m in $(MODULES); do \
+		echo "==> $$m: $(1)"; \
+		(cd $$m && $(1)) || exit 1; \
+	done
+endef
+
+build:
+	$(call per-module,go build -o /dev/null ./...)
+
+test:
+	$(call per-module,go test ./...)
+
+vet:
+	$(call per-module,go vet ./...)
+
+fmt:
+	gofmt -w .
+
+fmt-check:
+	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
+
+# Local gate: mirrors CI (formatting, vet, tests, build).
+check: fmt-check vet test build
+
+db-up:
+	docker compose -f db/docker-compose.yml up -d
+
+db-down:
+	docker compose -f db/docker-compose.yml down
+
+db-logs:
+	docker compose -f db/docker-compose.yml logs -f
+
+# Generate the OpenAPI/Swagger document for the demo app. Parses the demo app and
+# the local library modules (via --parseDependency, which honors the go.mod replace
+# directives) so library endpoints are documented automatically.
+swagger:
+	cd app && swag init -g docs.go -o ./docs \
+	  -d ./,../libs/go-auth,../libs/go-crud,../libs/go-file,../libs/go-error \
+	  --parseInternal --parseDependency
+
+# Fail CI if the committed docs are out of date with the source annotations.
+swagger-check: swagger
+	@git diff --exit-code -- app/docs || (echo "swagger docs are stale - run 'make swagger'"; exit 1)
+
+# Drop and recreate the e2e database so every run starts from a known state.
+# The demo app re-applies migrations + seed on boot, so no fixture loading is
+# needed. Existing connections are terminated first so the drop cannot block.
+e2e-reset:
+	@PGPASSWORD=$(POSTGRES_PASSWORD) psql -h localhost -p $(POSTGRES_PORT) -U $(POSTGRES_USER) -d postgres -qc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='$(POSTGRES_DB)' AND pid <> pg_backend_pid();" >/dev/null 2>&1 || true
+	@PGPASSWORD=$(POSTGRES_PASSWORD) psql -h localhost -p $(POSTGRES_PORT) -U $(POSTGRES_USER) -d postgres -qc "DROP DATABASE IF EXISTS $(POSTGRES_DB);" >/dev/null 2>&1 || true
+	@PGPASSWORD=$(POSTGRES_PASSWORD) psql -h localhost -p $(POSTGRES_PORT) -U $(POSTGRES_USER) -d postgres -qc "CREATE DATABASE $(POSTGRES_DB);" >/dev/null 2>&1
+
+# Black-box verification gate: run the real `app` binary against fresh
+# Postgres + MinIO and assert every claimed library feature. `e2e/` is a
+# stdlib-only module kept OUT of $(MODULES) so `make check` never runs it.
+e2e: e2e-reset
+	cd e2e && E2E_DB_DSN="host=localhost user=$(POSTGRES_USER) password=$(POSTGRES_PASSWORD) dbname=$(POSTGRES_DB) port=$(POSTGRES_PORT) sslmode=disable" \
+	  E2E_S3_ENDPOINT="$(E2E_S3_ENDPOINT)" \
+	  E2E_S3_REGION=us-east-1 \
+	  E2E_S3_BUCKET=$(S3_BUCKET) \
+	  E2E_S3_ACCESS_KEY=$(MINIO_ROOT_USER) \
+	  E2E_S3_SECRET_KEY=$(MINIO_ROOT_PASSWORD) \
+	  E2E_S3_PUBLIC_URL="http://localhost:$(MINIO_PORT)/$(S3_BUCKET)" \
+	  go test ./... -count=1 -timeout 600s
