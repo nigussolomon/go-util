@@ -1,0 +1,84 @@
+package gofile
+
+import (
+	"crypto/rand"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// File is the metadata row for an S3 object.
+type File struct {
+	ID           string         `gorm:"primaryKey;size:36" json:"id"`
+	OriginalName string         `json:"originalName"`
+	StoredName   string         `json:"storedName"`
+	MimeType     string         `json:"mimeType"`
+	Size         int64          `json:"size"`
+	Bucket       string         `json:"bucket"`
+	Key          string         `gorm:"uniqueIndex" json:"key"`
+	URL          string         `json:"url,omitempty"`
+	UserID       string         `gorm:"index" json:"userId"`
+	Metadata     map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
+	Description  string         `json:"description,omitempty"`
+	Tags         string         `json:"tags,omitempty"`
+	CreatedAt    time.Time      `json:"createdAt"`
+	UpdatedAt    time.Time      `json:"updatedAt"`
+}
+
+func (File) TableName() string { return "files" }
+
+func Migrate(db *gorm.DB) error { return db.AutoMigrate(&File{}) }
+
+var unsafeNameRE = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+
+// GenerateStoredName sanitizes a filename and prefixes it with a timestamp.
+func GenerateStoredName(original string) string {
+	base := path.Base(strings.ReplaceAll(original, `\`, "/"))
+	base = unsafeNameRE.ReplaceAllString(base, "_")
+	base = strings.Trim(base, "._")
+	if base == "" {
+		base = "file"
+	}
+	return fmt.Sprintf("%d-%s", time.Now().UnixNano(), base)
+}
+
+// GenerateS3Key joins a prefix and a stored name into an S3 key.
+func GenerateS3Key(prefix, storedName string) string {
+	prefix = strings.Trim(strings.ReplaceAll(prefix, `\`, "/"), "/")
+	if prefix == "" {
+		prefix = "uploads"
+	}
+	return prefix + "/" + storedName
+}
+
+func IsImageMime(mime string) bool { return strings.HasPrefix(strings.ToLower(mime), "image/") }
+
+var mimeExtensions = map[string]string{
+	"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
+	"image/webp": "webp", "application/pdf": "pdf", "text/plain": "txt",
+	"application/json": "json",
+}
+
+func GetMimeTypeExtension(mime string) string {
+	if extension, ok := mimeExtensions[strings.ToLower(mime)]; ok {
+		return extension
+	}
+	if IsImageMime(mime) {
+		return strings.TrimPrefix(strings.ToLower(mime), "image/")
+	}
+	return "bin"
+}
+
+func newUUID() string {
+	bytes := make([]byte, 16)
+	if _, err := rand.Read(bytes); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	bytes[6] = (bytes[6] & 0x0f) | 0x40
+	bytes[8] = (bytes[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[0:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:16])
+}
