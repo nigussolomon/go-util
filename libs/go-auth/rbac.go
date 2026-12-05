@@ -45,9 +45,10 @@ func (s *Service) ResolvePermissions(user *AuthUser) []string {
 
 	var links []UserRole
 	query := s.db.Model(&UserRole{}).Where("user_id = ?", fmt.Sprint(user.ID))
-	if s.opts.RBAC != nil && s.opts.RBAC.UserRolesRelation != "" {
-		query = query.Preload("Role")
-	}
+	// UserRole is a library-owned struct whose relation field is unconditionally
+	// named "Role", so we always preload it. This avoids a 1+N SELECT where each link
+	// would otherwise issue a separate `SELECT * FROM roles` on every request.
+	query = query.Preload("Role")
 	if err := query.Find(&links).Error; err == nil {
 		for _, link := range links {
 			if link.Role != nil {
