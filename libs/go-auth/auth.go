@@ -133,6 +133,9 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 
 	user := s.schema.newUser()
 	hookContext := &RegisterHookContext{Payload: dtoMap(body), DB: s.db}
+	hookContext.AssignRole = func(roleIDOrName string) error {
+		return s.assignRoleToUserByIDOrName(s.schema.primaryKey(user), roleIDOrName)
+	}
 	if s.opts.RegisterHooks.BeforeRegister != nil {
 		if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
 			return Tokens{}, err

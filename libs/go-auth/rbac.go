@@ -131,6 +131,21 @@ func (s *Service) AssignRoleToUser(userID, roleID any) error {
 		FirstOrCreate(&link).Error
 }
 
+// assignRoleToUserByIDOrName resolves a role by numeric id or by name and links it
+// to the user. It backs RegisterHookContext.AssignRole so AfterRegister hooks can
+// assign a role by name without reaching into internal APIs.
+func (s *Service) assignRoleToUserByIDOrName(userID, roleIDOrName any) error {
+	name, ok := roleIDOrName.(string)
+	if !ok {
+		return s.AssignRoleToUser(userID, roleIDOrName)
+	}
+	var role Role
+	if err := s.db.Where("id = ? OR name = ?", name, name).First(&role).Error; err != nil {
+		return err
+	}
+	return s.AssignRoleToUser(userID, role.ID)
+}
+
 func (s *Service) RemoveRoleFromUser(userID, roleID any) error {
 	return s.db.Where("user_id = ? AND role_id = ?", fmt.Sprint(userID), uintID(roleID)).
 		Delete(&UserRole{}).Error
