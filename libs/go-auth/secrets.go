@@ -1,8 +1,11 @@
 package goauth
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 
@@ -54,6 +57,23 @@ func hashSecret(value string) (string, error) {
 
 func secretMatches(hash, value string) bool {
 	return hash != "" && bcrypt.CompareHashAndPassword([]byte(hash), []byte(value)) == nil
+}
+
+// hashHighEntropyToken digests a high-entropy token (password-reset tokens, API
+// keys) with keyed HMAC-SHA256 when a secret is configured, falling back to plain
+// SHA-256. This yields an O(1), index-friendly lookup and remains brute-force
+// resistant even if the database is leaked — appropriate for high-entropy secrets
+// where bcrypt's per-comparison cost would be a denial-of-service vector at scale.
+// Low-entropy secrets (passwords, OTP, verification/onboarding codes) must keep
+// bcrypt via hashSecret/secretMatches instead.
+func hashHighEntropyToken(secret, raw string) string {
+	if secret != "" {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(raw))
+		return hex.EncodeToString(mac.Sum(nil))
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
 
 func deliveryContext(opts map[string]any, identifier string, user any, build func(DeliveryContext) map[string]any) map[string]any {

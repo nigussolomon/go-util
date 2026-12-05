@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"reflect"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -33,18 +32,29 @@ func (s *Service) resetFields() (token, expires, attempts, lock, lastRequest str
 func (s *Service) userByResetToken(token string) (any, error) {
 	tokenField, _, _, _, _ := s.resetFields()
 	column := s.schema.column(tokenField)
-	users := s.schema.newUsers()
-	if err := s.db.Where(column + " <> '' AND " + column + " IS NOT NULL").Find(users).Error; err != nil {
+	// High-entropy reset tokens are stored as a keyed HMAC-SHA256 digest, so we can
+	// look the user up in O(1) by the indexed token column instead of scanning every
+	// pending-reset user and running a bcrypt compare per row.
+	hash := hashHighEntropyToken(s.opts.JWTSecret, token)
+	user := s.schema.newUser()
+	if err := s.db.Where(column+" = ?", hash).First(user).Error; err != nil {
 		return nil, err
 	}
-	list := reflect.ValueOf(users).Elem()
-	for index := 0; index < list.Len(); index++ {
-		user := list.Index(index).Addr().Interface()
-		if secretMatches(s.schema.stringField(user, tokenField), token) {
-			return user, nil
-		}
+	return user, nil
+}
+
+// incrementResetAttempts records a failed reset attempt for the identified user and
+// locks further resets once MaxAttempts is reached. It is invoked only when a token
+// is matched but expired/locked, since a non-matching token cannot be attributed to
+// a specific user without the identifier in the payload.
+func (s *Service) incrementResetAttempts(user any, attemptsField, lockField string) {
+	attempts := s.schema.intField(user, attemptsField) + 1
+	_ = s.schema.setInt(user, attemptsField, attempts)
+	if attempts >= int64(s.opts.PasswordReset.MaxAttempts) {
+		locked := time.Now().UTC().Add(time.Duration(s.opts.PasswordReset.LockSeconds) * time.Second)
+		_ = s.schema.setTime(user, lockField, &locked)
 	}
-	return nil, gorm.ErrRecordNotFound
+	_ = s.db.Save(user).Error
 }
 
 // RequestPasswordReset always returns success (anti-enumeration).
@@ -89,12 +99,9 @@ func (s *Service) RequestPasswordReset(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	hash, err := hashSecret(token)
-	if err != nil {
-		return err
-	}
 	expiresAt := now.Add(time.Duration(opts.TokenTTLSeconds) * time.Second)
-	_ = s.schema.setString(user, tokenField, hash)
+	// Store the high-entropy token as a keyed HMAC-SHA256 digest (see userByResetToken).
+	_ = s.schema.setString(user, tokenField, hashHighEntropyToken(s.opts.JWTSecret, token))
 	_ = s.schema.setTime(user, expiresField, &expiresAt)
 	_ = s.schema.setTime(user, lastRequestField, &now)
 	if err := s.db.Save(user).Error; err != nil {
@@ -133,6 +140,9 @@ func (s *Service) ResetPassword(c *gin.Context) error {
 	if token == "" || newPassword == "" {
 		return invalidCredentials()
 	}
+	if len(newPassword) < 8 {
+		return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+	}
 
 	user, err := s.userByResetToken(token)
 	if err != nil {
@@ -145,6 +155,9 @@ func (s *Service) ResetPassword(c *gin.Context) error {
 		return invalidCredentials()
 	}
 	if expires := s.schema.timeField(user, expiresField); expires == nil || now.After(*expires) {
+		// Wrong/expired token for an identified user: count it toward the lockout
+		// counter so MaxAttempts + LockSeconds become effective (previously dead).
+		s.incrementResetAttempts(user, attemptsField, lockField)
 		return invalidCredentials()
 	}
 
