@@ -1,0 +1,237 @@
+package goauth
+
+import (
+	"fmt"
+	"net/http"
+
+	goerror "github.com/nigussolomon/go-error"
+)
+
+// ResolvePermissions merges direct permissions on the user with the permissions
+// of all assigned roles.
+//
+// Performance note: this performs one DB read of the user→role links (and a
+// role lookup only when a link's Role was not preloaded). Callers that resolve
+// permissions repeatedly within a single request should reuse the resolved slice
+// rather than calling this in a hot loop — `validateAPIKey`, for example, stores
+// the result on `AuthUser.Permissions` and the middleware reads it from there. A
+// process-wide cache is intentionally not used so that permission changes take
+// effect on the next request without a stale-permission window.
+func (s *Service) ResolvePermissions(user *AuthUser) []string {
+	if user == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	result := []string{}
+	add := func(permissions []string) {
+		for _, permission := range permissions {
+			if permission != "" && !seen[permission] {
+				seen[permission] = true
+				result = append(result, permission)
+			}
+		}
+	}
+
+	add(user.Permissions)
+	if user.Raw != nil {
+		key := "permissions"
+		if s.opts.RBAC != nil && s.opts.RBAC.DirectPermissionsKey != "" {
+			key = s.opts.RBAC.DirectPermissionsKey
+		}
+		if resolved, ok := s.schema.resolve(key); ok {
+			add(s.schema.stringSliceField(user.Raw, resolved))
+		}
+	}
+
+	var links []UserRole
+	query := s.db.Model(&UserRole{}).Where("user_id = ?", fmt.Sprint(user.ID))
+	if s.opts.RBAC != nil && s.opts.RBAC.UserRolesRelation != "" {
+		query = query.Preload("Role")
+	}
+	if err := query.Find(&links).Error; err == nil {
+		for _, link := range links {
+			if link.Role != nil {
+				add(link.Role.Permissions)
+			} else {
+				var role Role
+				if err := s.db.First(&role, link.RoleID).Error; err == nil {
+					add(role.Permissions)
+				}
+			}
+		}
+	}
+	return result
+}
+
+func (s *Service) CreateRole(name string, permissions []string) (*Role, error) {
+	var existing Role
+	if err := s.db.Where("name = ?", name).First(&existing).Error; err == nil {
+		return nil, goerror.Keyed(http.StatusConflict, goerror.AuthRoleAlreadyExists, nil)
+	}
+	role := &Role{Name: name, Permissions: permissions}
+	if err := s.db.Create(role).Error; err != nil {
+		return nil, err
+	}
+	return role, nil
+}
+
+func (s *Service) GetAllRoles() ([]Role, error) {
+	var roles []Role
+	err := s.db.Order("id ASC").Find(&roles).Error
+	return roles, err
+}
+
+func (s *Service) AssignPermissionsToRole(roleID any, permissions []string) error {
+	var role Role
+	if err := s.db.First(&role, roleID).Error; err != nil {
+		return err
+	}
+	merged := append([]string{}, role.Permissions...)
+	for _, permission := range permissions {
+		found := false
+		for _, existing := range merged {
+			if existing == permission {
+				found = true
+			}
+		}
+		if !found {
+			merged = append(merged, permission)
+		}
+	}
+	// Save the full struct so GORM honours the `serializer:json` tag. A raw
+	// single-column Update with a []string emits a Postgres record literal, which
+	// is invalid for the jsonb column. Save is portable across GORM dialects.
+	role.Permissions = merged
+	return s.db.Save(&role).Error
+}
+
+func (s *Service) RemovePermissionsFromRole(roleID any, permissions []string) error {
+	var role Role
+	if err := s.db.First(&role, roleID).Error; err != nil {
+		return err
+	}
+	removed := map[string]bool{}
+	for _, permission := range permissions {
+		removed[permission] = true
+	}
+	kept := []string{}
+	for _, permission := range role.Permissions {
+		if !removed[permission] {
+			kept = append(kept, permission)
+		}
+	}
+	role.Permissions = kept
+	return s.db.Save(&role).Error
+}
+
+func (s *Service) AssignRoleToUser(userID, roleID any) error {
+	link := UserRole{UserID: fmt.Sprint(userID), RoleID: uintID(roleID)}
+	return s.db.Where("user_id = ? AND role_id = ?", link.UserID, link.RoleID).
+		FirstOrCreate(&link).Error
+}
+
+func (s *Service) RemoveRoleFromUser(userID, roleID any) error {
+	return s.db.Where("user_id = ? AND role_id = ?", fmt.Sprint(userID), uintID(roleID)).
+		Delete(&UserRole{}).Error
+}
+
+func (s *Service) GetUserRoles(userID any) ([]Role, error) {
+	var links []UserRole
+	if err := s.db.Where("user_id = ?", fmt.Sprint(userID)).Preload("Role").Find(&links).Error; err != nil {
+		return nil, err
+	}
+	roles := []Role{}
+	for _, link := range links {
+		if link.Role != nil {
+			roles = append(roles, *link.Role)
+		}
+	}
+	return roles, nil
+}
+
+func uintID(value any) uint {
+	switch typed := value.(type) {
+	case uint:
+		return typed
+	case int:
+		return uint(typed)
+	case float64:
+		return uint(typed)
+	case string:
+		var result uint
+		fmt.Sscanf(typed, "%d", &result)
+		return result
+	}
+	return 0
+}
+
+// BuildCRUDPermissions generates endpoint -> permission strings from a registry.
+func BuildCRUDPermissions(registry *PermissionRegistry, resource string, endpointActions map[string]string, strict bool) map[string]string {
+	defaults := map[string]string{
+		"findAll": "read", "findOne": "read", "findMine": "read",
+		"create": "create", "update": "update", "remove": "delete",
+		"findAuditLogs": "audit", "changeStatus": "changeStatus",
+		"getApproval": "read", "submitApproval": "submit",
+		"approveApproval": "approve", "rejectApproval": "reject",
+		"requestModification": "update", "resubmitApproval": "update",
+	}
+	declared := map[string]bool{}
+	if registry != nil {
+		for _, entry := range registry.Resources {
+			if entry.Resource == resource {
+				for _, permission := range entry.Permissions {
+					declared[permission] = true
+				}
+			}
+		}
+	}
+
+	result := map[string]string{}
+	for endpoint, action := range defaults {
+		if custom, ok := endpointActions[endpoint]; ok && custom != "" {
+			action = custom
+		}
+		permission := resource + "." + action
+		if strict && len(declared) > 0 && !declared[action] {
+			panic(fmt.Sprintf("goauth: BuildCRUDPermissions (strict): action %q for endpoint %q of resource %q is not declared in the PermissionRegistry", action, endpoint, resource))
+		}
+		result[endpoint] = permission
+	}
+	return result
+}
+
+func hasPermission(user *AuthUser, permission string) bool {
+	if user == nil {
+		return false
+	}
+	for _, granted := range user.Permissions {
+		if granted == permission {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAll(required, resolved []string, requireAll bool) bool {
+	if len(required) == 0 {
+		return true
+	}
+	available := map[string]bool{}
+	for _, permission := range resolved {
+		available[permission] = true
+	}
+	if !requireAll {
+		for _, permission := range required {
+			if available[permission] {
+				return true
+			}
+		}
+		return false
+	}
+	for _, permission := range required {
+		if !available[permission] {
+			return false
+		}
+	}
+	return true
+}

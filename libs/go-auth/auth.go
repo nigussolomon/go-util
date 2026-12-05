@@ -1,0 +1,378 @@
+package goauth
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	goerror "github.com/nigussolomon/go-error"
+	"gorm.io/gorm"
+)
+
+// Service provides authentication operations for one consumer user model.
+type Service struct {
+	db                *gorm.DB
+	opts              Options
+	schema            *userSchema
+	identifierGoName  string
+	identifierGoNames []string
+	passkeyGoName     string
+	refreshGoName     string
+	accessGoName      string
+	limiter           *rateLimiter
+}
+
+// New validates configuration and builds the auth service.
+func New(opts Options) (*Service, error) {
+	if opts.DB == nil {
+		return nil, errors.New("goauth: DB is required")
+	}
+	if opts.JWTSecret == "" {
+		return nil, errors.New("goauth: JWTSecret is required")
+	}
+	if opts.IdentifierField == "" {
+		opts.IdentifierField = "email"
+	}
+	if opts.PasskeyField == "" {
+		opts.PasskeyField = "password"
+	}
+	if opts.ExpiresIn == 0 {
+		opts.ExpiresIn = time.Hour
+	}
+	if opts.RefreshTokenExpiresIn == 0 {
+		opts.RefreshTokenExpiresIn = 7 * 24 * time.Hour
+	}
+	if opts.RefreshTokenSecret == "" {
+		opts.RefreshTokenSecret = opts.JWTSecret
+	}
+	if opts.RefreshTokenField == "" {
+		opts.RefreshTokenField = "refresh_token"
+	}
+	if opts.AccessTokenField == "" {
+		opts.AccessTokenField = "access_token"
+	}
+	if opts.RefreshTokenHeaderName == "" {
+		opts.RefreshTokenHeaderName = "x-refresh-token"
+	}
+	if err := applyDefaults(&opts); err != nil {
+		return nil, err
+	}
+
+	schema, err := newUserSchema(opts.DB, opts.UserEntity)
+	if err != nil {
+		return nil, err
+	}
+
+	service := &Service{db: opts.DB, opts: opts, schema: schema, limiter: newRateLimiter()}
+	service.identifierGoName = schema.mustResolve(opts.IdentifierField, "email")
+	service.identifierGoNames = []string{service.identifierGoName}
+	if len(opts.IdentifierFields) > 0 {
+		service.identifierGoNames = nil
+		for _, field := range opts.IdentifierFields {
+			if resolved, ok := schema.resolve(field); ok {
+				service.identifierGoNames = append(service.identifierGoNames, resolved)
+			}
+		}
+		if len(service.identifierGoNames) == 0 {
+			service.identifierGoNames = []string{service.identifierGoName}
+		}
+	}
+	service.passkeyGoName = schema.mustResolve(opts.PasskeyField, "password")
+	service.refreshGoName = schema.mustResolve(opts.RefreshTokenField, "refresh_token")
+	service.accessGoName = schema.mustResolve(opts.AccessTokenField, "access_token")
+	return service, nil
+}
+
+func (s *Service) findByIdentifier(identifier string) (any, error) {
+	for _, field := range s.identifierGoNames {
+		user := s.schema.newUser()
+		column := s.schema.column(field)
+		err := s.db.Where(column+" = ?", identifier).First(user).Error
+		if err == nil {
+			return user, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+	return nil, gorm.ErrRecordNotFound
+}
+
+func (s *Service) userByID(id any) (any, error) {
+	user := s.schema.newUser()
+	if err := s.db.Where(s.schema.pkDBName+" = ?", id).First(user).Error; err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+func invalidCredentials() error {
+	return goerror.Keyed(http.StatusUnauthorized, goerror.AuthInvalidCredentials, nil)
+}
+
+// Register creates a user and issues tokens.
+func (s *Service) Register(c *gin.Context) (Tokens, error) {
+	dto, body, err := bindDTO(c, s.opts.RegisterDTO, RegisterDTO{})
+	if err != nil {
+		return Tokens{}, err
+	}
+	identifier := dtoString(dto, "Email", "Identifier", "Username")
+	password := dtoString(dto, "Password", "Passkey")
+	if identifier == "" || password == "" {
+		return Tokens{}, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+	}
+	if _, err := s.findByIdentifier(identifier); err == nil {
+		return Tokens{}, goerror.Keyed(http.StatusConflict, goerror.AuthUserAlreadyExists, nil)
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return Tokens{}, err
+	}
+
+	user := s.schema.newUser()
+	hookContext := &RegisterHookContext{Payload: dtoMap(body), DB: s.db}
+	if s.opts.RegisterHooks.BeforeRegister != nil {
+		if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
+			return Tokens{}, err
+		}
+		s.applyPayload(user, hookContext.Payload)
+	}
+
+	if err := s.schema.setString(user, s.identifierGoName, identifier); err != nil {
+		return Tokens{}, err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return Tokens{}, err
+	}
+	if err := s.schema.setString(user, s.passkeyGoName, hash); err != nil {
+		return Tokens{}, err
+	}
+	if err := s.db.Create(user).Error; err != nil {
+		return Tokens{}, err
+	}
+	s.setAuditUser(c, user)
+
+	if s.opts.RegisterHooks.AfterRegister != nil {
+		hookContext.Entity = user
+		hookContext.UserID = s.schema.primaryKey(user)
+		if err := s.opts.RegisterHooks.AfterRegister(hookContext); err != nil {
+			return Tokens{}, err
+		}
+	}
+
+	if s.opts.Verification != nil && s.opts.Verification.Enabled {
+		verifiedField, _, _, _, _, _, _ := s.verificationFields()
+		_ = s.schema.setBool(user, verifiedField, false)
+		if err := s.db.Save(user).Error; err != nil {
+			return Tokens{}, err
+		}
+		if err := s.sendVerificationCode(user, identifier); err != nil {
+			return Tokens{}, err
+		}
+		return Tokens{}, nil
+	}
+	return s.issueTokens(user)
+}
+
+// applyPayload copies safe string fields from a hook-mutated payload onto the user.
+func (s *Service) applyPayload(user any, payload map[string]any) {
+	for key, value := range payload {
+		fieldName, ok := s.schema.resolve(key)
+		if !ok || fieldName == s.passkeyGoName || fieldName == s.accessGoName || fieldName == s.refreshGoName {
+			continue
+		}
+		field := s.schema.field(user, fieldName)
+		if !field.IsValid() || !field.CanSet() {
+			continue
+		}
+		if field.Kind() == reflect.Ptr {
+			if field.IsNil() {
+				field.Set(reflect.New(field.Type().Elem()))
+			}
+			field = field.Elem()
+		}
+		if field.Kind() == reflect.String {
+			field.SetString(fmt.Sprint(value))
+		}
+	}
+}
+
+// Login verifies credentials and issues a fresh token pair.
+func (s *Service) Login(c *gin.Context) (Tokens, error) {
+	dto, _, err := bindDTO(c, s.opts.LoginDTO, LoginDTO{})
+	if err != nil {
+		return Tokens{}, err
+	}
+	identifier := dtoString(dto, "Email", "Identifier", "Username")
+	password := dtoString(dto, "Password", "Passkey")
+	if identifier == "" || password == "" {
+		return Tokens{}, invalidCredentials()
+	}
+
+	user, err := s.findByIdentifier(identifier)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Burn a bcrypt comparison so an unknown identifier is indistinguishable
+			// by timing from a wrong password (anti user-enumeration).
+			equalizeLoginTiming(password)
+			return Tokens{}, invalidCredentials()
+		}
+		return Tokens{}, err
+	}
+	if !s.isVerified(user) {
+		equalizeLoginTiming(password)
+		return Tokens{}, invalidCredentials()
+	}
+	if s.opts.LoginAttempts != nil && s.opts.LoginAttempts.Enabled {
+		attemptsField := s.schema.mustResolve(s.opts.LoginAttempts.AttemptsField, "login_attempts")
+		lockField := s.schema.mustResolve(s.opts.LoginAttempts.LockUntilField, "login_locked_until")
+		now := time.Now().UTC()
+		if lock := s.schema.timeField(user, lockField); lock != nil && now.Before(*lock) {
+			return Tokens{}, invalidCredentials()
+		}
+		if !checkPassword(s.schema.stringField(user, s.passkeyGoName), password) {
+			attempts := s.schema.intField(user, attemptsField) + 1
+			_ = s.schema.setInt(user, attemptsField, attempts)
+			if attempts >= int64(s.opts.LoginAttempts.MaxAttempts) {
+				locked := now.Add(time.Duration(s.opts.LoginAttempts.LockSeconds) * time.Second)
+				_ = s.schema.setTime(user, lockField, &locked)
+			}
+			_ = s.db.Save(user).Error
+			return Tokens{}, invalidCredentials()
+		}
+		_ = s.schema.setInt(user, attemptsField, 0)
+		_ = s.schema.setTime(user, lockField, nil)
+		// In multi-session mode the token is signed by issueSessionTokens, which does
+		// not persist the user row, so the lockout reset above would otherwise be
+		// lost across lockout cycles. Single-session mode already persists it via
+		// issueTokens -> Save.
+		if s.multiSession() {
+			if err := s.db.Save(user).Error; err != nil {
+				return Tokens{}, err
+			}
+		}
+	} else if !checkPassword(s.schema.stringField(user, s.passkeyGoName), password) {
+		return Tokens{}, invalidCredentials()
+	}
+	s.setAuditUser(c, user)
+	return s.issueTokens(user)
+}
+
+// Refresh rotates both tokens using a valid refresh token.
+func (s *Service) Refresh(c *gin.Context) (Tokens, error) {
+	raw := ""
+	if c.Request != nil {
+		raw = c.GetHeader(s.opts.RefreshTokenHeaderName)
+	}
+	if raw == "" {
+		body, err := readBody(c)
+		if err != nil {
+			return Tokens{}, invalidCredentials()
+		}
+		dto := newDTO(s.opts.RefreshDTO, RefreshDTO{})
+		if err := json.Unmarshal(body, dto); err == nil {
+			raw = dtoString(dto, "RefreshToken", "Token")
+		}
+	}
+	if raw == "" {
+		return Tokens{}, invalidCredentials()
+	}
+
+	claims, user, err := s.validateToken(raw, "refresh")
+	if err != nil {
+		return Tokens{}, invalidCredentials()
+	}
+	if s.multiSession() {
+		tokens, err := s.rotateSession(claims)
+		if err != nil {
+			return Tokens{}, invalidCredentials()
+		}
+		return tokens, nil
+	}
+	tokens, err := s.rotateSingleSession(claims, user)
+	if err != nil {
+		return Tokens{}, invalidCredentials()
+	}
+	return tokens, nil
+}
+
+// Logout invalidates the current session's stored nonces.
+func (s *Service) Logout(c *gin.Context) error {
+	user, err := userFromContext(c)
+	if err != nil {
+		return err
+	}
+	if s.multiSession() {
+		return s.revokeSession(fmt.Sprint(user.ID), user.SessionID)
+	}
+	stored, err := s.userByID(convertID(s.schema, fmt.Sprint(user.ID)))
+	if err != nil {
+		return invalidCredentials()
+	}
+	return s.clearTokens(stored)
+}
+
+// Me returns a sanitized view of the current user (never the raw user row).
+func (s *Service) Me(c *gin.Context) (map[string]any, error) {
+	user, err := userFromContext(c)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := s.userByID(convertID(s.schema, fmt.Sprint(user.ID)))
+	if err != nil {
+		return nil, invalidCredentials()
+	}
+	result := map[string]any{
+		"id":         fmt.Sprint(user.ID),
+		"identifier": user.Identifier,
+	}
+	if len(user.Permissions) > 0 {
+		result["permissions"] = user.Permissions
+	}
+	for _, field := range s.opts.MeFields {
+		if resolved, ok := s.schema.resolve(field); ok {
+			result[field] = s.schema.stringField(stored, resolved)
+		}
+	}
+	return result, nil
+}
+
+// ChangePassword updates the caller's password and invalidates their sessions.
+func (s *Service) ChangePassword(c *gin.Context) error {
+	dto, _, err := bindDTO(c, nil, UpdatePasswordDTO{})
+	if err != nil {
+		return err
+	}
+	current := dtoString(dto, "CurrentPassword", "OldPassword")
+	next := dtoString(dto, "NewPassword", "Password")
+	if current == "" || next == "" {
+		return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+	}
+
+	authUser, err := userFromContext(c)
+	if err != nil {
+		return err
+	}
+	user, err := s.userByID(convertID(s.schema, fmt.Sprint(authUser.ID)))
+	if err != nil {
+		return invalidCredentials()
+	}
+	if !checkPassword(s.schema.stringField(user, s.passkeyGoName), current) {
+		return invalidCredentials()
+	}
+	hash, err := hashPassword(next)
+	if err != nil {
+		return err
+	}
+	if err := s.schema.setString(user, s.passkeyGoName, hash); err != nil {
+		return err
+	}
+	return s.invalidateAllSessions(user)
+}
+
+func convertID(schema *userSchema, raw string) any {
+	return schema.convertID(raw)
+}

@@ -1,0 +1,89 @@
+package goauth
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// Role is a library-owned role with a list of permission strings.
+type Role struct {
+	ID          uint     `gorm:"primaryKey" json:"id"`
+	Name        string   `gorm:"uniqueIndex" json:"name"`
+	Permissions []string `gorm:"type:jsonb;serializer:json" json:"permissions"`
+}
+
+func (Role) TableName() string { return "roles" }
+
+// UserRole links a consumer user (stored as a string id for portability) to a role.
+type UserRole struct {
+	ID     uint   `gorm:"primaryKey" json:"id"`
+	UserID string `gorm:"index;uniqueIndex:idx_user_role" json:"userId"`
+	RoleID uint   `gorm:"uniqueIndex:idx_user_role" json:"roleId"`
+	Role   *Role  `gorm:"foreignKey:RoleID" json:"role,omitempty"`
+}
+
+func (UserRole) TableName() string { return "user_roles" }
+
+// APIKey stores only a SHA-256 digest of the raw key (key_hash, uniquely
+// indexed); the raw key is returned once at creation and never persisted.
+type APIKey struct {
+	ID        uint       `gorm:"primaryKey" json:"id"`
+	UserID    string     `gorm:"index" json:"userId"`
+	Name      string     `json:"name"`
+	KeyHash   string     `gorm:"uniqueIndex" json:"-"`
+	Prefix    string     `json:"prefix"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	RevokedAt *time.Time `json:"-"`
+	CreatedAt time.Time  `json:"createdAt"`
+}
+
+func (APIKey) TableName() string { return "api_keys" }
+
+type APIKeyRole struct {
+	ID       uint  `gorm:"primaryKey"`
+	APIKeyID uint  `gorm:"uniqueIndex:idx_key_role"`
+	RoleID   uint  `gorm:"uniqueIndex:idx_key_role"`
+	Role     *Role `gorm:"foreignKey:RoleID"`
+}
+
+func (APIKeyRole) TableName() string { return "api_key_roles" }
+
+// OnboardingAttempt holds OTP state for a not-yet-created user.
+type OnboardingAttempt struct {
+	ID          uint           `gorm:"primaryKey" json:"id"`
+	Identifier  string         `gorm:"index" json:"identifier"`
+	CodeHash    string         `json:"-"`
+	ExpiresAt   time.Time      `json:"expiresAt"`
+	Attempts    int            `json:"-"`
+	LockedUntil *time.Time     `json:"-"`
+	ConsumedAt  *time.Time     `json:"consumedAt,omitempty"`
+	Metadata    map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
+	CreatedAt   time.Time      `json:"createdAt"`
+}
+
+func (OnboardingAttempt) TableName() string { return "onboarding_attempts" }
+
+// Session is a library-owned auth session used only in multi-session mode. Each
+// session owns an access nonce and a refresh nonce (both stored bcrypt-hashed),
+// letting a user hold several concurrent sessions. Single-session mode keeps the
+// nonce hashes on the consumer user row (see tokens.go) and does not use this
+// table.
+type Session struct {
+	ID          uint       `gorm:"primaryKey" json:"id"`
+	UserID      string     `gorm:"index" json:"userId"`
+	AccessHash  string     `json:"-"`
+	RefreshHash string     `json:"-"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	RevokedAt   *time.Time `json:"-"`
+	LastUsedAt  *time.Time `json:"-"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+func (Session) TableName() string { return "sessions" }
+
+// AutoMigrate creates the library-owned tables. The consumer's user table is
+// migrated by the application.
+func AutoMigrate(db *gorm.DB) error {
+	return db.AutoMigrate(&Role{}, &UserRole{}, &APIKey{}, &APIKeyRole{}, &OnboardingAttempt{}, &Session{})
+}
