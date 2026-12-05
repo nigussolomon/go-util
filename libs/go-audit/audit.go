@@ -237,11 +237,31 @@ var safeHeaders = []string{
 	"x-request-id", "x-forwarded-for", "x-forwarded-proto",
 }
 
+// redactedKeys lists body/query/header keys whose values must never be stored in
+// an audit record. Keys are kept in normalized (lower-case) form; isRedactedKey
+// lower-cases its input before lookup so casing variations (e.g. "Password",
+// "PASSWORD") all match.
 var redactedKeys = map[string]bool{
 	"password": true, "passkey": true, "currentpassword": true, "newpassword": true,
 	"token": true, "refreshtoken": true, "accesstoken": true, "apikey": true,
 	"secret": true, "clientsecret": true, "code": true, "otpcode": true,
 	"authorization": true, "cookie": true, "setcookie": true,
+}
+
+func init() {
+	// Normalize every key to lower case once, so a maintainer who adds a mixed-case
+	// key cannot accidentally open a redaction hole.
+	normalized := make(map[string]bool, len(redactedKeys))
+	for key := range redactedKeys {
+		normalized[strings.ToLower(key)] = true
+	}
+	redactedKeys = normalized
+}
+
+// isRedactedKey reports whether a body/query/header key is a secret that must be
+// redacted. It is the single normalization point for all redaction decisions.
+func isRedactedKey(key string) bool {
+	return redactedKeys[strings.ToLower(key)]
 }
 
 func captureRequest(c *gin.Context, cfg Options) RequestInfo {
@@ -261,12 +281,20 @@ func captureRequest(c *gin.Context, cfg Options) RequestInfo {
 			info.Headers[name] = value
 		}
 	}
-	if c.Request.Body != nil && c.Request.ContentLength <= cfg.MaxReadBytes &&
+	if c.Request.Body != nil &&
 		!strings.Contains(strings.ToLower(c.GetHeader("Content-Type")), "multipart/") {
-		raw, err := io.ReadAll(c.Request.Body)
+		// For chunked requests ContentLength is -1, which would otherwise satisfy a
+		// `ContentLength <= MaxReadBytes` guard and let io.ReadAll buffer an unbounded
+		// body into memory (a request-size DoS). Cap the read with io.LimitReader so a
+		// single request cannot exhaust memory; the unconsumed remainder is restored
+		// onto the request so handlers still see the full body.
+		raw, err := io.ReadAll(io.LimitReader(c.Request.Body, int64(cfg.MaxReadBytes)+1))
 		if err == nil {
-			// Restore the body so handlers can still bind it.
-			c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+			if int64(len(raw)) <= int64(cfg.MaxReadBytes) {
+				c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+			} else {
+				c.Request.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), c.Request.Body))
+			}
 			info.Body = parseBody(raw, cfg.MaxBodyBytes)
 		}
 	}
@@ -300,7 +328,7 @@ func redact(value any) any {
 	case map[string]any:
 		out := make(map[string]any, len(typed))
 		for key, item := range typed {
-			if redactedKeys[strings.ToLower(key)] {
+			if isRedactedKey(key) {
 				out[key] = "***"
 			} else {
 				out[key] = redact(item)
@@ -319,7 +347,7 @@ func redact(value any) any {
 }
 
 func redactValue(key, value string) string {
-	if redactedKeys[strings.ToLower(key)] {
+	if isRedactedKey(key) {
 		return "***"
 	}
 	return value
