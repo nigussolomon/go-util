@@ -5,11 +5,14 @@ package goaudit
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -22,6 +25,8 @@ const (
 	// RequestIDHeader is the correlation header (generated when absent).
 	RequestIDHeader = "X-Request-Id"
 )
+
+var requestIDRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // RequestInfo is the captured request. Headers and body are redacted.
 type RequestInfo struct {
@@ -47,7 +52,8 @@ type Details struct {
 }
 
 // Mutation is emitted by a service (e.g. go-crud) to mark an audited operation.
-// Before/After are domain snapshots taken by the service, never by this package.
+// Before/After are domain snapshots taken by the service and redacted by this
+// package before persistence.
 type Mutation struct {
 	Action   string
 	Entity   string
@@ -77,7 +83,13 @@ type Record struct {
 
 // Sink persists an audit Record. Implementations must be safe for concurrent use.
 type Sink interface {
-	Write(Record) error
+	Write(ctx context.Context, r Record) error
+}
+
+// BatchSink is an optional interface that a Sink can implement to persist
+// multiple Records in a single round-trip when wrapped by AsyncSink.
+type BatchSink interface {
+	WriteBatch(ctx context.Context, records []Record) error
 }
 
 // Options configures the middleware. Zero values are defaulted.
@@ -88,6 +100,15 @@ type Options struct {
 	MaxReadBytes int64
 	// RequestIDHeader overrides the correlation header name.
 	RequestIDHeader string
+	// ExtraRedactedKeys registers additional field names (normalized by
+	// lowercasing and stripping '-' and '_') to redact.
+	ExtraRedactedKeys []string
+	// Logger logs sink write failures. When nil, slog.Default() is used.
+	Logger *slog.Logger
+	// OnWriteError is an optional hook called when Sink.Write fails.
+	OnWriteError func(error)
+	// WriteTimeout bounds each Sink.Write call (default 5s).
+	WriteTimeout time.Duration
 }
 
 // Observe records a domain mutation on the current request. It is a no-op when
@@ -105,7 +126,12 @@ func Observed(c *gin.Context) bool { return captureFrom(c) != nil }
 // handler chain completes, writes one Record per observed mutation. Register it
 // early (before the error handler) so response writes are captured.
 func Middleware(sink Sink, opts ...Options) gin.HandlerFunc {
-	cfg := Options{MaxBodyBytes: 32 * 1024, MaxReadBytes: 1 << 20, RequestIDHeader: RequestIDHeader}
+	cfg := Options{
+		MaxBodyBytes:    32 * 1024,
+		MaxReadBytes:    1 << 20,
+		RequestIDHeader: RequestIDHeader,
+		WriteTimeout:    5 * time.Second,
+	}
 	if len(opts) > 0 {
 		if opts[0].MaxBodyBytes > 0 {
 			cfg.MaxBodyBytes = opts[0].MaxBodyBytes
@@ -116,23 +142,37 @@ func Middleware(sink Sink, opts ...Options) gin.HandlerFunc {
 		if opts[0].RequestIDHeader != "" {
 			cfg.RequestIDHeader = opts[0].RequestIDHeader
 		}
+		if opts[0].WriteTimeout > 0 {
+			cfg.WriteTimeout = opts[0].WriteTimeout
+		}
+		cfg.ExtraRedactedKeys = opts[0].ExtraRedactedKeys
+		cfg.Logger = opts[0].Logger
+		cfg.OnWriteError = opts[0].OnWriteError
 	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	redactor := newRedactor(cfg.ExtraRedactedKeys)
+
 	return func(c *gin.Context) {
 		if sink == nil {
 			c.Next()
 			return
 		}
-		requestID := c.GetHeader(cfg.RequestIDHeader)
-		if requestID == "" {
+		requestID := strings.TrimSpace(c.GetHeader(cfg.RequestIDHeader))
+		if !requestIDRE.MatchString(requestID) {
 			requestID = newID()
 		}
 		c.Header(cfg.RequestIDHeader, requestID)
 
+		rawReq, reqExceeded := bufferRequestBody(c, cfg.MaxReadBytes)
 		cap := &capture{
-			id:        requestID,
-			request:   captureRequest(c, cfg),
-			writer:    &responseCapture{ResponseWriter: c.Writer, max: cfg.MaxBodyBytes},
-			startedAt: time.Now().UTC(),
+			id:          requestID,
+			rawReq:      rawReq,
+			reqExceeded: reqExceeded,
+			writer:      &responseCapture{ResponseWriter: c.Writer, max: cfg.MaxBodyBytes},
+			startedAt:   time.Now().UTC(),
 		}
 		c.Set(ContextKey, cap)
 		c.Writer = cap.writer
@@ -140,12 +180,22 @@ func Middleware(sink Sink, opts ...Options) gin.HandlerFunc {
 		c.Next()
 
 		if len(cap.mutations) == 0 {
-			return // no domain mutation on this request; stay quiet
+			return // no domain mutation on this request; stay quiet and skip JSON parsing
+		}
+
+		reqInfo := buildRequestInfo(c, cap.rawReq, cap.reqExceeded, cfg.MaxBodyBytes, redactor)
+		status := c.Writer.Status()
+		if status == 0 {
+			status = cap.writer.status
 		}
 		response := ResponseInfo{
-			Status: cap.writer.status,
-			Body:   parseBody(cap.writer.buf.Bytes(), cfg.MaxBodyBytes),
+			Status: status,
+			Body:   parseBody(cap.writer.buf.Bytes(), cap.writer.totalBytes, cfg.MaxBodyBytes, redactor),
 		}
+
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), cfg.WriteTimeout)
+		defer cancel()
+
 		for _, mutation := range cap.mutations {
 			record := Record{
 				ID:        newID(),
@@ -157,18 +207,23 @@ func Middleware(sink Sink, opts ...Options) gin.HandlerFunc {
 				TenantID:  mutation.TenantID,
 				IP:        c.ClientIP(),
 				UserAgent: c.GetHeader("User-Agent"),
-				Status:    cap.writer.status,
+				Status:    status,
 				Duration:  time.Since(cap.startedAt),
 				Timestamp: cap.startedAt,
 				Details: Details{
-					Request:  cap.request,
+					Request:  reqInfo,
 					Response: response,
-					Before:   mutation.Before,
-					After:    mutation.After,
+					Before:   redactSnapshot(mutation.Before, redactor),
+					After:    redactSnapshot(mutation.After, redactor),
 				},
 			}
-			// Audit failures must never break the request.
-			_ = sink.Write(record)
+			// Audit failures must never break the request, but must be observable.
+			if err := sink.Write(writeCtx, record); err != nil {
+				logger.ErrorContext(writeCtx, "goaudit: sink write failed", "error", err, "action", record.Action, "entity", record.Entity)
+				if cfg.OnWriteError != nil {
+					cfg.OnWriteError(err)
+				}
+			}
 		}
 	}
 }
@@ -176,11 +231,12 @@ func Middleware(sink Sink, opts ...Options) gin.HandlerFunc {
 // --- internal capture state ---------------------------------------------------
 
 type capture struct {
-	id        string
-	request   RequestInfo
-	writer    *responseCapture
-	mutations []Mutation
-	startedAt time.Time
+	id          string
+	rawReq      []byte
+	reqExceeded bool
+	writer      *responseCapture
+	mutations   []Mutation
+	startedAt   time.Time
 }
 
 func captureFrom(c *gin.Context) *capture {
@@ -199,15 +255,14 @@ func captureFrom(c *gin.Context) *capture {
 // real writer. Overriding Write is sufficient: gin's renderers serialize through it.
 type responseCapture struct {
 	gin.ResponseWriter
-	status int
-	buf    bytes.Buffer
-	max    int
+	status     int
+	buf        bytes.Buffer
+	totalBytes int
+	max        int
 }
 
 func (w *responseCapture) WriteHeader(code int) {
-	if w.status == 0 {
-		w.status = code
-	}
+	w.status = code
 	w.ResponseWriter.WriteHeader(code)
 }
 
@@ -215,6 +270,7 @@ func (w *responseCapture) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
+	w.totalBytes += len(b)
 	if w.buf.Len() < w.max {
 		remaining := w.max - w.buf.Len()
 		if len(b) > remaining {
@@ -230,41 +286,131 @@ func (w *responseCapture) WriteString(s string) (int, error) {
 	return w.Write([]byte(s))
 }
 
-// --- capture helpers ----------------------------------------------------------
+// --- capture & redaction helpers ----------------------------------------------
 
 var safeHeaders = []string{
 	"content-type", "accept", "accept-language", "user-agent",
 	"x-request-id", "x-forwarded-for", "x-forwarded-proto",
 }
 
-// redactedKeys lists body/query/header keys whose values must never be stored in
-// an audit record. Keys are kept in normalized (lower-case) form; isRedactedKey
-// lower-cases its input before lookup so casing variations (e.g. "Password",
-// "PASSWORD") all match.
-var redactedKeys = map[string]bool{
+var keyNormalizer = strings.NewReplacer("-", "", "_", "")
+
+func normalizeKey(key string) string {
+	return keyNormalizer.Replace(strings.ToLower(strings.TrimSpace(key)))
+}
+
+// defaultRedactedKeys lists normalized body/query/header/snapshot keys whose
+// values must never be stored in an audit record.
+var defaultRedactedKeys = map[string]bool{
 	"password": true, "passkey": true, "currentpassword": true, "newpassword": true,
-	"token": true, "refreshtoken": true, "accesstoken": true, "apikey": true,
-	"secret": true, "clientsecret": true, "code": true, "otpcode": true,
+	"passwordhash": true, "token": true, "refreshtoken": true, "accesstoken": true,
+	"apikey": true, "xapikey": true, "secret": true, "clientsecret": true,
+	"privatekey": true, "jwt": true, "sessionid": true, "csrftoken": true,
+	"code": true, "otpcode": true, "otpcodehash": true,
 	"authorization": true, "cookie": true, "setcookie": true,
 }
 
-func init() {
-	// Normalize every key to lower case once, so a maintainer who adds a mixed-case
-	// key cannot accidentally open a redaction hole.
-	normalized := make(map[string]bool, len(redactedKeys))
-	for key := range redactedKeys {
-		normalized[strings.ToLower(key)] = true
+type redactor struct {
+	keys map[string]bool
+}
+
+func newRedactor(extra []string) redactor {
+	keys := make(map[string]bool, len(defaultRedactedKeys)+len(extra))
+	for k := range defaultRedactedKeys {
+		keys[normalizeKey(k)] = true
 	}
-	redactedKeys = normalized
+	for _, k := range extra {
+		if norm := normalizeKey(k); norm != "" {
+			keys[norm] = true
+		}
+	}
+	return redactor{keys: keys}
 }
 
-// isRedactedKey reports whether a body/query/header key is a secret that must be
-// redacted. It is the single normalization point for all redaction decisions.
-func isRedactedKey(key string) bool {
-	return redactedKeys[strings.ToLower(key)]
+func (r redactor) isRedacted(key string) bool {
+	return r.keys[normalizeKey(key)]
 }
 
-func captureRequest(c *gin.Context, cfg Options) RequestInfo {
+func (r redactor) redactValue(key, value string) string {
+	if r.isRedacted(key) {
+		return "***"
+	}
+	return value
+}
+
+func (r redactor) redact(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, item := range typed {
+			if r.isRedacted(key) {
+				out[key] = "***"
+			} else {
+				out[key] = r.redact(item)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for index, item := range typed {
+			out[index] = r.redact(item)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+// redactSnapshot normalizes arbitrary domain values (including structs) into
+// generic JSON structures and redacts any secret keys before storage.
+func redactSnapshot(snapshot any, r redactor) any {
+	if snapshot == nil {
+		return nil
+	}
+	switch snapshot.(type) {
+	case map[string]any, []any:
+		return r.redact(snapshot)
+	default:
+		raw, err := json.Marshal(snapshot)
+		if err != nil {
+			return map[string]any{"_unserializable": true}
+		}
+		var generic any
+		if err := json.Unmarshal(raw, &generic); err != nil {
+			return map[string]any{"_unserializable": true}
+		}
+		return r.redact(generic)
+	}
+}
+
+type readCloser struct {
+	io.Reader
+	io.Closer
+}
+
+func bufferRequestBody(c *gin.Context, maxReadBytes int64) ([]byte, bool) {
+	if c.Request == nil || c.Request.Body == nil {
+		return nil, false
+	}
+	if strings.Contains(strings.ToLower(c.GetHeader("Content-Type")), "multipart/") {
+		return nil, false
+	}
+	orig := c.Request.Body
+	raw, err := io.ReadAll(io.LimitReader(orig, maxReadBytes+1))
+	if err != nil {
+		// Restore whatever was read before the error so downstream sees consistent bytes.
+		c.Request.Body = readCloser{Reader: io.MultiReader(bytes.NewReader(raw), orig), Closer: orig}
+		return nil, false
+	}
+	if int64(len(raw)) <= maxReadBytes {
+		c.Request.Body = readCloser{Reader: bytes.NewReader(raw), Closer: orig}
+		return raw, false
+	}
+	c.Request.Body = readCloser{Reader: io.MultiReader(bytes.NewReader(raw), orig), Closer: orig}
+	return raw, true
+}
+
+func buildRequestInfo(c *gin.Context, raw []byte, exceeded bool, maxBodyBytes int, r redactor) RequestInfo {
 	info := RequestInfo{
 		Method:  c.Request.Method,
 		Path:    c.Request.URL.Path,
@@ -273,7 +419,11 @@ func captureRequest(c *gin.Context, cfg Options) RequestInfo {
 	}
 	for key, values := range c.Request.URL.Query() {
 		if len(values) > 0 {
-			info.Query[key] = redactValue(key, values[0])
+			redacted := make([]string, len(values))
+			for i, v := range values {
+				redacted[i] = r.redactValue(key, v)
+			}
+			info.Query[key] = strings.Join(redacted, ",")
 		}
 	}
 	for _, name := range safeHeaders {
@@ -281,76 +431,27 @@ func captureRequest(c *gin.Context, cfg Options) RequestInfo {
 			info.Headers[name] = value
 		}
 	}
-	if c.Request.Body != nil &&
-		!strings.Contains(strings.ToLower(c.GetHeader("Content-Type")), "multipart/") {
-		// For chunked requests ContentLength is -1, which would otherwise satisfy a
-		// `ContentLength <= MaxReadBytes` guard and let io.ReadAll buffer an unbounded
-		// body into memory (a request-size DoS). Cap the read with io.LimitReader so a
-		// single request cannot exhaust memory; the unconsumed remainder is restored
-		// onto the request so handlers still see the full body.
-		raw, err := io.ReadAll(io.LimitReader(c.Request.Body, int64(cfg.MaxReadBytes)+1))
-		if err == nil {
-			if int64(len(raw)) <= int64(cfg.MaxReadBytes) {
-				c.Request.Body = io.NopCloser(bytes.NewReader(raw))
-			} else {
-				c.Request.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), c.Request.Body))
-			}
-			info.Body = parseBody(raw, cfg.MaxBodyBytes)
-		}
+	if exceeded {
+		info.Body = map[string]any{"_skipped": true, "bytes": len(raw)}
+	} else {
+		info.Body = parseBody(raw, len(raw), maxBodyBytes, r)
 	}
 	return info
 }
 
 // parseBody redacts JSON bodies and refuses to store non-JSON content verbatim.
-func parseBody(raw []byte, max int) any {
-	if len(raw) == 0 {
+func parseBody(raw []byte, originalLen int, max int, r redactor) any {
+	if len(raw) == 0 && originalLen == 0 {
 		return nil
 	}
-	truncated := len(raw) > max
-	if truncated {
-		raw = raw[:max]
+	if originalLen > max || len(raw) > max {
+		return map[string]any{"_truncated": true, "bytes": originalLen}
 	}
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return map[string]any{"_nonJSON": true, "bytes": len(raw)}
+		return map[string]any{"_nonJSON": true, "bytes": originalLen}
 	}
-	result := redact(value)
-	if truncated {
-		if object, ok := result.(map[string]any); ok {
-			object["_truncated"] = true
-		}
-	}
-	return result
-}
-
-func redact(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(typed))
-		for key, item := range typed {
-			if isRedactedKey(key) {
-				out[key] = "***"
-			} else {
-				out[key] = redact(item)
-			}
-		}
-		return out
-	case []any:
-		out := make([]any, len(typed))
-		for index, item := range typed {
-			out[index] = redact(item)
-		}
-		return out
-	default:
-		return value
-	}
-}
-
-func redactValue(key, value string) string {
-	if isRedactedKey(key) {
-		return "***"
-	}
-	return value
+	return r.redact(value)
 }
 
 func newID() string {

@@ -1,8 +1,9 @@
 package goaudit
 
 import (
+	"context"
+	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -10,35 +11,39 @@ import (
 type AsyncSinkOptions struct {
 	// BufferSize is the capacity of the in-memory record channel. When the buffer
 	// is full, Write falls back to a synchronous write so no record is dropped
-	// under backpressure (the request may block only during sustained overload,
-	// which is the original synchronous behavior).
+	// under backpressure.
 	BufferSize int
 	// BatchSize is the number of buffered records that triggers an immediate
-	// flush. The default (1) flushes every record on the background worker, which
-	// keeps end-to-end latency negligible while still decoupling the response path
-	// from the persistence write. Larger values trade latency for fewer writes.
+	// flush. If the underlying Sink implements BatchSink, records are persisted
+	// via WriteBatch; otherwise each record is written individually.
 	BatchSize int
 	// FlushEvery is a periodic safety-net flush for low-volume traffic that never
 	// reaches BatchSize.
 	FlushEvery time.Duration
+	// WriteTimeout bounds each background flush operation (default 5s).
+	WriteTimeout time.Duration
+	// Logger logs background write failures or recovered panics.
+	// When nil, slog.Default() is used.
+	Logger *slog.Logger
+	// OnError is an optional hook called when a background write fails.
+	OnError func(error)
 }
 
 // AsyncSink wraps another Sink and writes Records on a background goroutine, in
-// batches, so audit persistence never blocks the HTTP response path. Audit
-// records are best-effort: a Write failure is swallowed (matching the
-// synchronous middleware behavior) and the request is never affected.
+// batches, so audit persistence never blocks the HTTP response path.
 //
 // Call Close to flush and stop the worker; Close blocks until the buffer drains
-// and is safe to call multiple times.
+// (or ctx expires) and is safe to call multiple times.
 type AsyncSink struct {
 	underlying Sink
+	batchSink  BatchSink
 	opts       AsyncSinkOptions
+	logger     *slog.Logger
 
+	mu     sync.RWMutex
+	closed bool
 	ch     chan Record
-	stop   chan struct{}
 	wg     sync.WaitGroup
-	once   sync.Once
-	closed atomic.Bool
 }
 
 // NewAsyncSink returns an AsyncSink wrapping underlying. A nil underlying sink is
@@ -56,11 +61,20 @@ func NewAsyncSink(underlying Sink, opts AsyncSinkOptions) *AsyncSink {
 	if opts.FlushEvery <= 0 {
 		opts.FlushEvery = 50 * time.Millisecond
 	}
+	if opts.WriteTimeout <= 0 {
+		opts.WriteTimeout = 5 * time.Second
+	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	bs, _ := underlying.(BatchSink)
 	a := &AsyncSink{
 		underlying: underlying,
+		batchSink:  bs,
 		opts:       opts,
+		logger:     logger,
 		ch:         make(chan Record, opts.BufferSize),
-		stop:       make(chan struct{}),
 	}
 	a.wg.Add(1)
 	go a.loop()
@@ -69,15 +83,19 @@ func NewAsyncSink(underlying Sink, opts AsyncSinkOptions) *AsyncSink {
 
 // Write enqueues a Record. If the sink has been closed or the buffer is full it
 // falls back to a synchronous write so no record is dropped.
-func (a *AsyncSink) Write(r Record) error {
-	if a.closed.Load() {
-		return a.underlying.Write(r)
+func (a *AsyncSink) Write(ctx context.Context, r Record) error {
+	a.mu.RLock()
+	if a.closed {
+		a.mu.RUnlock()
+		return a.underlying.Write(ctx, r)
 	}
 	select {
 	case a.ch <- r:
+		a.mu.RUnlock()
 		return nil
 	default:
-		return a.underlying.Write(r)
+		a.mu.RUnlock()
+		return a.underlying.Write(ctx, r)
 	}
 }
 
@@ -85,49 +103,86 @@ func (a *AsyncSink) loop() {
 	defer a.wg.Done()
 	batch := make([]Record, 0, a.opts.BatchSize)
 	flush := func() {
-		for _, r := range batch {
-			_ = a.underlying.Write(r)
+		if len(batch) == 0 {
+			return
 		}
-		batch = batch[:0]
+		defer func() {
+			if rec := recover(); rec != nil {
+				a.logger.Error("goaudit: panic in async sink flush", "panic", rec)
+			}
+			batch = batch[:0]
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), a.opts.WriteTimeout)
+		defer cancel()
+
+		if a.batchSink != nil && len(batch) > 1 {
+			if err := a.batchSink.WriteBatch(ctx, batch); err != nil {
+				a.reportError(err)
+			}
+			return
+		}
+		for _, r := range batch {
+			if err := a.underlying.Write(ctx, r); err != nil {
+				a.reportError(err)
+			}
+		}
 	}
+
 	ticker := time.NewTicker(a.opts.FlushEvery)
 	defer ticker.Stop()
 	for {
 		select {
-		case r := <-a.ch:
+		case r, ok := <-a.ch:
+			if !ok {
+				flush()
+				return
+			}
 			batch = append(batch, r)
 			if len(batch) >= a.opts.BatchSize {
 				flush()
 			}
 		case <-ticker.C:
 			flush()
-		case <-a.stop:
-			// Drain anything still buffered, then exit.
-			for {
-				select {
-				case r := <-a.ch:
-					batch = append(batch, r)
-				default:
-					flush()
-					return
-				}
-			}
 		}
 	}
 }
 
-// Close stops the worker and blocks until all buffered records are flushed. It is
-// safe to call multiple times.
-func (a *AsyncSink) Close() error {
-	a.once.Do(func() {
-		a.closed.Store(true)
-		close(a.stop)
-	})
-	a.wg.Wait()
-	return nil
+func (a *AsyncSink) reportError(err error) {
+	a.logger.Error("goaudit: async sink write failed", "error", err)
+	if a.opts.OnError != nil {
+		a.opts.OnError(err)
+	}
+}
+
+// Close stops accepting new buffered writes and blocks until all buffered
+// records are flushed or ctx is cancelled. Safe to call multiple times.
+func (a *AsyncSink) Close(ctx context.Context) error {
+	a.mu.Lock()
+	if !a.closed {
+		a.closed = true
+		close(a.ch)
+	}
+	a.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		a.wg.Wait()
+		close(done)
+	}()
+
+	if ctx == nil {
+		<-done
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // discardSink is used when AsyncSink is given a nil underlying sink.
 type discardSink struct{}
 
-func (discardSink) Write(Record) error { return nil }
+func (discardSink) Write(context.Context, Record) error { return nil }

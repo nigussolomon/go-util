@@ -1,6 +1,7 @@
 package goaudit
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,12 +14,21 @@ import (
 type memorySink struct {
 	mu      sync.Mutex
 	records []Record
+	batches int
 }
 
-func (s *memorySink) Write(r Record) error {
+func (s *memorySink) Write(_ context.Context, r Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records = append(s.records, r)
+	return nil
+}
+
+func (s *memorySink) WriteBatch(_ context.Context, records []Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.batches++
+	s.records = append(s.records, records...)
 	return nil
 }
 
@@ -34,15 +44,21 @@ func TestMiddlewareCapturesRequestResponseAndClient(t *testing.T) {
 	router := gin.New()
 	router.Use(Middleware(sink))
 	router.POST("/things/:id", func(c *gin.Context) {
+		type snap struct {
+			Title        string `json:"title"`
+			PasswordHash string `json:"password_hash"`
+		}
 		Observe(c, Mutation{
 			Action: "update", Entity: "Thing", EntityID: c.Param("id"),
-			UserID: "42", Before: map[string]any{"title": "old"}, After: map[string]any{"title": "new"},
+			UserID: "42",
+			Before: snap{Title: "old", PasswordHash: "$2a$10$secret"},
+			After:  map[string]any{"title": "new", "access_token": "tok-123", "set-cookie": "sid=xyz"},
 		})
 		c.JSON(http.StatusOK, gin.H{"status": "success", "accessToken": "secret-jwt"})
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/things/7?token=abc&page=2",
-		strings.NewReader(`{"title":"new","password":"hunter2"}`))
+		strings.NewReader(`{"title":"new","password":"hunter2","api_key":"k-secret"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "audit-test")
 	req.Header.Set("Authorization", "Bearer secret-jwt")
@@ -70,7 +86,7 @@ func TestMiddlewareCapturesRequestResponseAndClient(t *testing.T) {
 	if record.Details.Request.Headers["authorization"] != "" {
 		t.Fatal("Authorization header was captured")
 	}
-	if body, ok := record.Details.Request.Body.(map[string]any); !ok || body["password"] != "***" {
+	if body, ok := record.Details.Request.Body.(map[string]any); !ok || body["password"] != "***" || body["api_key"] != "***" {
 		t.Fatalf("request body redaction = %#v", record.Details.Request.Body)
 	}
 	if response, ok := record.Details.Response.Body.(map[string]any); !ok ||
@@ -79,8 +95,11 @@ func TestMiddlewareCapturesRequestResponseAndClient(t *testing.T) {
 	}
 	before, _ := record.Details.Before.(map[string]any)
 	after, _ := record.Details.After.(map[string]any)
-	if before["title"] != "old" || after["title"] != "new" {
-		t.Fatalf("before/after = %#v / %#v", before, after)
+	if before["title"] != "old" || before["password_hash"] != "***" {
+		t.Fatalf("before redaction failed: %#v", before)
+	}
+	if after["title"] != "new" || after["access_token"] != "***" || after["set-cookie"] != "***" {
+		t.Fatalf("after redaction failed: %#v", after)
 	}
 	if record.UserID != "42" || record.IP == "" || record.UserAgent != "audit-test" || record.RequestID == "" {
 		t.Fatalf("client info = %#v", record)
@@ -101,25 +120,63 @@ func TestMiddlewareQuietWithoutObservation(t *testing.T) {
 	}
 }
 
-func TestNonJSONBodyIsNotStoredVerbatim(t *testing.T) {
+func TestNonJSONAndOversizedBodies(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	sink := &memorySink{}
 	router := gin.New()
-	router.Use(Middleware(sink))
+	router.Use(Middleware(sink, Options{MaxBodyBytes: 16, MaxReadBytes: 32}))
 	router.POST("/raw", func(c *gin.Context) {
 		Observe(c, Mutation{Action: "create", Entity: "Raw", EntityID: "1"})
 		c.Status(http.StatusNoContent)
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/raw", strings.NewReader("password=hunter2"))
+	// Non-JSON body
+	req := httptest.NewRequest(http.MethodPost, "/raw", strings.NewReader("password=hi"))
 	req.Header.Set("Content-Type", "text/plain")
 	router.ServeHTTP(httptest.NewRecorder(), req)
 
+	// Truncated JSON (> MaxBodyBytes, <= MaxReadBytes)
+	req2 := httptest.NewRequest(http.MethodPost, "/raw", strings.NewReader(`{"title":"0123456789"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(httptest.NewRecorder(), req2)
+
+	// Skipped body (> MaxReadBytes)
+	req3 := httptest.NewRequest(http.MethodPost, "/raw", strings.NewReader(`{"title":"`+strings.Repeat("a", 40)+`"}`))
+	req3.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(httptest.NewRecorder(), req3)
+
 	records := sink.all()
-	if len(records) != 1 {
-		t.Fatalf("records = %d, want 1", len(records))
+	if len(records) != 3 {
+		t.Fatalf("records = %d, want 3", len(records))
 	}
 	if marker, ok := records[0].Details.Request.Body.(map[string]any); !ok || marker["_nonJSON"] != true {
-		t.Fatalf("raw body stored verbatim: %#v", records[0].Details.Request.Body)
+		t.Fatalf("raw body not marked _nonJSON: %#v", records[0].Details.Request.Body)
+	}
+	if marker, ok := records[1].Details.Request.Body.(map[string]any); !ok || marker["_truncated"] != true {
+		t.Fatalf("oversized JSON not marked _truncated: %#v", records[1].Details.Request.Body)
+	}
+	if marker, ok := records[2].Details.Request.Body.(map[string]any); !ok || marker["_skipped"] != true {
+		t.Fatalf("body > MaxReadBytes not marked _skipped: %#v", records[2].Details.Request.Body)
+	}
+}
+
+func TestRequestIDSanitized(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sink := &memorySink{}
+	router := gin.New()
+	router.Use(Middleware(sink))
+	router.POST("/x", func(c *gin.Context) {
+		Observe(c, Mutation{Action: "create", Entity: "X", EntityID: "1"})
+		c.Status(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/x", nil)
+	req.Header.Set(RequestIDHeader, "bad\nid with spaces")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	got := rec.Header().Get(RequestIDHeader)
+	if !requestIDRE.MatchString(got) || got == "bad\nid with spaces" {
+		t.Fatalf("malicious request id not replaced: %q", got)
 	}
 }
