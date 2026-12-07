@@ -2,7 +2,10 @@ package goerror
 
 import (
 	"fmt"
+	"log/slog"
+	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +34,14 @@ type Options struct {
 
 	// Debug includes params/details in the response body. Default: false.
 	Debug bool
+
+	// Logger receives structured logs for 5xx errors and recovered panics.
+	// When nil, slog.Default() is used.
+	Logger *slog.Logger
+
+	// OnError is an optional hook invoked whenever LocalizedErrorHandler renders
+	// an error response (useful for metrics or custom alerting).
+	OnError func(c *gin.Context, status int, err error)
 }
 
 // BoolPtr is a helper for optional boolean options such as FallbackToDefault.
@@ -90,15 +101,19 @@ func NewI18n(opts Options) *I18n {
 		messages[lang] = copyStrings(catalog)
 	}
 	for lang, catalog := range opts.Messages {
-		if messages[lang] == nil {
-			messages[lang] = map[string]string{}
+		normLang := strings.ToLower(strings.TrimSpace(lang))
+		if normLang == "" {
+			continue
+		}
+		if messages[normLang] == nil {
+			messages[normLang] = map[string]string{}
 		}
 		for key, value := range catalog {
-			messages[lang][key] = value
+			messages[normLang][key] = value
 		}
 	}
 
-	defaultLang := opts.DefaultLang
+	defaultLang := strings.ToLower(strings.TrimSpace(opts.DefaultLang))
 	if defaultLang == "" {
 		defaultLang = "en"
 	}
@@ -110,7 +125,7 @@ func NewI18n(opts Options) *I18n {
 	return &I18n{
 		messages:            messages,
 		defaultLang:         defaultLang,
-		supportedLangs:      opts.SupportedLangs,
+		supportedLangs:      slices.Clone(opts.SupportedLangs),
 		allowHeaderOverride: opts.AllowHeaderOverride,
 		fallbackToDefault:   fallback,
 	}
@@ -175,7 +190,7 @@ func (i *I18n) match(candidate string) (string, bool) {
 		if _, ok := i.messages[base]; ok {
 			return base, true
 		}
-		return candidate, true
+		return "", false
 	}
 	for _, supported := range i.supportedLangs {
 		if strings.EqualFold(supported, candidate) {
@@ -204,12 +219,17 @@ type languageQuality struct {
 	order    int
 }
 
+const maxAcceptLanguageTags = 16
+
 func parseAcceptLanguage(header string) []string {
 	if strings.TrimSpace(header) == "" {
 		return nil
 	}
 	var items []languageQuality
 	for idx, part := range strings.Split(header, ",") {
+		if len(items) >= maxAcceptLanguageTags {
+			break
+		}
 		segment := strings.TrimSpace(part)
 		if segment == "" {
 			continue
@@ -220,7 +240,8 @@ func parseAcceptLanguage(header string) []string {
 		for _, param := range pieces[1:] {
 			param = strings.TrimSpace(strings.ToLower(param))
 			if strings.HasPrefix(param, "q=") {
-				if parsed, err := strconv.ParseFloat(strings.TrimPrefix(param, "q="), 64); err == nil {
+				if parsed, err := strconv.ParseFloat(strings.TrimPrefix(param, "q="), 64); err == nil &&
+					!math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed >= 0 && parsed <= 1 {
 					quality = parsed
 				}
 			}

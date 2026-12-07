@@ -120,17 +120,17 @@ func TestHandlerMapsNonKeyedErrorToInternal(t *testing.T) {
 	}
 }
 
-func TestHandlerPreservesSentinelMessage(t *testing.T) {
+func TestHandlerRendersLocalizedSentinelWithoutLeakingRawError(t *testing.T) {
 	recorder := perform(t, Options{}, nil, func(c *gin.Context) {
-		c.Error(fmt.Errorf("email is invalid: %w", ErrValidation))
+		c.Error(fmt.Errorf("secret input 123: %w", ErrValidation))
 	})
 	body := decodeBody(t, recorder)
 
 	if recorder.Code != http.StatusBadRequest || body.Code != string(ValidationFailed) {
 		t.Fatalf("status=%d body=%#v", recorder.Code, body)
 	}
-	if body.Message != "email is invalid: validation failed" {
-		t.Fatalf("message = %q", body.Message)
+	if body.Message != "The request was invalid" {
+		t.Fatalf("raw sentinel message leaked: %q", body.Message)
 	}
 }
 
@@ -205,5 +205,64 @@ func TestHandlerLeavesSuccessfulResponsesUntouched(t *testing.T) {
 
 	if recorder.Code != http.StatusOK || recorder.Body.String() != `{"ok":true}` {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestHandlerHandlesTypedNilAppError(t *testing.T) {
+	var nilErr *AppError
+	recorder := perform(t, Options{}, nil, func(c *gin.Context) {
+		c.Error(nilErr)
+	})
+	body := decodeBody(t, recorder)
+	if recorder.Code != http.StatusInternalServerError || body.Code != string(InternalError) {
+		t.Fatalf("status=%d body=%#v", recorder.Code, body)
+	}
+}
+
+func TestHandlerRepanicsErrAbortHandler(t *testing.T) {
+	defer func() {
+		r := recover()
+		if r != http.ErrAbortHandler {
+			t.Fatalf("expected http.ErrAbortHandler re-panic, got %v", r)
+		}
+	}()
+	perform(t, Options{}, nil, func(c *gin.Context) {
+		panic(http.ErrAbortHandler)
+	})
+}
+
+func TestHandlerInvokesOnErrorAndHandlesJoinedDBError(t *testing.T) {
+	var seenStatus int
+	var seenErr error
+	opts := Options{
+		OnError: func(_ *gin.Context, status int, err error) {
+			seenStatus = status
+			seenErr = err
+		},
+	}
+	joined := errors.Join(errors.New("outer"), &mysqlDuplicate{Number: 1062})
+	recorder := perform(t, opts, nil, func(c *gin.Context) {
+		c.Error(joined)
+	})
+	body := decodeBody(t, recorder)
+	if recorder.Code != http.StatusUnprocessableEntity || body.Code != string(DBDuplicateEntry) {
+		t.Fatalf("status=%d body=%#v", recorder.Code, body)
+	}
+	if seenStatus != http.StatusUnprocessableEntity || seenErr == nil {
+		t.Fatalf("OnError not invoked properly: status=%d err=%v", seenStatus, seenErr)
+	}
+}
+
+type nonDBNumberError struct{ Number int }
+
+func (nonDBNumberError) Error() string { return "line 42" }
+
+func TestHandlerDoesNotMisclassifySmallNumberStructAsDBError(t *testing.T) {
+	recorder := perform(t, Options{}, nil, func(c *gin.Context) {
+		c.Error(nonDBNumberError{Number: 42})
+	})
+	body := decodeBody(t, recorder)
+	if body.Code != string(InternalError) {
+		t.Fatalf("expected INTERNAL_ERROR, got %q", body.Code)
 	}
 }

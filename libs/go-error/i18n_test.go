@@ -105,6 +105,22 @@ func TestResolveLang(t *testing.T) {
 			opts:     Options{DefaultLang: "en"},
 			expected: "en",
 		},
+		{
+			name: "empty SupportedLangs falls through unknown first tag to known second tag",
+			opts: Options{
+				Messages: map[string]map[string]string{
+					"am": {string(NotFound): "አልተገኘም"},
+				},
+			},
+			headers:  map[string]string{"Accept-Language": "fr-FR, am;q=0.9"},
+			expected: "am",
+		},
+		{
+			name:     "invalid quality weights (NaN/Inf) do not break parsing",
+			opts:     Options{SupportedLangs: []string{"en", "am"}},
+			headers:  map[string]string{"Accept-Language": "fr;q=NaN, am;q=0.8, en;q=Inf"},
+			expected: "en",
+		},
 	}
 
 	for _, tt := range tests {
