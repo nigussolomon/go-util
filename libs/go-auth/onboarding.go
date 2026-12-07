@@ -202,39 +202,51 @@ func (s *Service) CreateUserFromOnboarding(c *gin.Context) (Tokens, error) {
 	}
 
 	user := s.schema.newUser()
-	hookContext := &RegisterHookContext{Payload: map[string]any{"email": identifier}, DB: s.db}
-	hookContext.AssignRole = func(roleIDOrName string) error {
-		return s.assignRoleToUserByIDOrName(s.schema.primaryKey(user), roleIDOrName)
-	}
-	if s.opts.RegisterHooks.BeforeRegister != nil {
-		if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
-			return Tokens{}, err
-		}
-		s.applyPayload(user, hookContext.Payload)
-	}
-	_ = s.schema.setString(user, s.identifierGoName, identifier)
-	if s.opts.Verification != nil {
-		verifiedField, verifiedAtField, _, _, _, _, _ := s.verificationFields()
+	db := s.dbWithContext(c)
+	err = db.Transaction(func(tx *gorm.DB) error {
+		// Atomic CAS on onboarding attempt consumption to prevent concurrent replays.
 		now := time.Now().UTC()
-		_ = s.schema.setBool(user, verifiedField, true)
-		_ = s.schema.setTime(user, verifiedAtField, &now)
-	}
-	if err := s.db.Create(user).Error; err != nil {
-		return Tokens{}, err
-	}
-	// Onboarded accounts are active by default so they can authenticate.
-	s.setUserActive(user, true)
-	if s.opts.RegisterHooks.AfterRegister != nil {
-		hookContext.Entity = user
-		hookContext.UserID = s.schema.primaryKey(user)
-		if err := s.opts.RegisterHooks.AfterRegister(hookContext); err != nil {
-			return Tokens{}, err
+		res := tx.Model(&OnboardingAttempt{}).
+			Where("id = ? AND consumed_at IS NULL", attempt.ID).
+			Update("consumed_at", &now)
+		if res.Error != nil {
+			return res.Error
 		}
-	}
+		if res.RowsAffected == 0 {
+			return invalidCredentials()
+		}
 
-	now := time.Now().UTC()
-	attempt.ConsumedAt = &now
-	if err := s.db.Save(attempt).Error; err != nil {
+		hookContext := &RegisterHookContext{Payload: map[string]any{"email": identifier}, DB: tx}
+		hookContext.AssignRole = func(roleIDOrName string) error {
+			return s.assignRoleToUserByIDOrNameWithDB(tx, s.schema.primaryKey(user), roleIDOrName)
+		}
+		if s.opts.RegisterHooks.BeforeRegister != nil {
+			if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
+				return err
+			}
+			s.applyPayload(user, hookContext.Payload)
+		}
+		_ = s.schema.setString(user, s.identifierGoName, identifier)
+		if s.opts.Verification != nil {
+			verifiedField, verifiedAtField, _, _, _, _, _ := s.verificationFields()
+			_ = s.schema.setBool(user, verifiedField, true)
+			_ = s.schema.setTime(user, verifiedAtField, &now)
+		}
+		// Set active BEFORE Create so multi-session mode persists is_active = true.
+		s.setUserActive(user, true)
+		if err := tx.Create(user).Error; err != nil {
+			return err
+		}
+		if s.opts.RegisterHooks.AfterRegister != nil {
+			hookContext.Entity = user
+			hookContext.UserID = s.schema.primaryKey(user)
+			if err := s.opts.RegisterHooks.AfterRegister(hookContext); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return Tokens{}, err
 	}
 	return s.issueTokens(user)

@@ -70,13 +70,16 @@ func applyDefaults(opts *Options) error {
 
 	if opts.RateLimit != nil {
 		opts.RateLimit.Enabled = true
-		defaultRate(&opts.RateLimit.Global, 30, 60)
+		defaultRate(&opts.RateLimit.Global, 60, 60)
 		defaultRate(&opts.RateLimit.Login, 10, 60)
 		defaultRate(&opts.RateLimit.Register, 5, 3600)
+		defaultRate(&opts.RateLimit.Refresh, 20, 60)
 		defaultRate(&opts.RateLimit.OTPRequest, 3, 60)
 		defaultRate(&opts.RateLimit.OTPLogin, 5, 60)
 		defaultRate(&opts.RateLimit.PasswordResetRequest, 3, 60)
 		defaultRate(&opts.RateLimit.PasswordResetReset, 10, 3600)
+		defaultRate(&opts.RateLimit.Verify, 10, 60)
+		defaultRate(&opts.RateLimit.VerifyResend, 3, 60)
 	}
 
 	if opts.LoginAttempts != nil {

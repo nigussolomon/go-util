@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-error"
+	"gorm.io/gorm"
 )
 
 type APIKeyWithRaw struct {
@@ -39,14 +40,20 @@ type CreateAPIKeyDTO struct {
 // cannot be brute-forced or cross-checked against other services without the
 // secret. When no secret is set it falls back to plain SHA-256 (still high-entropy
 // and O(1)).
-func (s *Service) hashAPIKey(raw string) string {
-	if s.opts.JWTSecret != "" {
-		mac := hmac.New(sha256.New, []byte(s.opts.JWTSecret))
-		mac.Write([]byte(raw))
-		return hex.EncodeToString(mac.Sum(nil))
+func (s *Service) apiKeyHMACKey() []byte {
+	if s.opts.APIKeyHMACSecret != "" {
+		return []byte(s.opts.APIKeyHMACSecret)
 	}
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
+	// Domain-separated derivation from JWTSecret so API key hashes are isolated
+	// from JWT signing.
+	sum := sha256.Sum256([]byte("goauth:api-key-hmac:" + s.opts.JWTSecret))
+	return sum[:]
+}
+
+func (s *Service) hashAPIKey(raw string) string {
+	mac := hmac.New(sha256.New, s.apiKeyHMACKey())
+	mac.Write([]byte(raw))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // validateAPIKey resolves a raw key to a sanitized AuthUser.
@@ -80,15 +87,22 @@ func (s *Service) validateAPIKey(c *gin.Context, raw string) (*AuthUser, error) 
 		Identifier: s.schema.stringField(user, s.identifierGoName),
 		Raw:        user,
 	}
-	authUser.Permissions = s.ResolvePermissions(authUser)
-
 	var links []APIKeyRole
-	if err := s.db.Where("api_key_id = ?", key.ID).Preload("Role").Find(&links).Error; err == nil {
+	if err := s.dbWithContext(c).Where("api_key_id = ?", key.ID).Preload("Role").Find(&links).Error; err != nil {
+		return nil, errInvalidToken
+	}
+	// Least privilege: when an API key has assigned roles, derive permissions
+	// exclusively from those roles rather than inheriting the creator's full
+	// permission set. Only fall back to the creator's permissions when no roles
+	// were scoped onto the key.
+	if len(links) > 0 {
 		for _, link := range links {
 			if link.Role != nil {
 				authUser.Permissions = appendUnique(authUser.Permissions, link.Role.Permissions...)
 			}
 		}
+	} else {
+		authUser.Permissions = s.ResolvePermissions(authUser)
 	}
 	return authUser, nil
 }
@@ -123,17 +137,25 @@ func (s *Service) CreateAPIKey(c *gin.Context) (*APIKeyWithRaw, error) {
 		CreatedAt: time.Now().UTC(),
 	}
 	if dto.ExpiresAt != "" {
-		if parsed, err := time.Parse(time.RFC3339, dto.ExpiresAt); err == nil {
-			record.ExpiresAt = &parsed
+		parsed, err := time.Parse(time.RFC3339, dto.ExpiresAt)
+		if err != nil || !parsed.After(time.Now().UTC()) {
+			return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 		}
+		record.ExpiresAt = &parsed
 	}
-	if err := s.db.Create(record).Error; err != nil {
+	err = s.dbWithContext(c).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(record).Error; err != nil {
+			return err
+		}
+		for _, roleID := range dto.RoleIDs {
+			if err := tx.Create(&APIKeyRole{APIKeyID: record.ID, RoleID: roleID}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
-	}
-	for _, roleID := range dto.RoleIDs {
-		if err := s.db.Create(&APIKeyRole{APIKeyID: record.ID, RoleID: roleID}).Error; err != nil {
-			return nil, err
-		}
 	}
 
 	return &APIKeyWithRaw{

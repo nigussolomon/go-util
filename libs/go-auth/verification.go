@@ -146,11 +146,20 @@ func (s *Service) ResendVerification(c *gin.Context) error {
 		return nil
 	}
 
-	user, err := s.findByIdentifier(identifier)
-	if errors.Is(err, gorm.ErrRecordNotFound) || err != nil {
+	user, err := s.findByIdentifierWithDB(s.dbWithContext(c), identifier)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
-	_, _, _, _, _, lastSentField, _ := s.verificationFields()
+	if err != nil {
+		return err
+	}
+	if s.isVerified(user) {
+		return nil
+	}
+	_, _, _, _, _, lastSentField, lockField := s.verificationFields()
+	if lock := s.schema.timeField(user, lockField); lock != nil && time.Now().UTC().Before(*lock) {
+		return nil
+	}
 	if last := s.schema.timeField(user, lastSentField); last != nil &&
 		time.Since(*last) < time.Duration(s.opts.Verification.CooldownSeconds)*time.Second {
 		return nil

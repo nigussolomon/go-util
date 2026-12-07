@@ -1,6 +1,7 @@
 package goauth
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"time"
@@ -9,24 +10,65 @@ import (
 	goerror "github.com/nigussolomon/go-error"
 )
 
+// RateLimitStore abstracts rate-limit state so multi-replica deployments can
+// supply a shared backend (e.g. Redis).
+type RateLimitStore interface {
+	Allow(ctx context.Context, key string, limit int, ttl time.Duration) (bool, error)
+}
+
 type rateWindow struct {
 	count int
 	reset time.Time
 }
 
+const maxInMemoryRateWindows = 100_000
+
 type rateLimiter struct {
-	mu      sync.Mutex
-	windows map[string]rateWindow
+	mu         sync.Mutex
+	windows    map[string]rateWindow
+	lastSweep  time.Time
+	sweepEvery time.Duration
+	maxEntries int
 }
 
 func newRateLimiter() *rateLimiter {
-	return &rateLimiter{windows: map[string]rateWindow{}}
+	return &rateLimiter{
+		windows:    map[string]rateWindow{},
+		lastSweep:  time.Now(),
+		sweepEvery: time.Minute,
+		maxEntries: maxInMemoryRateWindows,
+	}
+}
+
+func (l *rateLimiter) Allow(_ context.Context, key string, limit int, ttl time.Duration) (bool, error) {
+	return l.allow(key, limit, ttl), nil
 }
 
 func (l *rateLimiter) allow(key string, limit int, ttl time.Duration) bool {
+	if limit <= 0 || ttl <= 0 {
+		return true
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if now.Sub(l.lastSweep) >= l.sweepEvery || len(l.windows) >= l.maxEntries {
+		for k, w := range l.windows {
+			if now.After(w.reset) {
+				delete(l.windows, k)
+			}
+		}
+		l.lastSweep = now
+		// Hard cap: if still at capacity under an IP-flood attack, evict oldest/arbitrary
+		// entries so the map cannot grow without bound and OOM the process.
+		if len(l.windows) >= l.maxEntries {
+			for k := range l.windows {
+				delete(l.windows, k)
+				if len(l.windows) < l.maxEntries/2 {
+					break
+				}
+			}
+		}
+	}
 	window, ok := l.windows[key]
 	if !ok || now.After(window.reset) {
 		window = rateWindow{count: 0, reset: now.Add(ttl)}
@@ -41,7 +83,7 @@ func (l *rateLimiter) allow(key string, limit int, ttl time.Duration) bool {
 func (s *Service) rateLimitMiddleware(route string, rate RateLimit) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		opts := s.opts.RateLimit
-		if opts == nil || !opts.Enabled {
+		if opts == nil || !opts.Enabled || rate.Limit <= 0 || rate.TTLSeconds <= 0 {
 			c.Next()
 			return
 		}
@@ -50,7 +92,19 @@ func (s *Service) rateLimitMiddleware(route string, rate RateLimit) gin.HandlerF
 			key = opts.KeyGenerator(c)
 		}
 		limiterKey := route + ":" + key
-		if !s.limiter.allow(limiterKey, rate.Limit, time.Duration(rate.TTLSeconds)*time.Second) {
+		ttl := time.Duration(rate.TTLSeconds) * time.Second
+		var store RateLimitStore = s.limiter
+		if opts.Store != nil {
+			store = opts.Store
+		}
+		allowed, err := store.Allow(c.Request.Context(), limiterKey, rate.Limit, ttl)
+		if err != nil {
+			s.logger().ErrorContext(c.Request.Context(), "goauth: rate limit store error", "route", route, "error", err)
+			// Fail open on transient store outages rather than locking out all users.
+			c.Next()
+			return
+		}
+		if !allowed {
 			c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthInvalidCredentials, nil))
 			c.Abort()
 			return

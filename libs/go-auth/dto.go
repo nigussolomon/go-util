@@ -1,11 +1,11 @@
 package goauth
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"reflect"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
@@ -74,12 +74,25 @@ func newDTO(configured, fallback any) any {
 	return reflect.New(target).Interface()
 }
 
+const defaultMaxBodyBytes int64 = 64 << 10 // 64 KiB
+
 func readBody(c *gin.Context) ([]byte, error) {
-	body, err := io.ReadAll(c.Request.Body)
+	return readBodyLimit(c, defaultMaxBodyBytes)
+}
+
+func readBodyLimit(c *gin.Context, maxBytes int64) ([]byte, error) {
+	if c == nil || c.Request == nil || c.Request.Body == nil {
+		return nil, nil
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxBodyBytes
+	}
+	limited := http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+	body, err := io.ReadAll(limited)
 	if err != nil {
 		return nil, err
 	}
-	c.Request.Body = io.NopCloser(strings.NewReader(string(body)))
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
 	return body, nil
 }
 

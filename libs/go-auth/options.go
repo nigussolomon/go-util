@@ -1,6 +1,7 @@
 package goauth
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,10 +19,14 @@ type Options struct {
 	IdentifierFields []string // optional multi-identifier login
 	PasskeyField     string   // default "password"
 
-	JWTSecret              string        // required
+	JWTSecret              string        // required (>= 32 bytes)
 	ExpiresIn              time.Duration // default 1h
-	RefreshTokenSecret     string        // default JWTSecret
+	RefreshTokenSecret     string        // default JWTSecret (>= 32 bytes when set)
 	RefreshTokenExpiresIn  time.Duration // default 7d
+	APIKeyHMACSecret       string        // optional dedicated HMAC key for API keys (defaults to domain-separated derivation from JWTSecret)
+	ResetTokenSecret       string        // optional dedicated HMAC key for password reset tokens
+	MaxBodyBytes           int64         // optional max HTTP request body bytes (default 64 KiB)
+	Logger                 *slog.Logger  // optional structured logger (defaults to slog.Default())
 	RefreshTokenField      string        // default "refresh_token"
 	AccessTokenField       string        // default "access_token"
 	RefreshTokenHeaderName string        // default "x-refresh-token"
@@ -179,11 +184,18 @@ type RateLimitOptions struct {
 	Global               RateLimit
 	Login                RateLimit
 	Register             RateLimit
+	Refresh              RateLimit
 	OTPRequest           RateLimit
 	OTPLogin             RateLimit
 	PasswordResetRequest RateLimit
 	PasswordResetReset   RateLimit
+	Verify               RateLimit
+	VerifyResend         RateLimit
 	KeyGenerator         func(c *gin.Context) string
+	// Store plugs in a distributed rate-limit backend (e.g. Redis) for multi-replica
+	// deployments. When nil, a bounded in-memory sliding-window store with expiry
+	// eviction is used.
+	Store RateLimitStore
 }
 
 type LoginAttemptOptions struct {

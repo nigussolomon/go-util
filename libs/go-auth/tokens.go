@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	goerror "github.com/nigussolomon/go-error"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -486,6 +488,9 @@ func hashNonce(nonce string) (string, error) {
 func hashPassword(password string) (string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			return "", goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+		}
 		return "", err
 	}
 	return string(hash), nil

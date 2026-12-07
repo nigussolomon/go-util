@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	goerror "github.com/nigussolomon/go-error"
 )
 
 // RegisterRoutes wires the auth endpoints onto a gin router group.
@@ -20,6 +19,9 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 		return append(admin(permission), handler)
 	}
 
+	if s.opts.RateLimit != nil && s.opts.RateLimit.Enabled {
+		rg.Use(s.rateLimitMiddleware("global", s.opts.RateLimit.Global))
+	}
 	if enabled(s, "register") {
 		rg.POST("/register", s.rateLimitMiddleware("register", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.Register })), s.handleRegister)
 	}
@@ -27,7 +29,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 		rg.POST("/login", s.rateLimitMiddleware("login", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.Login })), s.handleLogin)
 	}
 	if enabled(s, "refresh") {
-		rg.POST("/refresh", s.handleRefresh)
+		rg.POST("/refresh", s.rateLimitMiddleware("refresh", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.Refresh })), s.handleRefresh)
 	}
 	if enabled(s, "logout") {
 		rg.POST("/logout", jwt, s.handleLogout)
@@ -61,10 +63,10 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 
 	if s.opts.Verification != nil && s.opts.Verification.Enabled {
 		if enabled(s, "verify") {
-			rg.POST("/verify", s.handleVerify)
+			rg.POST("/verify", s.rateLimitMiddleware("verify", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.Verify })), s.handleVerify)
 		}
 		if enabled(s, "verify/resend") {
-			rg.POST("/verify/resend", s.handleResendVerification)
+			rg.POST("/verify/resend", s.rateLimitMiddleware("verify/resend", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.VerifyResend })), s.handleResendVerification)
 		}
 	}
 
@@ -98,13 +100,15 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 			permission = s.opts.UserManagement.Permission
 		}
 		group := rg.Group("/users", admin(permission)...)
-		group.GET("", s.handleListUsers)
-		group.POST("", s.handleCreateUser)
-		group.GET("/:userId", s.handleGetUser)
-		group.PATCH("/:userId", s.handleUpdateUser)
-		group.DELETE("/:userId", s.handleDeleteUser)
-		group.POST("/:userId/activate", s.handleActivateUser)
-		group.POST("/:userId/deactivate", s.handleDeactivateUser)
+		if s.opts.UserManagement != nil && s.opts.UserManagement.Enabled {
+			group.GET("", s.handleListUsers)
+			group.POST("", s.handleCreateUser)
+			group.GET("/:userId", s.handleGetUser)
+			group.PATCH("/:userId", s.handleUpdateUser)
+			group.DELETE("/:userId", s.handleDeleteUser)
+			group.POST("/:userId/activate", s.handleActivateUser)
+			group.POST("/:userId/deactivate", s.handleDeactivateUser)
+		}
 		group.POST("/:userId/roles/:roleId", s.handleAssignUserRole)
 		group.DELETE("/:userId/roles/:roleId", s.handleRemoveUserRole)
 		group.GET("/:userId/roles", s.handleListUserRoles)
@@ -528,11 +532,12 @@ func (s *Service) handlePermissions(c *gin.Context) {
 // @Failure      403 {object} goerror.AppError "Missing admin.access permission"
 // @Router       /auth/roles [post]
 func (s *Service) handleCreateRole(c *gin.Context) {
-	var dto CreateRoleDTO
-	if err := c.ShouldBindJSON(&dto); err != nil {
-		abortError(c, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+	rawDTO, _, err := bindDTO(c, nil, CreateRoleDTO{})
+	if err != nil {
+		abortError(c, err)
 		return
 	}
+	dto := rawDTO.(*CreateRoleDTO)
 	role, err := s.CreateRole(dto.Name, dto.Permissions)
 	if err != nil {
 		abortError(c, err)
@@ -573,11 +578,12 @@ func (s *Service) handleListRoles(c *gin.Context) {
 // @Failure      403 {object} goerror.AppError "Missing admin.access permission"
 // @Router       /auth/roles/{roleId}/permissions [post]
 func (s *Service) handleAssignRolePermissions(c *gin.Context) {
-	var dto RolePermissionsDTO
-	if err := c.ShouldBindJSON(&dto); err != nil {
-		abortError(c, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+	rawDTO, _, err := bindDTO(c, nil, RolePermissionsDTO{})
+	if err != nil {
+		abortError(c, err)
 		return
 	}
+	dto := rawDTO.(*RolePermissionsDTO)
 	if err := s.AssignPermissionsToRole(c.Param("roleId"), dto.Permissions); err != nil {
 		abortError(c, err)
 		return
@@ -598,11 +604,12 @@ func (s *Service) handleAssignRolePermissions(c *gin.Context) {
 // @Failure      403 {object} goerror.AppError "Missing admin.access permission"
 // @Router       /auth/roles/{roleId}/permissions [delete]
 func (s *Service) handleRemoveRolePermissions(c *gin.Context) {
-	var dto RolePermissionsDTO
-	if err := c.ShouldBindJSON(&dto); err != nil {
-		abortError(c, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+	rawDTO, _, err := bindDTO(c, nil, RolePermissionsDTO{})
+	if err != nil {
+		abortError(c, err)
 		return
 	}
+	dto := rawDTO.(*RolePermissionsDTO)
 	if err := s.RemovePermissionsFromRole(c.Param("roleId"), dto.Permissions); err != nil {
 		abortError(c, err)
 		return

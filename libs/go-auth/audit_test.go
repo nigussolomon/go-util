@@ -1,6 +1,7 @@
 package goauth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 type recordSink struct{ records []goaudit.Record }
 
-func (s *recordSink) Write(r goaudit.Record) error {
+func (s *recordSink) Write(_ context.Context, r goaudit.Record) error {
 	s.records = append(s.records, r)
 	return nil
 }

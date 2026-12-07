@@ -20,37 +20,64 @@ type userListResult struct {
 
 func (s *Service) sensitiveFields() map[string]bool {
 	sensitive := map[string]bool{
-		s.passkeyGoName: true, s.accessGoName: true, s.refreshGoName: true,
+		s.schema.pkGoName: true,
+		s.passkeyGoName:   true,
+		s.accessGoName:    true,
+		s.refreshGoName:   true,
 	}
 	for _, field := range s.identifierGoNames {
 		sensitive[field] = true
 	}
+	// Always protect default security columns even when optional sub-configs are
+	// nil or leave custom column names empty.
+	defaultSensitive := []string{
+		"otp_code_hash", "otp_expires_at", "otp_attempts", "otp_last_sent_at", "otp_lock_until",
+		"password_reset_token_hash", "password_reset_expires_at", "password_reset_attempts",
+		"password_reset_lock_until", "password_reset_last_request_at",
+		"is_verified", "verified_at", "verification_code_hash", "verification_expires_at",
+		"verification_attempts", "verification_last_sent_at", "verification_lock_until",
+		"login_attempts", "login_locked_until",
+	}
+	for _, f := range defaultSensitive {
+		if resolved, ok := s.schema.resolve(f); ok {
+			sensitive[resolved] = true
+		}
+	}
 	if s.opts.OTP != nil {
-		for _, configured := range []string{s.opts.OTP.CodeField, s.opts.OTP.ExpiresAtField,
-			s.opts.OTP.AttemptsField, s.opts.OTP.LastSentAtField, s.opts.OTP.LockUntilField} {
-			if resolved, ok := s.schema.resolve(configured); ok {
+		otpCode, otpExp, otpAtt, otpSent, otpLock, _ := s.otpFields()
+		for _, f := range []string{otpCode, otpExp, otpAtt, otpSent, otpLock} {
+			if resolved, ok := s.schema.resolve(f); ok {
 				sensitive[resolved] = true
 			}
 		}
 	}
 	if s.opts.PasswordReset != nil {
-		for _, configured := range []string{s.opts.PasswordReset.TokenField, s.opts.PasswordReset.ExpiresAtField,
-			s.opts.PasswordReset.AttemptsField, s.opts.PasswordReset.LockUntilField, s.opts.PasswordReset.LastRequestAtField} {
-			if resolved, ok := s.schema.resolve(configured); ok {
+		resetTok, resetExp, resetAtt, resetLock, resetReq := s.resetFields()
+		for _, f := range []string{resetTok, resetExp, resetAtt, resetLock, resetReq} {
+			if resolved, ok := s.schema.resolve(f); ok {
 				sensitive[resolved] = true
 			}
 		}
 	}
 	if s.opts.Verification != nil {
-		for _, configured := range []string{s.opts.Verification.CodeHashField, s.opts.Verification.ExpiresAtField,
-			s.opts.Verification.AttemptsField, s.opts.Verification.LastSentAtField, s.opts.Verification.LockUntilField} {
-			if resolved, ok := s.schema.resolve(configured); ok {
+		verFlag, verAt, verHash, verExp, verAtt, verSent, verLock := s.verificationFields()
+		for _, f := range []string{verFlag, verAt, verHash, verExp, verAtt, verSent, verLock} {
+			if resolved, ok := s.schema.resolve(f); ok {
 				sensitive[resolved] = true
 			}
 		}
 	}
-	if s.opts.UserManagement != nil {
-		active := s.schema.mustResolve(s.opts.UserManagement.ActiveField, "is_active")
+	if s.opts.LoginAttempts != nil {
+		for _, pair := range [][2]string{
+			{s.opts.LoginAttempts.AttemptsField, "login_attempts"},
+			{s.opts.LoginAttempts.LockUntilField, "login_locked_until"},
+		} {
+			if resolved, ok := s.schema.resolve(s.schema.mustResolve(pair[0], pair[1])); ok {
+				sensitive[resolved] = true
+			}
+		}
+	}
+	if active, ok := s.resolveActiveField(); ok {
 		sensitive[active] = true
 	}
 	return sensitive
@@ -59,6 +86,25 @@ func (s *Service) sensitiveFields() map[string]bool {
 func (s *Service) allowedField(key string, whitelist []string, allowIdentifier bool) (string, bool) {
 	resolved, ok := s.schema.resolve(key)
 	if !ok {
+		return "", false
+	}
+	if len(whitelist) > 0 {
+		for _, allowed := range whitelist {
+			if name, ok := s.schema.resolve(allowed); ok && name == resolved {
+				// Even if whitelisted, never allow writing passkey/token/pk/security columns.
+				if allowIdentifier {
+					for _, id := range s.identifierGoNames {
+						if resolved == id {
+							return resolved, true
+						}
+					}
+				}
+				if s.sensitiveFields()[resolved] {
+					return "", false
+				}
+				return resolved, true
+			}
+		}
 		return "", false
 	}
 	if allowIdentifier {
@@ -71,15 +117,7 @@ func (s *Service) allowedField(key string, whitelist []string, allowIdentifier b
 	if s.sensitiveFields()[resolved] {
 		return "", false
 	}
-	if len(whitelist) == 0 {
-		return resolved, true
-	}
-	for _, allowed := range whitelist {
-		if name, ok := s.schema.resolve(allowed); ok && name == resolved {
-			return resolved, true
-		}
-	}
-	return "", false
+	return resolved, true
 }
 
 func (s *Service) applyFields(user any, payload map[string]any, whitelist []string, allowIdentifier bool) error {
@@ -325,7 +363,9 @@ func (s *Service) setActive(c *gin.Context, active bool) error {
 	// Deactivating a user must revoke every active session so a held token/session
 	// cannot be used after the account is disabled.
 	if !active {
-		_ = s.invalidateAllSessions(user)
+		if err := s.invalidateAllSessions(user); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -335,10 +375,25 @@ func (s *Service) DeleteUser(c *gin.Context) error {
 	if err != nil {
 		return goerror.Keyed(http.StatusNotFound, goerror.AuthUserNotFound, nil)
 	}
-	return s.db.Delete(user).Error
+	uid := fmt.Sprint(s.schema.primaryKey(user))
+	return s.dbWithContext(c).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ?", uid).Delete(&Session{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", uid).Delete(&APIKey{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", uid).Delete(&UserRole{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(user).Error
+	})
 }
 
 func (s *Service) UpdateMe(c *gin.Context) (map[string]any, error) {
+	if s.opts.UserManagement == nil || !s.opts.UserManagement.Enabled {
+		return nil, goerror.Keyed(http.StatusNotFound, goerror.NotFound, nil)
+	}
 	authUser, err := userFromContext(c)
 	if err != nil {
 		return nil, err
@@ -347,9 +402,9 @@ func (s *Service) UpdateMe(c *gin.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := readBody(c)
+	body, err := readBodyLimit(c, s.opts.MaxBodyBytes)
 	if err != nil {
-		return nil, err
+		return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
 	payload := dtoMap(body)
 	delete(payload, "password")
@@ -358,10 +413,14 @@ func (s *Service) UpdateMe(c *gin.Context) (map[string]any, error) {
 	if len(whitelist) == 0 {
 		whitelist = s.opts.UserManagement.UpdateFields
 	}
-	if err := s.applyFields(user, payload, whitelist, len(s.opts.UserManagement.ProfileFields) > 0); err != nil {
+	// Fail closed when neither ProfileFields nor UpdateFields is configured.
+	if len(whitelist) == 0 {
+		return nil, goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil)
+	}
+	if err := s.applyFields(user, payload, whitelist, true); err != nil {
 		return nil, err
 	}
-	if err := s.db.Save(user).Error; err != nil {
+	if err := s.dbWithContext(c).Save(user).Error; err != nil {
 		return nil, err
 	}
 	return s.userToMap(user, s.opts.UserManagement.ListFields), nil

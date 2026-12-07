@@ -71,8 +71,8 @@ func (s *userSchema) resolve(name string) (string, bool) {
 	if _, ok := s.modelType.FieldByName(lower); ok {
 		return lower, true
 	}
-	for goName := range s.dbToGo {
-		if strings.EqualFold(goName, name) {
+	for dbName, goName := range s.dbToGo {
+		if strings.EqualFold(dbName, name) || strings.EqualFold(goName, name) {
 			return goName, true
 		}
 	}

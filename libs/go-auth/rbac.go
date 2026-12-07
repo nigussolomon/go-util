@@ -3,8 +3,10 @@ package goauth
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 
 	goerror "github.com/nigussolomon/go-error"
+	"gorm.io/gorm"
 )
 
 // ResolvePermissions merges direct permissions on the user with the permissions
@@ -135,15 +137,31 @@ func (s *Service) AssignRoleToUser(userID, roleID any) error {
 // to the user. It backs RegisterHookContext.AssignRole so AfterRegister hooks can
 // assign a role by name without reaching into internal APIs.
 func (s *Service) assignRoleToUserByIDOrName(userID, roleIDOrName any) error {
+	return s.assignRoleToUserByIDOrNameWithDB(s.db, userID, roleIDOrName)
+}
+
+func (s *Service) assignRoleToUserByIDOrNameWithDB(db *gorm.DB, userID, roleIDOrName any) error {
 	name, ok := roleIDOrName.(string)
 	if !ok {
-		return s.AssignRoleToUser(userID, roleIDOrName)
+		return assignRoleToUserWithDB(db, userID, roleIDOrName)
 	}
 	var role Role
-	if err := s.db.Where("id = ? OR name = ?", name, name).First(&role).Error; err != nil {
-		return err
+	if id, err := strconv.ParseUint(name, 10, 64); err == nil {
+		if err := db.Where("id = ?", id).First(&role).Error; err != nil {
+			return err
+		}
+	} else {
+		if err := db.Where("name = ?", name).First(&role).Error; err != nil {
+			return err
+		}
 	}
-	return s.AssignRoleToUser(userID, role.ID)
+	return assignRoleToUserWithDB(db, userID, role.ID)
+}
+
+func assignRoleToUserWithDB(db *gorm.DB, userID, roleID any) error {
+	link := UserRole{UserID: fmt.Sprint(userID), RoleID: uintID(roleID)}
+	return db.Where("user_id = ? AND role_id = ?", link.UserID, link.RoleID).
+		FirstOrCreate(&link).Error
 }
 
 func (s *Service) RemoveRoleFromUser(userID, roleID any) error {

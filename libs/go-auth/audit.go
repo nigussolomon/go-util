@@ -1,6 +1,7 @@
 package goauth
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -54,7 +55,13 @@ func (s *Service) emitAudit(c *gin.Context, action string, ok bool) {
 		})
 		return
 	}
-	_ = s.opts.AuditSink.Write(record)
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
+	if err := s.opts.AuditSink.Write(ctx, record); err != nil {
+		s.logger().ErrorContext(ctx, "goauth: audit sink write failed", "action", action, "error", err)
+	}
 }
 
 func userIDForAudit(c *gin.Context) string {

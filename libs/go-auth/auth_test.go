@@ -61,7 +61,7 @@ func authTestDB(t *testing.T) *gorm.DB {
 
 func newTestService(t *testing.T, db *gorm.DB, mutate func(*Options)) *Service {
 	t.Helper()
-	options := Options{DB: db, UserEntity: User{}, JWTSecret: "test-secret"}
+	options := Options{DB: db, UserEntity: User{}, JWTSecret: "test-secret-0123456789abcdef0123456789"}
 	if mutate != nil {
 		mutate(&options)
 	}

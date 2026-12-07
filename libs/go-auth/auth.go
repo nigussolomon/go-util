@@ -1,9 +1,11 @@
 package goauth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"time"
@@ -12,6 +14,8 @@ import (
 	goerror "github.com/nigussolomon/go-error"
 	"gorm.io/gorm"
 )
+
+const minSecretBytes = 32
 
 // Service provides authentication operations for one consumer user model.
 type Service struct {
@@ -33,6 +37,12 @@ func New(opts Options) (*Service, error) {
 	}
 	if opts.JWTSecret == "" {
 		return nil, errors.New("goauth: JWTSecret is required")
+	}
+	if len(opts.JWTSecret) < minSecretBytes {
+		return nil, fmt.Errorf("goauth: JWTSecret must be at least %d bytes", minSecretBytes)
+	}
+	if opts.RefreshTokenSecret != "" && len(opts.RefreshTokenSecret) < minSecretBytes {
+		return nil, fmt.Errorf("goauth: RefreshTokenSecret must be at least %d bytes", minSecretBytes)
 	}
 	if opts.IdentifierField == "" {
 		opts.IdentifierField = "email"
@@ -87,11 +97,29 @@ func New(opts Options) (*Service, error) {
 	return service, nil
 }
 
+func (s *Service) logger() *slog.Logger {
+	if s.opts.Logger != nil {
+		return s.opts.Logger
+	}
+	return slog.Default()
+}
+
+func (s *Service) dbWithContext(c *gin.Context) *gorm.DB {
+	if c != nil && c.Request != nil {
+		return s.db.WithContext(c.Request.Context())
+	}
+	return s.db.WithContext(context.Background())
+}
+
 func (s *Service) findByIdentifier(identifier string) (any, error) {
+	return s.findByIdentifierWithDB(s.db, identifier)
+}
+
+func (s *Service) findByIdentifierWithDB(db *gorm.DB, identifier string) (any, error) {
 	for _, field := range s.identifierGoNames {
 		user := s.schema.newUser()
 		column := s.schema.column(field)
-		err := s.db.Where(column+" = ?", identifier).First(user).Error
+		err := db.Where(column+" = ?", identifier).First(user).Error
 		if err == nil {
 			return user, nil
 		}
@@ -125,48 +153,57 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 	if identifier == "" || password == "" {
 		return Tokens{}, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
-	if _, err := s.findByIdentifier(identifier); err == nil {
+	db := s.dbWithContext(c)
+	if _, err := s.findByIdentifierWithDB(db, identifier); err == nil {
 		return Tokens{}, goerror.Keyed(http.StatusConflict, goerror.AuthUserAlreadyExists, nil)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return Tokens{}, err
 	}
 
 	user := s.schema.newUser()
-	hookContext := &RegisterHookContext{Payload: dtoMap(body), DB: s.db}
-	hookContext.AssignRole = func(roleIDOrName string) error {
-		return s.assignRoleToUserByIDOrName(s.schema.primaryKey(user), roleIDOrName)
-	}
-	if s.opts.RegisterHooks.BeforeRegister != nil {
-		if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
-			return Tokens{}, err
-		}
-		s.applyPayload(user, hookContext.Payload)
-	}
-
-	if err := s.schema.setString(user, s.identifierGoName, identifier); err != nil {
-		return Tokens{}, err
-	}
 	hash, err := hashPassword(password)
 	if err != nil {
 		return Tokens{}, err
 	}
-	if err := s.schema.setString(user, s.passkeyGoName, hash); err != nil {
-		return Tokens{}, err
-	}
-	if err := s.db.Create(user).Error; err != nil {
-		return Tokens{}, err
-	}
-	// A freshly registered account is active by default so it can authenticate
-	// immediately (unless deactivated later by an admin).
-	s.setUserActive(user, true)
-	s.setAuditUser(c, user)
 
-	if s.opts.RegisterHooks.AfterRegister != nil {
-		hookContext.Entity = user
-		hookContext.UserID = s.schema.primaryKey(user)
-		if err := s.opts.RegisterHooks.AfterRegister(hookContext); err != nil {
-			return Tokens{}, err
+	err = db.Transaction(func(tx *gorm.DB) error {
+		hookContext := &RegisterHookContext{Payload: dtoMap(body), DB: tx}
+		hookContext.AssignRole = func(roleIDOrName string) error {
+			return s.assignRoleToUserByIDOrNameWithDB(tx, s.schema.primaryKey(user), roleIDOrName)
 		}
+		if s.opts.RegisterHooks.BeforeRegister != nil {
+			if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
+				return err
+			}
+			s.applyPayload(user, hookContext.Payload)
+		}
+
+		if err := s.schema.setString(user, s.identifierGoName, identifier); err != nil {
+			return err
+		}
+		if err := s.schema.setString(user, s.passkeyGoName, hash); err != nil {
+			return err
+		}
+		// Set active BEFORE Create so multi-session mode (which does not re-save the
+		// user row during token issuance) persists is_active = true immediately.
+		s.setUserActive(user, true)
+
+		if err := tx.Create(user).Error; err != nil {
+			return err
+		}
+		s.setAuditUser(c, user)
+
+		if s.opts.RegisterHooks.AfterRegister != nil {
+			hookContext.Entity = user
+			hookContext.UserID = s.schema.primaryKey(user)
+			if err := s.opts.RegisterHooks.AfterRegister(hookContext); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Tokens{}, err
 	}
 
 	if s.opts.Verification != nil && s.opts.Verification.Enabled {
@@ -183,11 +220,13 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 	return s.issueTokens(user)
 }
 
-// applyPayload copies safe string fields from a hook-mutated payload onto the user.
+// applyPayload copies safe string fields from a hook-mutated payload onto the user,
+// skipping all sensitive/protected columns.
 func (s *Service) applyPayload(user any, payload map[string]any) {
+	sensitive := s.sensitiveFields()
 	for key, value := range payload {
 		fieldName, ok := s.schema.resolve(key)
-		if !ok || fieldName == s.passkeyGoName || fieldName == s.accessGoName || fieldName == s.refreshGoName {
+		if !ok || sensitive[fieldName] {
 			continue
 		}
 		field := s.schema.field(user, fieldName)
@@ -239,28 +278,35 @@ func (s *Service) Login(c *gin.Context) (Tokens, error) {
 	if s.opts.LoginAttempts != nil && s.opts.LoginAttempts.Enabled {
 		attemptsField := s.schema.mustResolve(s.opts.LoginAttempts.AttemptsField, "login_attempts")
 		lockField := s.schema.mustResolve(s.opts.LoginAttempts.LockUntilField, "login_locked_until")
+		attemptsCol := s.schema.column(attemptsField)
+		lockCol := s.schema.column(lockField)
 		now := time.Now().UTC()
 		if lock := s.schema.timeField(user, lockField); lock != nil && now.Before(*lock) {
+			equalizeLoginTiming(password)
 			return Tokens{}, invalidCredentials()
 		}
 		if !checkPassword(s.schema.stringField(user, s.passkeyGoName), password) {
-			attempts := s.schema.intField(user, attemptsField) + 1
-			_ = s.schema.setInt(user, attemptsField, attempts)
-			if attempts >= int64(s.opts.LoginAttempts.MaxAttempts) {
-				locked := now.Add(time.Duration(s.opts.LoginAttempts.LockSeconds) * time.Second)
-				_ = s.schema.setTime(user, lockField, &locked)
+			nextAttempts := s.schema.intField(user, attemptsField) + 1
+			updates := map[string]any{
+				attemptsCol: gorm.Expr(attemptsCol + " + 1"),
 			}
-			_ = s.db.Save(user).Error
+			if nextAttempts >= int64(s.opts.LoginAttempts.MaxAttempts) {
+				locked := now.Add(time.Duration(s.opts.LoginAttempts.LockSeconds) * time.Second)
+				updates[lockCol] = &locked
+			}
+			if err := s.dbWithContext(c).Model(s.schema.newUser()).
+				Where(s.schema.pkDBName+" = ?", s.schema.primaryKey(user)).
+				Updates(updates).Error; err != nil {
+				s.logger().ErrorContext(c.Request.Context(), "goauth: failed to update login attempts", "error", err)
+			}
 			return Tokens{}, invalidCredentials()
 		}
 		_ = s.schema.setInt(user, attemptsField, 0)
 		_ = s.schema.setTime(user, lockField, nil)
-		// In multi-session mode the token is signed by issueSessionTokens, which does
-		// not persist the user row, so the lockout reset above would otherwise be
-		// lost across lockout cycles. Single-session mode already persists it via
-		// issueTokens -> Save.
 		if s.multiSession() {
-			if err := s.db.Save(user).Error; err != nil {
+			if err := s.dbWithContext(c).Model(s.schema.newUser()).
+				Where(s.schema.pkDBName+" = ?", s.schema.primaryKey(user)).
+				Updates(map[string]any{attemptsCol: 0, lockCol: nil}).Error; err != nil {
 				return Tokens{}, err
 			}
 		}
