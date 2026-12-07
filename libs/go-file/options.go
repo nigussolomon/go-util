@@ -1,6 +1,9 @@
 package gofile
 
 import (
+	"context"
+	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -11,6 +14,7 @@ import (
 type Options struct {
 	DB         *gorm.DB // required: GORM handle for file metadata
 	S3         S3Options
+	Store      ObjectStore // optional: override S3Service (for tests or custom backends)
 	Upload     *UploadOptions
 	Controller *ControllerOptions
 
@@ -27,16 +31,27 @@ type Options struct {
 	// SuperAdminPermission, when held by the current user, bypasses ownership
 	// checks. Empty disables the super-admin bypass.
 	SuperAdminPermission string
+
+	// EnforceReadOwnership, when true, restricts GetFile and GetDownloadURL to the
+	// file's owner or a bypass user (returning 404 on mismatch).
+	EnforceReadOwnership bool
+
+	// MaxBodyBytes caps HTTP JSON request bodies (default 64 KiB).
+	MaxBodyBytes int64
+	// Logger receives structured logs for cleanup/storage errors (defaults to slog.Default()).
+	Logger *slog.Logger
 }
 
 type S3Options struct {
-	Endpoint        string // custom endpoint (MinIO, etc.); empty = AWS
-	Region          string // required
-	Bucket          string // required
-	AccessKeyID     string // required
-	SecretAccessKey string // required
-	ForcePathStyle  bool   // true for MinIO
-	PublicURL       string // public URL prefix
+	Endpoint        string       // custom endpoint (RustFS/MinIO, etc.); empty = AWS
+	Region          string       // required
+	Bucket          string       // required
+	AccessKeyID     string       // optional: omit to use AWS default credential chain (IAM/IRSA)
+	SecretAccessKey string       // optional: omit to use AWS default credential chain (IAM/IRSA)
+	SessionToken    string       // optional temporary session token
+	ForcePathStyle  bool         // true for RustFS/MinIO
+	PublicURL       string       // public URL prefix
+	HTTPClient      *http.Client // optional custom HTTP client (timeouts, TLS, transport)
 }
 
 type UploadOptions struct {
@@ -72,12 +87,11 @@ type Authorizer interface {
 // ObjectStore is the storage contract; S3Service implements it and tests can
 // substitute a fake without any network access.
 type ObjectStore interface {
-	GeneratePresignedUploadURL(key, contentType string, expires time.Duration) (*PresignedUploadResult, error)
-	GeneratePresignedDownloadURL(key string, expires time.Duration) (string, error)
-	UploadBuffer(key string, buffer []byte, contentType string) error
-	DeleteObject(key string) error
-	ObjectExists(key string) (bool, error)
-	ObjectSize(key string) (int64, error) // object size in bytes (0 when unknown)
+	GeneratePresignedUploadURL(ctx context.Context, key, contentType string, expires time.Duration) (*PresignedUploadResult, error)
+	GeneratePresignedDownloadURL(ctx context.Context, key string, expires time.Duration) (string, error)
+	UploadBuffer(ctx context.Context, key string, buffer []byte, contentType string) error
+	DeleteObject(ctx context.Context, key string) error
+	ObjectInfo(ctx context.Context, key string) (exists bool, size int64, err error)
 	Bucket() string
 	PublicURL() string
 }

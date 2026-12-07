@@ -11,11 +11,13 @@ import (
 )
 
 // RegisterRoutes wires the file endpoints onto a gin router group.
-// Mount it with r.Group("/files") (or whatever Controller.Path is set to) to get
-// /files/... paths. Each endpoint delegates to a named handler on *Service — those
-// handlers carry the swag annotations that generate the OpenAPI document (see
-// docs/PLAN-SWAGGER.md). The default mount path is "/files".
+// Mount it on a parent group (e.g. r.Group("/api")) to get /api/<Controller.Path>/...
+// paths (default "/files"). Each endpoint delegates to a named handler on *Service —
+// those handlers carry the swag annotations that generate the OpenAPI document.
 func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
+	if s.opts.Controller == nil {
+		return
+	}
 	group := rg.Group("/" + trimSlash(s.opts.Controller.Path))
 	for _, middleware := range s.opts.Controller.Middleware {
 		group.Use(middleware)
@@ -53,8 +55,16 @@ func currentUserID(c *gin.Context, s *Service) (string, bool) {
 	return fmt.Sprint(user.ID), true
 }
 
-func readBody(c *gin.Context) ([]byte, error) {
-	return io.ReadAll(c.Request.Body)
+const defaultMaxBodyBytes int64 = 64 << 10 // 64 KiB
+
+func readBody(c *gin.Context, maxBytes int64) ([]byte, error) {
+	if c == nil || c.Request == nil || c.Request.Body == nil {
+		return nil, nil
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxBodyBytes
+	}
+	return io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes))
 }
 
 func badRequest() error {
@@ -85,7 +95,7 @@ func (s *Service) handleRequestUploadURL(c *gin.Context) {
 		return
 	}
 	var dto RequestUploadDTO
-	body, err := readBody(c)
+	body, err := readBody(c, s.opts.MaxBodyBytes)
 	if err != nil || json.Unmarshal(body, &dto) != nil {
 		c.Error(badRequest())
 		c.Abort()
@@ -113,8 +123,11 @@ func (s *Service) handleRequestUploadURL(c *gin.Context) {
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /files/confirm [post]
 func (s *Service) handleConfirmUpload(c *gin.Context) {
+	if _, ok := currentUserID(c, s); !ok {
+		return
+	}
 	var dto ConfirmUploadDTO
-	body, err := readBody(c)
+	body, err := readBody(c, s.opts.MaxBodyBytes)
 	if err != nil || json.Unmarshal(body, &dto) != nil {
 		c.Error(badRequest())
 		c.Abort()
@@ -249,7 +262,7 @@ func (s *Service) handleGetFile(c *gin.Context) {
 // @Router       /files/{id} [patch]
 func (s *Service) handleUpdateFile(c *gin.Context) {
 	var dto UpdateFileDTO
-	body, err := readBody(c)
+	body, err := readBody(c, s.opts.MaxBodyBytes)
 	if err != nil || json.Unmarshal(body, &dto) != nil {
 		c.Error(badRequest())
 		c.Abort()

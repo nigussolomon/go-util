@@ -1,8 +1,11 @@
 package gofile
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"mime"
 	"net/http"
 	"reflect"
 	"strings"
@@ -12,6 +15,13 @@ import (
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-error"
 	"gorm.io/gorm"
+)
+
+const (
+	StatusPending   = "pending"
+	StatusConfirmed = "confirmed"
+
+	maxFileListLimit = 100
 )
 
 type RequestUploadDTO struct {
@@ -26,8 +36,8 @@ type ConfirmUploadDTO struct {
 }
 
 type UpdateFileDTO struct {
-	Description string `json:"description,omitempty" example:"Profile picture"`
-	Tags        string `json:"tags,omitempty" example:"avatar,profile"`
+	Description *string `json:"description,omitempty" example:"Profile picture"`
+	Tags        *string `json:"tags,omitempty" example:"avatar,profile"`
 }
 
 type ListQuery struct {
@@ -52,29 +62,60 @@ func New(opts Options) (*Service, error) {
 	if opts.DB == nil {
 		return nil, errors.New("gofile: DB is required")
 	}
-	storage, err := NewS3Service(opts.S3)
-	if err != nil {
-		return nil, err
+	var storage ObjectStore
+	if opts.Store != nil {
+		storage = opts.Store
+	} else {
+		var err error
+		storage, err = NewS3Service(opts.S3)
+		if err != nil {
+			return nil, err
+		}
 	}
-	if opts.Upload == nil {
-		opts.Upload = &UploadOptions{}
+	// Copy caller-provided option structs so defaults never mutate caller state.
+	uploadOpts := UploadOptions{PathPrefix: "uploads", PresignedURLExpiresIn: time.Hour}
+	if opts.Upload != nil {
+		uploadOpts = *opts.Upload
+		if uploadOpts.PathPrefix == "" {
+			uploadOpts.PathPrefix = "uploads"
+		}
+		if uploadOpts.PresignedURLExpiresIn == 0 {
+			uploadOpts.PresignedURLExpiresIn = time.Hour
+		}
 	}
-	if opts.Upload.PathPrefix == "" {
-		opts.Upload.PathPrefix = "uploads"
+	opts.Upload = &uploadOpts
+
+	ctrlOpts := ControllerOptions{Enable: true, Path: "files"}
+	if opts.Controller != nil {
+		ctrlOpts = *opts.Controller
+		if ctrlOpts.Path == "" {
+			ctrlOpts.Path = "files"
+		}
 	}
-	if opts.Upload.PresignedURLExpiresIn == 0 {
-		opts.Upload.PresignedURLExpiresIn = time.Hour
-	}
-	if opts.Controller == nil {
-		opts.Controller = &ControllerOptions{Enable: true, Path: "files"}
-	}
-	if opts.Controller.Path == "" {
-		opts.Controller.Path = "files"
-	}
+	opts.Controller = &ctrlOpts
+
 	return &Service{db: opts.DB, opts: opts, s3: storage}, nil
 }
 
 func (s *Service) S3() ObjectStore { return s.s3 }
+
+func (s *Service) logger() *slog.Logger {
+	if s.opts.Logger != nil {
+		return s.opts.Logger
+	}
+	return slog.Default()
+}
+
+func requestContext(c *gin.Context) context.Context {
+	if c != nil && c.Request != nil {
+		return c.Request.Context()
+	}
+	return context.Background()
+}
+
+func (s *Service) dbWithContext(c *gin.Context) *gorm.DB {
+	return s.db.WithContext(requestContext(c))
+}
 
 func (s *Service) expiresIn() time.Duration { return s.opts.Upload.PresignedURLExpiresIn }
 
@@ -86,25 +127,35 @@ func (s *Service) publicURL(key string) string {
 	return trimSlash(base) + "/" + key
 }
 
-func (s *Service) mimeAllowed(mime string) bool {
+func normalizeMime(raw string) string {
+	mediaType, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+	return strings.ToLower(strings.TrimSpace(mediaType))
+}
+
+func (s *Service) mimeAllowed(raw string) bool {
 	allowed := s.opts.Upload.AllowedMimeTypes
 	if len(allowed) == 0 {
 		return true
 	}
+	normalized := normalizeMime(raw)
 	for _, candidate := range allowed {
-		if candidate == mime {
+		cand := strings.ToLower(strings.TrimSpace(candidate))
+		if cand == normalized {
 			return true
 		}
-		if strings.HasSuffix(candidate, "/*") && strings.HasPrefix(mime, strings.TrimSuffix(candidate, "*")) {
+		if strings.HasSuffix(cand, "/*") && strings.HasPrefix(normalized, strings.TrimSuffix(cand, "*")) {
 			return true
 		}
 	}
 	return false
 }
 
-// RequestUpload validates metadata, creates a pending File row, and presigns a PUT.
+// RequestUpload validates metadata, presigns a PUT, and creates a pending File row.
 func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID string) (*PresignedUploadResult, error) {
-	if dto.FileName == "" || dto.MimeType == "" {
+	if strings.TrimSpace(dto.FileName) == "" || strings.TrimSpace(dto.MimeType) == "" {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
 	if !s.mimeAllowed(dto.MimeType) {
@@ -112,23 +163,27 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 	}
 
 	storedName := GenerateStoredName(dto.FileName)
-	prefix := dto.Folder
-	if prefix == "" {
-		prefix = s.opts.Upload.PathPrefix
+	// Always nest caller-supplied Folder under PathPrefix so callers cannot
+	// escape into arbitrary top-level bucket prefixes.
+	prefix := s.opts.Upload.PathPrefix
+	if strings.TrimSpace(dto.Folder) != "" {
+		prefix = prefix + "/" + dto.Folder
 	}
 	key := GenerateS3Key(prefix, storedName)
-	file := &File{
-		ID: newUUID(), OriginalName: dto.FileName, StoredName: storedName,
-		MimeType: dto.MimeType, Bucket: s.s3.Bucket(), Key: key,
-		URL: s.publicURL(key), UserID: userID,
-		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}
-	if err := s.db.Create(file).Error; err != nil {
+
+	ctx := requestContext(c)
+	presigned, err := s.s3.GeneratePresignedUploadURL(ctx, key, dto.MimeType, s.expiresIn())
+	if err != nil {
 		return nil, err
 	}
 
-	presigned, err := s.s3.GeneratePresignedUploadURL(key, dto.MimeType, s.expiresIn())
-	if err != nil {
+	file := &File{
+		ID: newUUID(), OriginalName: dto.FileName, StoredName: storedName,
+		MimeType: normalizeMime(dto.MimeType), Bucket: s.s3.Bucket(), Key: key,
+		URL: s.publicURL(key), UserID: userID, Status: StatusPending,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := s.dbWithContext(c).Create(file).Error; err != nil {
 		return nil, err
 	}
 	presigned.FileID = file.ID
@@ -137,43 +192,56 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 
 // ConfirmUpload finalizes an upload after the client PUTs directly to S3.
 func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, error) {
+	if strings.TrimSpace(dto.FileID) == "" || strings.TrimSpace(dto.Key) == "" {
+		return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+	}
+	user := s.currentUser(c)
+	if user == nil {
+		return nil, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+	}
+
+	ctx := requestContext(c)
+	db := s.dbWithContext(c)
+
 	var file File
-	if err := s.db.Where("id = ?", dto.FileID).First(&file).Error; err != nil {
+	if err := db.Where("id = ?", dto.FileID).First(&file).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+		}
+		return nil, err
+	}
+	if !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
 		return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
 	}
 	if file.Key != dto.Key {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileUploadNotConfirmed, nil)
 	}
-	exists, err := s.s3.ObjectExists(file.Key)
-	if err != nil || !exists {
+
+	exists, size, err := s.s3.ObjectInfo(ctx, file.Key)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileUploadNotConfirmed, nil)
 	}
-	// Ownership: only the uploader (or a bypass/admin) may finalize the upload.
-	// When no user is resolved (e.g. an unauthenticated mount), the route's own
-	// authorization is the only gate, mirroring go-crud's best-effort ownership.
-	if user := s.currentUser(c); user != nil && !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
-		return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
-	}
 
-	if s.opts.Upload != nil && s.opts.Upload.MaxFileSize > 0 {
-		size, sizeErr := s.s3.ObjectSize(file.Key)
-		if sizeErr == nil {
-			file.Size = size
-			if size > s.opts.Upload.MaxFileSize {
-				// Reject over-size uploads fail-closed: drop the orphaned object AND the
-				// pending metadata row so neither lingers, then report 413.
-				_ = s.s3.DeleteObject(file.Key)
-				_ = s.db.Delete(&file).Error
-				return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
-			}
+	file.Size = size
+	if s.opts.Upload != nil && s.opts.Upload.MaxFileSize > 0 && size > s.opts.Upload.MaxFileSize {
+		// Reject over-size uploads fail-closed: drop the orphaned object AND the
+		// pending metadata row so neither lingers, then report 413.
+		if delErr := s.s3.DeleteObject(ctx, file.Key); delErr != nil {
+			s.logger().ErrorContext(ctx, "gofile: failed to delete oversized s3 object", "key", file.Key, "error", delErr)
 		}
-	} else if size, sizeErr := s.s3.ObjectSize(file.Key); sizeErr == nil {
-		file.Size = size
+		if dbErr := db.Delete(&file).Error; dbErr != nil {
+			s.logger().ErrorContext(ctx, "gofile: failed to delete oversized file row", "id", file.ID, "error", dbErr)
+		}
+		return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
 	}
 
+	file.Status = StatusConfirmed
 	file.URL = s.publicURL(file.Key)
 	file.UpdatedAt = time.Now().UTC()
-	if err := s.db.Save(&file).Error; err != nil {
+	if err := db.Save(&file).Error; err != nil {
 		return nil, err
 	}
 	return &file, nil
@@ -184,38 +252,51 @@ func (s *Service) GetDownloadURL(c *gin.Context, fileID string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return s.s3.GeneratePresignedDownloadURL(file.Key, s.expiresIn())
+	return s.s3.GeneratePresignedDownloadURL(requestContext(c), file.Key, s.expiresIn())
 }
 
 func (s *Service) GetFile(c *gin.Context, fileID string) (*File, error) {
 	var file File
-	if err := s.db.Where("id = ?", fileID).First(&file).Error; err != nil {
-		return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+	if err := s.dbWithContext(c).Where("id = ? AND status = ?", fileID, StatusConfirmed).First(&file).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+		}
+		return nil, err
+	}
+	if s.opts.EnforceReadOwnership {
+		user := s.currentUser(c)
+		if user == nil {
+			return nil, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+		}
+		if !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
+			return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+		}
 	}
 	return &file, nil
 }
 
 func (s *Service) DeleteFile(c *gin.Context, fileID string) (bool, error) {
-	file, err := s.GetFile(c, fileID)
-	if err != nil {
-		return false, err
-	}
 	user := s.currentUser(c)
 	if user == nil {
 		return false, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
 	}
+	db := s.dbWithContext(c)
+	var file File
+	if err := db.Where("id = ?", fileID).First(&file).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+		}
+		return false, err
+	}
 	if !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
 		return false, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
 	}
-	// Fail-closed: only remove the DB row after the S3 object is actually gone. If
-	// the object exists but deletion fails, keep the metadata so the file remains
-	// recoverable rather than leaving an orphan reference.
-	if exists, existsErr := s.s3.ObjectExists(file.Key); existsErr == nil && exists {
-		if delErr := s.s3.DeleteObject(file.Key); delErr != nil {
-			return false, delErr
-		}
+	// Fail-closed: delete the S3 object directly (S3 DeleteObject is idempotent)
+	// before removing the DB row so transient S3 failures never orphan objects.
+	if delErr := s.s3.DeleteObject(requestContext(c), file.Key); delErr != nil {
+		return false, delErr
 	}
-	if err := s.db.Delete(file).Error; err != nil {
+	if err := db.Delete(&file).Error; err != nil {
 		return false, err
 	}
 	return true, nil
@@ -239,7 +320,10 @@ func (s *Service) list(c *gin.Context, query ListQuery, userID string) (ListResu
 	if query.Limit <= 0 {
 		query.Limit = 20
 	}
-	db := s.db.Model(&File{})
+	if query.Limit > maxFileListLimit {
+		query.Limit = maxFileListLimit
+	}
+	db := s.dbWithContext(c).Model(&File{}).Where("status = ?", StatusConfirmed)
 	if userID != "" {
 		db = db.Where("user_id = ?", userID)
 	}
@@ -249,9 +333,6 @@ func (s *Service) list(c *gin.Context, query ListQuery, userID string) (ListResu
 	}
 	order := "created_at DESC"
 	if query.OrderBy != "" {
-		// Accept camelCase (the documented DTO shape, e.g. "createdAt") and normalize
-		// to the snake_case DB column before validating, so clients are not forced to
-		// know the column naming.
 		column := camelToSnake(query.OrderBy)
 		allowed := map[string]bool{"created_at": true, "original_name": true, "size": true, "mime_type": true}
 		if !allowed[column] {
@@ -272,9 +353,6 @@ func (s *Service) list(c *gin.Context, query ListQuery, userID string) (ListResu
 	return ListResult{Data: files, Meta: meta}, nil
 }
 
-// camelToSnake converts a camelCase identifier to snake_case so API consumers can
-// sort by the documented DTO field names (e.g. "createdAt") while the query hits
-// the underlying snake_case columns.
 func camelToSnake(s string) string {
 	var b strings.Builder
 	for i, r := range s {
@@ -291,21 +369,25 @@ func camelToSnake(s string) string {
 }
 
 func (s *Service) UpdateFile(c *gin.Context, fileID string, dto UpdateFileDTO) (*File, error) {
-	file, err := s.GetFile(c, fileID)
-	if err != nil {
-		return nil, err
-	}
 	user := s.currentUser(c)
 	if user == nil {
 		return nil, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
 	}
+	file, err := s.GetFile(c, fileID)
+	if err != nil {
+		return nil, err
+	}
 	if !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
 		return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
 	}
-	file.Description = dto.Description
-	file.Tags = dto.Tags
+	if dto.Description != nil {
+		file.Description = *dto.Description
+	}
+	if dto.Tags != nil {
+		file.Tags = *dto.Tags
+	}
 	file.UpdatedAt = time.Now().UTC()
-	if err := s.db.Save(file).Error; err != nil {
+	if err := s.dbWithContext(c).Save(file).Error; err != nil {
 		return nil, err
 	}
 	return file, nil
@@ -313,7 +395,11 @@ func (s *Service) UpdateFile(c *gin.Context, fileID string, dto UpdateFileDTO) (
 
 func (s *Service) currentUser(c *gin.Context) *OwnershipUser {
 	if s.opts.CurrentUserResolver != nil {
-		return s.opts.CurrentUserResolver(c)
+		u := s.opts.CurrentUserResolver(c)
+		if u == nil || u.ID == nil || fmt.Sprint(u.ID) == "" {
+			return nil
+		}
+		return u
 	}
 	if c == nil {
 		return nil
@@ -332,11 +418,14 @@ func (s *Service) currentUser(c *gin.Context) *OwnershipUser {
 	if reflected.Kind() != reflect.Struct {
 		return nil
 	}
-	user := &OwnershipUser{Raw: value}
 	id := reflected.FieldByName("ID")
-	if id.IsValid() && id.CanInterface() {
-		user.ID = id.Interface()
+	if !id.IsValid() || !id.CanInterface() || id.Interface() == nil {
+		return nil
 	}
+	if fmt.Sprint(id.Interface()) == "" {
+		return nil
+	}
+	user := &OwnershipUser{ID: id.Interface(), Raw: value}
 	perms := reflected.FieldByName("Permissions")
 	if perms.IsValid() && perms.CanInterface() {
 		if slice, ok := perms.Interface().([]string); ok {
@@ -359,9 +448,9 @@ func (s *Service) isOwnershipBypass(user *OwnershipUser) bool {
 			}
 		}
 	}
-	for _, required := range s.opts.OwnershipBypassPermissions {
-		for _, granted := range user.Permissions {
-			if granted == required {
+	for _, bypass := range s.opts.OwnershipBypassPermissions {
+		for _, p := range user.Permissions {
+			if p == bypass {
 				return true
 			}
 		}

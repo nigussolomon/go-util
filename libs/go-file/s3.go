@@ -3,17 +3,21 @@ package gofile
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 // S3Service wraps the AWS S3 client and presigner. Works with any S3-compatible
-// endpoint (AWS, MinIO, DigitalOcean Spaces, ...).
+// endpoint (AWS, RustFS, MinIO, DigitalOcean Spaces, ...).
 type S3Service struct {
 	client    *s3.Client
 	presigner *s3.PresignClient
@@ -22,11 +26,29 @@ type S3Service struct {
 }
 
 func NewS3Service(opts S3Options) (*S3Service, error) {
-	cfg, err := config.LoadDefaultConfig(context.Background(),
+	if strings.TrimSpace(opts.Region) == "" {
+		return nil, errors.New("gofile: S3.Region is required")
+	}
+	if strings.TrimSpace(opts.Bucket) == "" {
+		return nil, errors.New("gofile: S3.Bucket is required")
+	}
+	loadOpts := []func(*config.LoadOptions) error{
 		config.WithRegion(opts.Region),
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-			opts.AccessKeyID, opts.SecretAccessKey, "")),
-	)
+	}
+	// Only override the default AWS credential chain when static credentials are
+	// explicitly provided; omitting them enables EC2/ECS IAM roles and EKS IRSA.
+	if opts.AccessKeyID != "" || opts.SecretAccessKey != "" {
+		loadOpts = append(loadOpts, config.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(opts.AccessKeyID, opts.SecretAccessKey, opts.SessionToken),
+		))
+	}
+	if opts.HTTPClient != nil {
+		loadOpts = append(loadOpts, config.WithHTTPClient(opts.HTTPClient))
+	} else {
+		loadOpts = append(loadOpts, config.WithHTTPClient(&http.Client{Timeout: 30 * time.Second}))
+	}
+
+	cfg, err := config.LoadDefaultConfig(context.Background(), loadOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -44,8 +66,8 @@ func NewS3Service(opts S3Options) (*S3Service, error) {
 	}, nil
 }
 
-func (s *S3Service) GeneratePresignedUploadURL(key, contentType string, expires time.Duration) (*PresignedUploadResult, error) {
-	request, err := s.presigner.PresignPutObject(context.Background(), &s3.PutObjectInput{
+func (s *S3Service) GeneratePresignedUploadURL(ctx context.Context, key, contentType string, expires time.Duration) (*PresignedUploadResult, error) {
+	request, err := s.presigner.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(key), ContentType: aws.String(contentType),
 	}, s3.WithPresignExpires(expires))
 	if err != nil {
@@ -60,9 +82,11 @@ func (s *S3Service) GeneratePresignedUploadURL(key, contentType string, expires 
 	return &PresignedUploadResult{UploadURL: request.URL, Key: key, Headers: headers}, nil
 }
 
-func (s *S3Service) GeneratePresignedDownloadURL(key string, expires time.Duration) (string, error) {
-	request, err := s.presigner.PresignGetObject(context.Background(), &s3.GetObjectInput{
-		Bucket: aws.String(s.bucket), Key: aws.String(key),
+func (s *S3Service) GeneratePresignedDownloadURL(ctx context.Context, key string, expires time.Duration) (string, error) {
+	request, err := s.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket:                     aws.String(s.bucket),
+		Key:                        aws.String(key),
+		ResponseContentDisposition: aws.String("attachment"),
 	}, s3.WithPresignExpires(expires))
 	if err != nil {
 		return "", err
@@ -70,59 +94,63 @@ func (s *S3Service) GeneratePresignedDownloadURL(key string, expires time.Durati
 	return request.URL, nil
 }
 
-func (s *S3Service) UploadBuffer(key string, buffer []byte, contentType string) error {
-	_, err := s.client.PutObject(context.Background(), &s3.PutObjectInput{
+func (s *S3Service) UploadBuffer(ctx context.Context, key string, buffer []byte, contentType string) error {
+	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(key),
 		Body: bytes.NewReader(buffer), ContentType: aws.String(contentType),
 	})
 	return err
 }
 
-func (s *S3Service) DeleteObject(key string) error {
-	_, err := s.client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
+func (s *S3Service) DeleteObject(ctx context.Context, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(key),
 	})
 	return err
 }
 
-func (s *S3Service) ObjectExists(key string) (bool, error) {
-	_, err := s.client.HeadObject(context.Background(), &s3.HeadObjectInput{
-		Bucket: aws.String(s.bucket), Key: aws.String(key),
-	})
-	if err == nil {
-		return true, nil
-	}
-	return false, nil
-}
-
-// ObjectSize returns the object's size in bytes, or 0 when it cannot be determined.
-func (s *S3Service) ObjectSize(key string) (int64, error) {
-	resp, err := s.client.HeadObject(context.Background(), &s3.HeadObjectInput{
+// ObjectInfo performs a single HeadObject call and returns (exists, size, err).
+// Only S3 404 / NotFound is treated as (false, 0, nil); network, auth, and 5xx
+// errors are propagated so callers can fail closed.
+func (s *S3Service) ObjectInfo(ctx context.Context, key string) (bool, int64, error) {
+	resp, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(key),
 	})
 	if err != nil {
-		return 0, err
+		if isS3NotFound(err) {
+			return false, 0, nil
+		}
+		return false, 0, err
 	}
-	if resp.ContentLength == nil {
-		return 0, nil
+	var size int64
+	if resp.ContentLength != nil {
+		size = *resp.ContentLength
 	}
-	return *resp.ContentLength, nil
+	return true, size, nil
+}
+
+func isS3NotFound(err error) bool {
+	var notFound *types.NotFound
+	if errors.As(err, &notFound) {
+		return true
+	}
+	var respErr *smithyhttp.ResponseError
+	if errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound {
+		return true
+	}
+	return false
 }
 
 func (s *S3Service) Bucket() string     { return s.bucket }
 func (s *S3Service) PublicURL() string  { return s.publicURL }
 func (s *S3Service) Client() *s3.Client { return s.client }
 
-func (s *S3Service) publicURLFor(key string) string {
-	if s.publicURL == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s/%s", trimSlash(s.publicURL), key)
-}
-
 func trimSlash(value string) string {
 	for len(value) > 0 && value[len(value)-1] == '/' {
 		value = value[:len(value)-1]
+	}
+	for len(value) > 0 && value[0] == '/' {
+		value = value[1:]
 	}
 	return value
 }

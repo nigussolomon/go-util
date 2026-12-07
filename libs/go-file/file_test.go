@@ -1,7 +1,9 @@
 package gofile
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,40 +18,49 @@ import (
 )
 
 type fakeStore struct {
-	objects map[string]bool
-	sizes   map[string]int64
-	deleted []string
+	objects   map[string]bool
+	sizes     map[string]int64
+	deleted   []string
+	infoErr   error
+	deleteErr error
 }
 
-func (f *fakeStore) GeneratePresignedUploadURL(key, contentType string, expires time.Duration) (*PresignedUploadResult, error) {
+func (f *fakeStore) GeneratePresignedUploadURL(_ context.Context, key, contentType string, expires time.Duration) (*PresignedUploadResult, error) {
 	return &PresignedUploadResult{UploadURL: "https://storage.test/upload?key=" + key, Key: key}, nil
 }
-func (f *fakeStore) GeneratePresignedDownloadURL(key string, expires time.Duration) (string, error) {
+func (f *fakeStore) GeneratePresignedDownloadURL(_ context.Context, key string, expires time.Duration) (string, error) {
 	return "https://storage.test/download?key=" + key, nil
 }
-func (f *fakeStore) UploadBuffer(key string, buffer []byte, contentType string) error {
+func (f *fakeStore) UploadBuffer(_ context.Context, key string, buffer []byte, contentType string) error {
 	f.objects[key] = true
 	return nil
 }
-func (f *fakeStore) DeleteObject(key string) error {
+func (f *fakeStore) DeleteObject(_ context.Context, key string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
 	delete(f.objects, key)
 	f.deleted = append(f.deleted, key)
 	return nil
 }
-func (f *fakeStore) ObjectExists(key string) (bool, error) { return f.objects[key], nil }
-func (f *fakeStore) ObjectSize(key string) (int64, error) {
+func (f *fakeStore) ObjectInfo(_ context.Context, key string) (bool, int64, error) {
+	if f.infoErr != nil {
+		return false, 0, f.infoErr
+	}
+	if !f.objects[key] {
+		return false, 0, nil
+	}
 	if f.sizes != nil {
 		if sz, ok := f.sizes[key]; ok {
-			return sz, nil
+			return true, sz, nil
 		}
 	}
-	if f.objects[key] {
-		return 0, nil
-	}
-	return 0, fmt.Errorf("object %q not found", key)
+	return true, 0, nil
 }
 func (f *fakeStore) Bucket() string    { return "test-bucket" }
 func (f *fakeStore) PublicURL() string { return "https://storage.test" }
+
+func strPtr(s string) *string { return &s }
 
 func testService(t *testing.T) (*Service, *fakeStore) {
 	t.Helper()
@@ -61,15 +72,14 @@ func testService(t *testing.T) (*Service, *fakeStore) {
 	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
+	store := &fakeStore{objects: map[string]bool{}, sizes: map[string]int64{}}
 	service, err := New(Options{
-		DB: db,
-		S3: S3Options{Region: "us-east-1", Bucket: "test-bucket", AccessKeyID: "key", SecretAccessKey: "secret"},
+		DB:    db,
+		Store: store,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &fakeStore{objects: map[string]bool{}, sizes: map[string]int64{}}
-	service.s3 = store
 	return service, store
 }
 
@@ -88,8 +98,8 @@ func TestHelpers(t *testing.T) {
 	if strings.Contains(name, "/") || strings.Contains(name, "?") || strings.Contains(name, " ") {
 		t.Fatalf("unsafe stored name: %q", name)
 	}
-	key := GenerateS3Key("avatars", name)
-	if !strings.HasPrefix(key, "avatars/") {
+	key := GenerateS3Key("../../avatars/bad?dir", name)
+	if !strings.HasPrefix(key, "avatars/bad_dir/") {
 		t.Fatalf("key = %q", key)
 	}
 	if !IsImageMime("image/jpeg") || IsImageMime("text/plain") {
@@ -107,17 +117,23 @@ func TestUploadConfirmDownloadDelete(t *testing.T) {
 	service, store := testService(t)
 
 	upload, err := service.RequestUpload(uploadContext(`{"fileName":"photo.jpg","mimeType":"image/jpeg"}`),
-		RequestUploadDTO{FileName: "photo.jpg", MimeType: "image/jpeg"}, "7")
+		RequestUploadDTO{FileName: "photo.jpg", MimeType: "image/jpeg", Folder: "avatars"}, "7")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if upload.FileID == "" || !strings.HasPrefix(upload.Key, "uploads/") || upload.UploadURL == "" {
+	if upload.FileID == "" || !strings.HasPrefix(upload.Key, "uploads/avatars/") || upload.UploadURL == "" {
 		t.Fatalf("upload = %#v", upload)
+	}
+
+	// Unconfirmed uploads must not appear in listings.
+	pendingList, err := service.FindAll(testContextForFile(), ListQuery{Page: 1, Limit: 10})
+	if err != nil || len(pendingList.Data) != 0 {
+		t.Fatalf("unconfirmed upload leaked into list: %#v, %v", pendingList, err)
 	}
 
 	store.objects[upload.Key] = true
 	confirmed, err := service.ConfirmUpload(uploadContext(""), ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key})
-	if err != nil || confirmed.URL == "" {
+	if err != nil || confirmed.URL == "" || confirmed.Status != StatusConfirmed {
 		t.Fatalf("confirm = %#v, %v", confirmed, err)
 	}
 
@@ -126,8 +142,8 @@ func TestUploadConfirmDownloadDelete(t *testing.T) {
 		t.Fatalf("download = %q, %v", url, err)
 	}
 
-	all, err := service.FindAll(testContextForFile(), ListQuery{Page: 1, Limit: 10})
-	if err != nil || len(all.Data) != 1 {
+	all, err := service.FindAll(testContextForFile(), ListQuery{Page: 1, Limit: 99999})
+	if err != nil || len(all.Data) != 1 || all.Meta["limit"] != maxFileListLimit {
 		t.Fatalf("all = %#v, %v", all, err)
 	}
 	mine, err := service.FindMine(testContextForFile(), "7", ListQuery{Page: 1, Limit: 10})
@@ -138,6 +154,13 @@ func TestUploadConfirmDownloadDelete(t *testing.T) {
 	if err != nil || len(other.Data) != 0 {
 		t.Fatalf("other mine = %#v, %v", other, err)
 	}
+
+	// Fail-closed delete: S3 failure must keep DB row intact.
+	store.deleteErr = errors.New("s3 outage")
+	if _, err := service.DeleteFile(uploadContext(""), upload.FileID); err == nil {
+		t.Fatal("expected S3 error to fail closed on delete")
+	}
+	store.deleteErr = nil
 
 	deleted, err := service.DeleteFile(uploadContext(""), upload.FileID)
 	if err != nil || !deleted || len(store.deleted) != 1 {
@@ -159,6 +182,11 @@ func TestMimeValidation(t *testing.T) {
 	appErr, ok := goerror.As(err)
 	if !ok || appErr.Key != goerror.FileInvalidMime {
 		t.Fatalf("err = %#v", err)
+	}
+	// Case-insensitive + parameters normalized
+	if _, err := service.RequestUpload(uploadContext(""),
+		RequestUploadDTO{FileName: "a.png", MimeType: "IMAGE/PNG; charset=utf-8"}, "7"); err != nil {
+		t.Fatalf("normalized mime rejected: %v", err)
 	}
 }
 
@@ -207,8 +235,6 @@ func TestFileRoutes(t *testing.T) {
 	}
 }
 
-// ctxWithFileUser builds a gin context carrying a go-auth-style user (ID + permissions)
-// so file ownership checks resolve against a chosen identity.
 func ctxWithFileUser(id any, perms []string) *gin.Context {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/files", nil)
@@ -219,10 +245,7 @@ func ctxWithFileUser(id any, perms []string) *gin.Context {
 	return c
 }
 
-// TestFileMaxSizeEnforced verifies P1-4a: an upload whose S3 object exceeds
-// MaxFileSize is rejected at confirm (413 / FILE_TOO_LARGE) and the orphaned object
-// is removed.
-func TestFileMaxSizeEnforced(t *testing.T) {
+func TestFileMaxSizeEnforcedAndFailClosed(t *testing.T) {
 	service, store := testService(t)
 	service.opts.Upload.MaxFileSize = 10
 	upload, err := service.RequestUpload(uploadContext(`{"fileName":"big.bin","mimeType":"application/octet-stream"}`),
@@ -231,7 +254,21 @@ func TestFileMaxSizeEnforced(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.objects[upload.Key] = true
-	store.sizes[upload.Key] = 100 // exceeds MaxFileSize (10)
+	store.sizes[upload.Key] = 100
+
+	// Transient S3 error during confirm must fail closed (not bypass MaxFileSize).
+	store.infoErr = errors.New("s3 timeout")
+	if _, err := service.ConfirmUpload(uploadContext(""), ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key}); err == nil {
+		t.Fatal("expected confirm to fail closed on ObjectInfo error")
+	}
+	store.infoErr = nil
+
+	// Unauthenticated confirm must fail closed with 401.
+	_, err = service.ConfirmUpload(testContextForFile(), ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key})
+	if appErr, ok := goerror.As(err); !ok || appErr.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth confirm err = %#v", err)
+	}
+
 	_, err = service.ConfirmUpload(uploadContext(""), ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key})
 	appErr, ok := goerror.As(err)
 	if !ok || appErr.Key != goerror.FileTooLarge || appErr.StatusCode != http.StatusRequestEntityTooLarge {
@@ -242,9 +279,6 @@ func TestFileMaxSizeEnforced(t *testing.T) {
 	}
 }
 
-// TestFileDeleteOwnership verifies P1-4b: owner can delete; a non-owner without a
-// bypass permission gets 404; a user holding the bypass permission succeeds; an
-// unauthenticated caller gets 401.
 func TestFileDeleteOwnership(t *testing.T) {
 	service, store := testService(t)
 	service.opts.SuperAdminPermission = "admin.access"
@@ -264,7 +298,6 @@ func TestFileDeleteOwnership(t *testing.T) {
 		t.Fatalf("owner delete should reach storage, deleted = %v", store.deleted)
 	}
 
-	// Re-create and attempt a non-owner delete (no bypass) → 404, storage untouched.
 	upload2, err := service.RequestUpload(uploadContext(`{"fileName":"b.png","mimeType":"image/png"}`),
 		RequestUploadDTO{FileName: "b.png", MimeType: "image/png"}, "7")
 	if err != nil {
@@ -280,7 +313,6 @@ func TestFileDeleteOwnership(t *testing.T) {
 		t.Fatalf("non-owner must not delete, storage deleted = %v", store.deleted)
 	}
 
-	// Bypass user (id 8 with admin.access) can delete.
 	if _, err := service.DeleteFile(ctxWithFileUser(uint(8), []string{"admin.access"}), upload2.FileID); err != nil {
 		t.Fatalf("bypass delete err = %v", err)
 	}
@@ -288,8 +320,6 @@ func TestFileDeleteOwnership(t *testing.T) {
 		t.Fatalf("bypass delete should reach storage, deleted = %v", store.deleted)
 	}
 
-	// Unauthenticated → 401. Use a fresh, still-existing file so GetFile succeeds
-	// and the missing-user (not missing-file) path is what returns 401.
 	fresh, err := service.RequestUpload(uploadContext(`{"fileName":"c.png","mimeType":"image/png"}`),
 		RequestUploadDTO{FileName: "c.png", MimeType: "image/png"}, "7")
 	if err != nil {
@@ -303,12 +333,11 @@ func TestFileDeleteOwnership(t *testing.T) {
 	}
 }
 
-// TestFileUpdateOwnership verifies P1-4b: UpdateFile enforces the same owner-or-bypass
-// rule as DeleteFile.
-func TestFileUpdateOwnership(t *testing.T) {
+func TestFileUpdatePartialPatchAndReadOwnership(t *testing.T) {
 	service, store := testService(t)
 	service.opts.SuperAdminPermission = "admin.access"
 	service.opts.OwnershipBypassPermissions = []string{"admin.access"}
+	service.opts.EnforceReadOwnership = true
 
 	upload, err := service.RequestUpload(uploadContext(`{"fileName":"a.png","mimeType":"image/png"}`),
 		RequestUploadDTO{FileName: "a.png", MimeType: "image/png"}, "7")
@@ -316,17 +345,77 @@ func TestFileUpdateOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.objects[upload.Key] = true
+	if _, err := service.ConfirmUpload(ctxWithFileUser(uint(7), nil), ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key}); err != nil {
+		t.Fatal(err)
+	}
 
-	if _, err := service.UpdateFile(ctxWithFileUser(uint(8), nil), upload.FileID, UpdateFileDTO{Description: "x"}); err == nil {
+	// Read ownership blocks non-owner
+	if _, err := service.GetFile(ctxWithFileUser(uint(8), nil), upload.FileID); err == nil {
+		t.Fatal("non-owner GetFile should be denied when EnforceReadOwnership is true")
+	}
+
+	if _, err := service.UpdateFile(ctxWithFileUser(uint(8), nil), upload.FileID, UpdateFileDTO{Description: strPtr("x")}); err == nil {
 		t.Fatal("non-owner update should be denied")
 	}
-	if _, err := service.UpdateFile(ctxWithFileUser(uint(8), []string{"admin.access"}), upload.FileID, UpdateFileDTO{Description: "ok"}); err != nil {
-		t.Fatalf("bypass update err = %v", err)
+	updated, err := service.UpdateFile(ctxWithFileUser(uint(8), []string{"admin.access"}), upload.FileID,
+		UpdateFileDTO{Description: strPtr("ok"), Tags: strPtr("v1")})
+	if err != nil || updated.Tags != "v1" {
+		t.Fatalf("bypass update = %#v, %v", updated, err)
 	}
-	// Unauthenticated update → 401 (same fail-closed rule as DeleteFile).
-	_, err = service.UpdateFile(testContextForFile(), upload.FileID, UpdateFileDTO{Description: "x"})
+	// Partial PATCH updating only Description must preserve Tags.
+	patched, err := service.UpdateFile(ctxWithFileUser(uint(7), nil), upload.FileID,
+		UpdateFileDTO{Description: strPtr("new-desc")})
+	if err != nil || patched.Description != "new-desc" || patched.Tags != "v1" {
+		t.Fatalf("partial patch wiped tags: %#v, %v", patched, err)
+	}
+	_, err = service.UpdateFile(testContextForFile(), upload.FileID, UpdateFileDTO{Description: strPtr("x")})
 	appErr, ok := goerror.As(err)
 	if !ok || appErr.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated update err = %#v", err)
+	}
+}
+
+func TestS3ServiceObjectInfoDistinguishes404From500(t *testing.T) {
+	var status int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			if status == http.StatusOK {
+				w.Header().Set("Content-Length", "42")
+			}
+			w.WriteHeader(status)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	s3svc, err := NewS3Service(S3Options{
+		Endpoint:        srv.URL,
+		Region:          "us-east-1",
+		Bucket:          "b",
+		AccessKeyID:     "k",
+		SecretAccessKey: "s",
+		ForcePathStyle:  true,
+		HTTPClient:      srv.Client(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status = http.StatusOK
+	exists, size, err := s3svc.ObjectInfo(context.Background(), "k1")
+	if err != nil || !exists || size != 42 {
+		t.Fatalf("200 ObjectInfo = (%v, %d, %v)", exists, size, err)
+	}
+
+	status = http.StatusNotFound
+	exists, size, err = s3svc.ObjectInfo(context.Background(), "missing")
+	if err != nil || exists || size != 0 {
+		t.Fatalf("404 ObjectInfo = (%v, %d, %v)", exists, size, err)
+	}
+
+	status = http.StatusInternalServerError
+	if _, _, err := s3svc.ObjectInfo(context.Background(), "err"); err == nil {
+		t.Fatal("500 ObjectInfo must propagate error, not return (false, 0, nil)")
 	}
 }

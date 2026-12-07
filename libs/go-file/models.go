@@ -21,11 +21,12 @@ type File struct {
 	Bucket       string         `json:"bucket"`
 	Key          string         `gorm:"uniqueIndex" json:"key"`
 	URL          string         `json:"url,omitempty"`
-	UserID       string         `gorm:"index" json:"userId"`
+	UserID       string         `gorm:"index;index:idx_files_user_created,priority:1" json:"userId"`
+	Status       string         `gorm:"index;default:pending" json:"status"`
 	Metadata     map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
 	Description  string         `json:"description,omitempty"`
 	Tags         string         `json:"tags,omitempty"`
-	CreatedAt    time.Time      `json:"createdAt"`
+	CreatedAt    time.Time      `gorm:"index;index:idx_files_user_created,priority:2" json:"createdAt"`
 	UpdatedAt    time.Time      `json:"updatedAt"`
 }
 
@@ -35,7 +36,8 @@ func Migrate(db *gorm.DB) error { return db.AutoMigrate(&File{}) }
 
 var unsafeNameRE = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 
-// GenerateStoredName sanitizes a filename and prefixes it with a timestamp.
+// GenerateStoredName sanitizes a filename and prefixes it with a timestamp and
+// random UUID segment so concurrent uploads cannot collide.
 func GenerateStoredName(original string) string {
 	base := path.Base(strings.ReplaceAll(original, `\`, "/"))
 	base = unsafeNameRE.ReplaceAllString(base, "_")
@@ -43,12 +45,17 @@ func GenerateStoredName(original string) string {
 	if base == "" {
 		base = "file"
 	}
-	return fmt.Sprintf("%d-%s", time.Now().UnixNano(), base)
+	id := newUUID()
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	return fmt.Sprintf("%d-%s-%s", time.Now().UnixNano(), id, base)
 }
 
 // GenerateS3Key joins a prefix and a stored name into an S3 key. Prefix segments
 // are sanitized so a caller-supplied folder (e.g. "../../other") cannot escape the
-// intended directory: empty, "." and ".." segments are dropped.
+// intended directory: empty, "." and ".." segments are dropped, and unsafe chars
+// are replaced.
 func GenerateS3Key(prefix, storedName string) string {
 	prefix = strings.ReplaceAll(prefix, `\`, "/")
 	segments := strings.Split(prefix, "/")
@@ -57,7 +64,11 @@ func GenerateS3Key(prefix, storedName string) string {
 		if segment == "" || segment == "." || segment == ".." {
 			continue
 		}
-		cleaned = append(cleaned, segment)
+		sanitized := strings.Trim(unsafeNameRE.ReplaceAllString(segment, "_"), "._")
+		if sanitized == "" {
+			continue
+		}
+		cleaned = append(cleaned, sanitized)
 	}
 	prefix = strings.Join(cleaned, "/")
 	if prefix == "" {
