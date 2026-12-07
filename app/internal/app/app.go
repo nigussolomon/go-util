@@ -2,7 +2,8 @@
 package app
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -29,31 +30,30 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-// codeCapture synchronizes writes of delivered codes to the e2e capture file
-// (E2E_CODE_CAPTURE_FILE). It is append-only and best-effort; a write failure is
-// logged but never fatal to request handling.
-var codeCapture struct {
-	sync.Mutex
-	file string
-}
-
-// captureCode appends "<identifier>\t<code>" so the e2e suite can resolve codes
-// without parsing the human-readable log line.
-func captureCode(identifier, code string) {
-	path := codeCapture.file
-	if path == "" {
-		return
-	}
-	codeCapture.Lock()
-	defer codeCapture.Unlock()
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		log.Printf("[demo] code capture write failed: %v", err)
-		return
-	}
-	defer f.Close()
-	if _, err := f.WriteString(identifier + "\t" + code + "\n"); err != nil {
-		log.Printf("[demo] code capture write failed: %v", err)
+// newCodeCapturer returns a per-instance, race-free code capturer that appends
+// "<identifier>\t<code>" with 0o600 permissions when captureFile is configured
+// (populated only in `-tags e2e` builds).
+func newCodeCapturer(captureFile string, logPlaintext bool) func(kind string, delivery goauth.OTPDelivery) error {
+	var mu sync.Mutex
+	return func(kind string, delivery goauth.OTPDelivery) error {
+		if logPlaintext {
+			slog.Info("demo auth code delivered", "kind", kind, "identifier", delivery.Identifier, "code", delivery.Code)
+		}
+		if captureFile == "" {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		f, err := os.OpenFile(captureFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			slog.Error("demo code capture write failed", "error", err)
+			return nil
+		}
+		defer f.Close()
+		if _, err := f.WriteString(delivery.Identifier + "\t" + delivery.Code + "\n"); err != nil {
+			slog.Error("demo code capture write failed", "error", err)
+		}
+		return nil
 	}
 }
 
@@ -77,7 +77,17 @@ func OpenDB(cfg config.Config) (*gorm.DB, error) {
 		}
 		return db, nil
 	}
-	return gorm.Open(postgres.Open(cfg.DatabaseDSN), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(cfg.DatabaseDSN), &gorm.Config{})
+	if err != nil {
+		return nil, err
+	}
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(25)
+		sqlDB.SetMaxIdleConns(10)
+		sqlDB.SetConnMaxLifetime(30 * time.Minute)
+		sqlDB.SetConnMaxIdleTime(5 * time.Minute)
+	}
+	return db, nil
 }
 
 // Migrate creates consumer and library-owned tables.
@@ -94,18 +104,6 @@ func Migrate(db *gorm.DB) error {
 	return gofile.Migrate(db)
 }
 
-func logOTP(delivery goauth.OTPDelivery) error {
-	log.Printf("[demo] OTP for %s: %s (expires %s)", delivery.Identifier, delivery.Code, delivery.ExpiresAt.Format("15:04:05"))
-	captureCode(delivery.Identifier, delivery.Code)
-	return nil
-}
-
-func logReset(delivery goauth.OTPDelivery) error {
-	log.Printf("[demo] reset token for %s: %s", delivery.Identifier, delivery.Code)
-	captureCode(delivery.Identifier, delivery.Code)
-	return nil
-}
-
 // New wires every package into a single Gin engine. The returned shutdown function
 // drains the async audit buffer (and any other background workers) on process exit;
 // callers should defer it so in-flight audit records are not lost.
@@ -113,18 +111,21 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	if err := Migrate(db); err != nil {
 		return nil, nil, err
 	}
-	seeds, err := Seed(db)
-	if err != nil {
-		return nil, nil, err
+	var seeds SeedResult
+	if cfg.SeedDemoData {
+		var err error
+		seeds, err = Seed(db)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
-	// e2e seam: record delivered codes so the verification gate can drive
-	// OTP / password-reset / verification flows without parsing logs.
-	codeCapture.file = cfg.CodeCaptureFile
+	isDev := cfg.AppEnv == "dev" || cfg.AppEnv == "development" || cfg.Debug
+	deliver := newCodeCapturer(cfg.CodeCaptureFile, isDev)
+	deliverOTP := func(d goauth.OTPDelivery) error { return deliver("otp", d) }
+	deliverReset := func(d goauth.OTPDelivery) error { return deliver("reset", d) }
 
 	// Rate limiting and login lockout are security defaults kept ON in production.
-	// The e2e bulk suite disables them (E2E_DISABLE_RATE_LIMIT) for determinism;
-	// the dedicated abuse suite re-enables them to prove they work.
 	var rateLimit *goauth.RateLimitOptions
 	var loginAttempts *goauth.LoginAttemptOptions
 	if !cfg.DisableRateLimit {
@@ -138,19 +139,22 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	}}
 
 	var authService *goauth.Service
-	// One audit service backs go-crud's mutation observations, the go-audit HTTP
-	// capture middleware, and go-auth's auth-side events — so a single enriched
-	// row is written per mutation or auth action (distinguished by entity/action).
 	auditSvc := gocrud.NewAuditService(db)
-	// Decouple audit persistence from the response path: records are buffered and
-	// flushed on a background worker (batched) so a slow/blocked sink never delays
-	// a request. Close() drains the buffer on shutdown.
 	auditSink := goaudit.NewAsyncSink(auditSvc, goaudit.AsyncSinkOptions{
 		BufferSize: 1024,
-		BatchSize:  1,
+		BatchSize:  32,
 		FlushEvery: 50 * time.Millisecond,
 	})
+	cleanupOnErr := true
+	defer func() {
+		if cleanupOnErr {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = auditSink.Close(ctx)
+		}
+	}()
 
+	var err error
 	authService, err = goauth.New(goauth.Options{
 		DB:                 db,
 		UserEntity:         model.User{},
@@ -161,15 +165,18 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		MeFields:           []string{"name", "email"},
 		RegisterHooks: goauth.RegisterHooks{
 			AfterRegister: func(ctx *goauth.RegisterHookContext) error {
+				if seeds.UserRoleID == 0 {
+					return nil
+				}
 				return authService.AssignRoleToUser(ctx.UserID, seeds.UserRoleID)
 			},
 		},
 		PermissionRegistry: registry,
 		RBAC:               &goauth.RBACOptions{SuperAdminPermission: "admin.access"},
-		OTP:                &goauth.OTPOptions{DeliverCode: logOTP},
-		Verification:       &goauth.VerificationOptions{DeliverCode: logOTP},
-		Onboarding:         &goauth.OnboardingOptions{DeliverCode: logOTP},
-		PasswordReset:      &goauth.PasswordResetOptions{DeliverToken: logReset},
+		OTP:                &goauth.OTPOptions{DeliverCode: deliverOTP},
+		Verification:       &goauth.VerificationOptions{DeliverCode: deliverOTP},
+		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
+		PasswordReset:      &goauth.PasswordResetOptions{DeliverToken: deliverReset},
 		RateLimit:          rateLimit,
 		LoginAttempts:      loginAttempts,
 		APIKey:             &goauth.APIKeyOptions{},
@@ -178,7 +185,6 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 			MaxSessions: cfg.SessionMaxSessions,
 		},
 		UserManagement: &goauth.UserManagementOptions{
-			// Expose a useful, safe subset of user fields in admin/user responses.
 			ListFields:    []string{"name", "isActive", "phone"},
 			CreateFields:  []string{"name"},
 			UpdateFields:  []string{"name"},
@@ -186,7 +192,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 			AllowPassword: true,
 			MaxLimit:      100,
 		},
-		AuditSink: auditSvc,
+		AuditSink: auditSink,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -254,25 +260,20 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		return nil, nil, err
 	}
 
+	if !cfg.Debug && gin.Mode() != gin.TestMode && os.Getenv("GIN_MODE") == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 	router := gin.New()
-	// Trust no proxy by default, so ClientIP() (used by go-auth rate limiting and
-	// go-audit) reflects the real remote address rather than a client-supplied
-	// X-Forwarded-For. Behind a load balancer, call SetTrustedProxies with the
-	// proxy's addresses instead of trusting arbitrary client headers.
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return nil, nil, err
 	}
 	router.Use(gin.Logger(), gin.Recovery())
-	// Capture requests/responses before the error handler writes, so audit rows
-	// include the actual body and status for success and failure alike.
 	router.Use(goaudit.Middleware(auditSink))
 
-	// shutdown drains the async audit buffer so in-flight records are not lost when
-	// the process exits. The caller (main) wires it to SIGINT/SIGTERM; the sink is
-	// safe for concurrent Write after Close returns.
 	shutdown := func() error {
-		_ = auditSink.Close()
-		return nil
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return auditSink.Close(ctx)
 	}
 	router.Use(goerror.LocalizedErrorHandler(goerror.Options{
 		Debug: cfg.Debug, DefaultLang: "en", SupportedLangs: []string{"en"},
@@ -280,7 +281,15 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 
 	api := router.Group("/api")
 	api.GET("/health", func(c *gin.Context) {
-		c.JSON(200, gin.H{"status": "ok"})
+		if sqlDB, err := db.DB(); err == nil {
+			pingCtx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+			defer cancel()
+			if err := sqlDB.PingContext(pingCtx); err != nil {
+				c.JSON(http.StatusServiceUnavailable, gin.H{"status": "degraded"})
+				return
+			}
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
 	goauth.RegisterRoutes(api.Group("/auth"), authService)
@@ -344,10 +353,11 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 
 	gofile.RegisterRoutes(api, files)
 
-	// Persist the Authorize dialog in browser localStorage so a page refresh
-	// keeps the Bearer token (until the token itself expires).
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler,
-		ginSwagger.PersistAuthorization(true)))
+	if cfg.Debug || cfg.EnableSwagger {
+		router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler,
+			ginSwagger.PersistAuthorization(cfg.Debug)))
+	}
 
+	cleanupOnErr = false
 	return router, shutdown, nil
 }

@@ -62,32 +62,32 @@ func TestMain(m *testing.M) {
 	if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
 		defaultGOCache = strings.TrimSpace(string(out))
 	}
-	codeCaptureDir = os.TempDir()
+	codeCaptureDir = filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-codes-%d", os.Getpid()))
+	_ = os.MkdirAll(codeCaptureDir, 0o700)
 	ginLogPath = filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-gin-%d.log", os.Getpid()))
 
 	// Free the fixed ports in case an interrupted prior run left servers orphaned.
 	killListenersOnPort(18080)
 	killListenersOnPort(18081)
 	killListenersOnPort(18082)
-	// Remove straggler binaries left behind by panicked/interrupted prior runs so
-	// they cannot accumulate and exhaust the temp filesystem.
 	cleanupStaleBinaries()
+
+	http.DefaultClient.Timeout = 30 * time.Second
 
 	bulkURL, stopBulk := startServer(18080, true, ginLogPath)
 	baseURL = bulkURL
 	var stopAbuse func()
 	abuseURL, stopAbuse = startServer(18081, false, filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-gin-abuse-%d.log", os.Getpid())))
-	// A third server exercises the multi-session policy (SESSION_MULTI). It shares
-	// the same database, so its sessions live in the library-owned `sessions` table
-	// independently of the single-session nonces stored on the user rows.
 	var stopMulti func()
 	multiURL, stopMulti = startServerWithEnv(18082, true, filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-gin-multi-%d.log", os.Getpid())),
 		[]string{"SESSION_MULTI=true", "SESSION_MAX=3"})
-	defer stopBulk()
-	defer stopAbuse()
-	defer stopMulti()
 
-	os.Exit(m.Run())
+	code := m.Run()
+	stopBulk()
+	stopAbuse()
+	stopMulti()
+	_ = os.RemoveAll(codeCaptureDir)
+	os.Exit(code)
 }
 
 type recordedBody struct {
@@ -300,7 +300,7 @@ func buildBinary() string {
 	root := repoRoot()
 	seq := atomic.AddInt64(&buildSeq, 1)
 	bin := filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-%d-%d", os.Getpid(), seq))
-	cmd := exec.Command("go", "build", "-o", bin, "./app")
+	cmd := exec.Command("go", "build", "-tags", "e2e", "-o", bin, "./app")
 	cmd.Dir = root
 	// `go test` may set GOCACHE to a sandbox holding a stale `app` object from a
 	// previous run (built before the local app.go was edited). Force the build to
@@ -359,6 +359,9 @@ func mergeEnv(base, overrides []string) []string {
 
 func envFor(port int, disableRateLimit bool) []string {
 	return []string{
+		"APP_ENV=dev",
+		"SEED_DEMO_DATA=true",
+		"ENABLE_SWAGGER=true",
 		"GIN_MODE=debug", // force the route table log so the parity gate can read it
 		"PORT=" + fmt.Sprint(port),
 		"DATABASE_DSN=" + envOr("E2E_DB_DSN", "host=localhost user=postgres password=postgres dbname=go_util port=5432 sslmode=disable"),
@@ -368,8 +371,8 @@ func envFor(port int, disableRateLimit bool) []string {
 		"S3_PUBLIC_URL=" + envOr("E2E_S3_PUBLIC_URL", "http://localhost:9000/go-util"),
 		"AWS_ACCESS_KEY_ID=" + envOr("E2E_S3_ACCESS_KEY", "minioadmin"),
 		"AWS_SECRET_ACCESS_KEY=" + envOr("E2E_S3_SECRET_KEY", "minioadmin"),
-		"JWT_SECRET=" + envOr("E2E_JWT_SECRET", "demo-jwt-secret"),
-		"REFRESH_TOKEN_SECRET=" + envOr("E2E_REFRESH_SECRET", "demo-refresh-secret"),
+		"JWT_SECRET=" + envOr("E2E_JWT_SECRET", "e2e-jwt-secret-0123456789abcdef0123456789"),
+		"REFRESH_TOKEN_SECRET=" + envOr("E2E_REFRESH_SECRET", "e2e-refresh-secret-0123456789abcdef012345"),
 		"E2E_DISABLE_RATE_LIMIT=" + fmt.Sprint(disableRateLimit),
 		"E2E_CODE_CAPTURE_FILE=" + filepath.Join(codeCaptureDir, "codes.log"),
 	}

@@ -517,6 +517,8 @@ definitions:
         type: string
       size:
         type: integer
+      status:
+        type: string
       storedName:
         type: string
       tags:

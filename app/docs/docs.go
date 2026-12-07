@@ -3660,6 +3660,9 @@ const docTemplate = `{
                 "size": {
                     "type": "integer"
                 },
+                "status": {
+                    "type": "string"
+                },
                 "storedName": {
                     "type": "string"
                 },

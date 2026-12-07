@@ -14,8 +14,11 @@ import (
 
 func testConfig() config.Config {
 	return config.Config{
-		DatabaseDSN: ":memory:", JWTSecret: "test-secret", RefreshSecret: "test-refresh",
-		S3Region: "us-east-1", S3Bucket: "test-bucket",
+		AppEnv: "dev", SeedDemoData: true, EnableSwagger: true,
+		DatabaseDSN:   ":memory:",
+		JWTSecret:     "test-jwt-secret-0123456789abcdef0123456789",
+		RefreshSecret: "test-refresh-secret-0123456789abcdef012345",
+		S3Region:      "us-east-1", S3Bucket: "test-bucket",
 		S3AccessKey: "key", S3SecretKey: "secret",
 	}
 }
@@ -38,10 +41,11 @@ func TestDemoAppWiresEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router, _, err := New(cfg, db)
+	router, shutdown, err := New(cfg, db)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = shutdown() })
 
 	health := request(router, http.MethodGet, "/api/health", "", "")
 	if health.Code != http.StatusOK || !strings.Contains(health.Body.String(), "ok") {
@@ -117,10 +121,11 @@ func TestSwaggerDocsServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router, _, err := New(cfg, db)
+	router, shutdown, err := New(cfg, db)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = shutdown() })
 
 	doc := request(router, http.MethodGet, "/swagger/doc.json", "", "")
 	if doc.Code != http.StatusOK {

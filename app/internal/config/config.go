@@ -2,13 +2,17 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"strconv"
 )
 
 type Config struct {
+	AppEnv        string
 	Port          string
 	Debug         bool
+	EnableSwagger bool
+	SeedDemoData  bool
 	DatabaseDSN   string
 	JWTSecret     string
 	RefreshSecret string
@@ -19,44 +23,75 @@ type Config struct {
 	S3SecretKey   string
 	S3PublicURL   string
 
-	// DisableRateLimit is a test-only seam. When true, go-auth's rate limiting
-	// and per-account login lockout are turned off so the bulk e2e suite can run
-	// deterministically. Default (false) keeps the security defaults intact.
+	// DisableRateLimit and CodeCaptureFile are populated ONLY in builds compiled
+	// with `-tags e2e` (see config_e2e.go). Production builds always keep them
+	// disabled/empty.
 	DisableRateLimit bool
-	// CodeCaptureFile, when set, records every delivered OTP / reset / verification
-	// code as "<identifier>\t<code>" lines so the e2e suite can drive flows that
-	// require a code without parsing unstructured logs.
-	CodeCaptureFile string
+	CodeCaptureFile  string
 
 	// SessionMulti enables multi-session auth (multiple concurrent sessions per
-	// user). Default (false) enforces single-session: each login invalidates the
-	// previous session.
+	// user). Default (false) enforces single-session.
 	SessionMulti bool
 	// SessionMaxSessions caps concurrent sessions per user when SessionMulti is
 	// true (0 = unlimited).
 	SessionMaxSessions int
 }
 
-func Load() Config {
-	return Config{
-		Port:          env("PORT", "3000"),
-		Debug:         os.Getenv("DEBUG") == "true",
-		DatabaseDSN:   env("DATABASE_DSN", "host=localhost user=postgres password=postgres dbname=go_util port=5432 sslmode=disable"),
-		JWTSecret:     env("JWT_SECRET", "demo-jwt-secret"),
-		RefreshSecret: env("REFRESH_TOKEN_SECRET", "demo-refresh-secret"),
-		S3Endpoint:    os.Getenv("S3_ENDPOINT"),
-		S3Region:      env("S3_REGION", "us-east-1"),
-		S3Bucket:      env("S3_BUCKET", "go-util"),
-		S3AccessKey:   env("AWS_ACCESS_KEY_ID", "minioadmin"),
-		S3SecretKey:   env("AWS_SECRET_ACCESS_KEY", "minioadmin"),
-		S3PublicURL:   os.Getenv("S3_PUBLIC_URL"),
-		// E2E-only seams; default to secure behavior.
-		DisableRateLimit: os.Getenv("E2E_DISABLE_RATE_LIMIT") == "true",
-		CodeCaptureFile:  os.Getenv("E2E_CODE_CAPTURE_FILE"),
-		// Session policy (production config, not an e2e seam).
+// Load reads configuration from the environment. Outside APP_ENV=dev, required
+// secrets and DatabaseDSN must be explicitly provided (fail-fast).
+func Load() (Config, error) {
+	appEnv := env("APP_ENV", "production")
+	isDev := appEnv == "dev" || appEnv == "development"
+
+	cfg := Config{
+		AppEnv:             appEnv,
+		Port:               env("PORT", "3000"),
+		Debug:              os.Getenv("DEBUG") == "true",
+		EnableSwagger:      os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
+		SeedDemoData:       os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
+		DatabaseDSN:        os.Getenv("DATABASE_DSN"),
+		JWTSecret:          os.Getenv("JWT_SECRET"),
+		RefreshSecret:      os.Getenv("REFRESH_TOKEN_SECRET"),
+		S3Endpoint:         os.Getenv("S3_ENDPOINT"),
+		S3Region:           env("S3_REGION", "us-east-1"),
+		S3Bucket:           env("S3_BUCKET", "go-util"),
+		S3AccessKey:        os.Getenv("AWS_ACCESS_KEY_ID"),
+		S3SecretKey:        os.Getenv("AWS_SECRET_ACCESS_KEY"),
+		S3PublicURL:        os.Getenv("S3_PUBLIC_URL"),
 		SessionMulti:       os.Getenv("SESSION_MULTI") == "true",
 		SessionMaxSessions: intEnv("SESSION_MAX", 0),
 	}
+
+	if isDev {
+		if cfg.DatabaseDSN == "" {
+			cfg.DatabaseDSN = "host=localhost user=postgres password=postgres dbname=go_util port=5432 sslmode=disable"
+		}
+		if cfg.JWTSecret == "" {
+			cfg.JWTSecret = "dev-only-jwt-secret-do-not-use-in-production-32b"
+		}
+		if cfg.RefreshSecret == "" {
+			cfg.RefreshSecret = "dev-only-refresh-secret-do-not-use-in-prod-32b"
+		}
+		if cfg.S3AccessKey == "" {
+			cfg.S3AccessKey = "minioadmin"
+		}
+		if cfg.S3SecretKey == "" {
+			cfg.S3SecretKey = "minioadmin"
+		}
+	} else {
+		if cfg.DatabaseDSN == "" {
+			return Config{}, errors.New("config: DATABASE_DSN is required outside APP_ENV=dev")
+		}
+		if len(cfg.JWTSecret) < 32 {
+			return Config{}, errors.New("config: JWT_SECRET must be at least 32 bytes outside APP_ENV=dev")
+		}
+		if len(cfg.RefreshSecret) < 32 {
+			return Config{}, errors.New("config: REFRESH_TOKEN_SECRET must be at least 32 bytes outside APP_ENV=dev")
+		}
+	}
+
+	applyE2ESeams(&cfg)
+	return cfg, nil
 }
 
 func env(key, fallback string) string {

@@ -4,7 +4,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,41 +16,67 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("configuration error", "error", err)
+		os.Exit(1)
+	}
 	db, err := app.OpenDB(cfg)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		slog.Error("database error", "error", err)
+		os.Exit(1)
 	}
+	sqlDB, _ := db.DB()
+	defer func() {
+		if sqlDB != nil {
+			_ = sqlDB.Close()
+		}
+	}()
+
 	router, shutdown, err := app.New(cfg, db)
 	if err != nil {
-		log.Fatalf("startup: %v", err)
+		slog.Error("startup error", "error", err)
+		os.Exit(1)
 	}
 	// Drain the async audit buffer and any other background workers on exit.
-	defer func() { _ = shutdown() }()
+	defer func() {
+		if err := shutdown(); err != nil {
+			slog.Error("shutdown drain error", "error", err)
+		}
+	}()
 
 	srv := &http.Server{
-		Addr:    ":" + cfg.Port,
-		Handler: router,
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
-	// Serve in the background; the main goroutine waits for a termination signal
-	// and then shuts the server down gracefully (in-flight requests complete
-	// within the timeout instead of being cut off).
+	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("go-util demo listening on :%s", cfg.Port)
+		slog.Info("go-util demo listening", "port", cfg.Port, "env", cfg.AppEnv)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server: %v", err)
+			errCh <- err
 		}
 	}()
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	log.Println("shutdown signal received; draining in-flight requests")
+
+	select {
+	case err := <-errCh:
+		slog.Error("server error", "error", err)
+		return
+	case <-quit:
+		slog.Info("shutdown signal received; draining in-flight requests")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Printf("graceful shutdown failed: %v", err)
+		slog.Error("graceful shutdown failed", "error", err)
 	}
 }
