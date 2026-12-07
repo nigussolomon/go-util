@@ -139,8 +139,16 @@ func (e *Engine) hAudit(c *gin.Context) {
 			limit = n
 		}
 	}
+	// Audit records are tagged with the pipe NAME (Entity = "pipe:<name>"), while
+	// this route is keyed by pipe ID. Resolve the definition first so the filter
+	// matches what the engine writes.
+	def, err := e.control.getPipe(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
 	recs, err := reader.Read(c.Request.Context(), AuditQuery{
-		Entity: "pipe:" + c.Param("id"),
+		Entity: "pipe:" + def.Name,
 		Limit:  limit,
 	})
 	if err != nil {

@@ -11,7 +11,7 @@ MINIO_PORT         ?= 9000
 S3_BUCKET          ?= go-util
 E2E_S3_ENDPOINT   ?= http://localhost:$(MINIO_PORT)
 
-.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e
+.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe
 
 # Run a go command once per workspace module. `./...` is not resolvable from the
 # workspace root (no module there), so each module is entered explicitly.
@@ -81,3 +81,8 @@ e2e: e2e-reset
 	  E2E_S3_SECRET_KEY=$(MINIO_ROOT_PASSWORD) \
 	  E2E_S3_PUBLIC_URL="http://localhost:$(MINIO_PORT)/$(S3_BUCKET)" \
 	  go test ./... -count=1 -timeout 600s
+
+# Black-box end-to-end suite for go-pipe: real REST/DB/CSV sources, two GORM DBs,
+# and a durable audit sink. Tagged so it stays out of the fast `make check` loop.
+e2e-pipe:
+	cd libs/go-pipe && go test -tags e2e ./e2e/... -count=1 -timeout 300s
