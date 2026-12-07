@@ -180,47 +180,72 @@ func (s *Service[E, C, U]) runApprovalHook(hook func(*ApprovalHookContext) error
 }
 
 func (s *Service[E, C, U]) transitionApproval(c *gin.Context, id any, allowed []string, to string, action string, mutator func(*ApprovalStatus)) (*ApprovalStatus, error) {
-	user := s.currentUser(c)
 	pipeline := s.opts.ApprovalPipeline
+	if pipeline == nil {
+		return nil, goerror.Keyed(http.StatusNotFound, goerror.NotFound, nil)
+	}
+	user := s.currentUser(c)
 	if err := s.checkApprovalPermission(user, approvalPermission(pipeline.Permissions, action)); err != nil {
 		return nil, err
 	}
-	// Respect EnforceOwnership: non-owner, non-bypass callers get 404 (no
-	// existence leak); bypass users (admin) pass through unscoped. Without this,
-	// any authenticated user could transition another user's approval record.
-	if _, err := s.findForMutation(c, id); err != nil {
-		return nil, err
-	}
-	approval, err := s.approvalFor(id)
-	if err != nil {
-		return nil, goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
-	}
-	if len(allowed) > 0 {
-		permitted := false
-		for _, status := range allowed {
-			if approval.Status == status {
-				permitted = true
+	var updated *ApprovalStatus
+	err := s.transactionWithContext(requestContext(c), func(tx *gorm.DB) error {
+		// Respect EnforceOwnership: non-owner, non-bypass callers get 404 (no
+		// existence leak); bypass users (admin) pass through unscoped.
+		if _, err := s.findForMutationWithDB(c, id, tx); err != nil {
+			return err
+		}
+		var approval ApprovalStatus
+		if err := tx.Where("entity = ? AND entity_id = ?", s.approvalEntityName(), fmt.Sprint(id)).
+			Order("id DESC").First(&approval).Error; err != nil {
+			return goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
+		}
+		if len(allowed) > 0 {
+			permitted := false
+			for _, status := range allowed {
+				if approval.Status == status {
+					permitted = true
+				}
+			}
+			if !permitted {
+				return goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
 			}
 		}
-		if !permitted {
-			return nil, goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
+		hctx := &ApprovalHookContext{ID: id, User: user, Approval: &approval, PreviousStatus: approval.Status}
+		if err := s.runApprovalHook(approvalBeforeHook(pipeline.Hooks, action), hctx); err != nil {
+			return err
 		}
-	}
-	context := &ApprovalHookContext{ID: id, User: user, Approval: approval, PreviousStatus: approval.Status}
-	if err := s.runApprovalHook(approvalBeforeHook(pipeline.Hooks, action), context); err != nil {
+		previousStatus := approval.Status
+		mutator(&approval)
+		approval.Status = to
+		approval.UpdatedAt = time.Now().UTC()
+		res := tx.Model(&ApprovalStatus{}).
+			Where("id = ? AND status = ?", approval.ID, previousStatus).
+			Updates(map[string]any{
+				"status":                approval.Status,
+				"requested_by":          approval.RequestedBy,
+				"decided_by":            approval.DecidedBy,
+				"decided_at":            approval.DecidedAt,
+				"current_modifications": approval.CurrentModifications,
+				"updated_at":            approval.UpdatedAt,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
+		}
+		hctx.Approval = &approval
+		if err := s.runApprovalHook(approvalAfterHook(pipeline.Hooks, action), hctx); err != nil {
+			return err
+		}
+		updated = &approval
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	mutator(approval)
-	approval.Status = to
-	approval.UpdatedAt = time.Now().UTC()
-	if err := s.db.Save(approval).Error; err != nil {
-		return nil, err
-	}
-	context.Approval = approval
-	if err := s.runApprovalHook(approvalAfterHook(pipeline.Hooks, action), context); err != nil {
-		return nil, err
-	}
-	return approval, nil
+	return updated, nil
 }
 
 func approvalPermission(permissions ApprovalPermissions, action string) string {
@@ -283,13 +308,18 @@ func (s *Service[E, C, U]) GetApproval(c *gin.Context, id any) (ApprovalView, er
 		return ApprovalView{}, goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
 	}
 	var history []ApprovalModificationHistory
-	_ = s.db.Where("approval_id = ?", approval.ID).Order("id DESC").Find(&history).Error
+	if err := s.dbWithContext(c).Where("approval_id = ?", approval.ID).Order("id DESC").Find(&history).Error; err != nil {
+		return ApprovalView{}, err
+	}
 	return ApprovalView{Approval: approval, History: history}, nil
 }
 
 func (s *Service[E, C, U]) SubmitApproval(c *gin.Context, id any) (*ApprovalStatus, error) {
+	user := s.currentUser(c)
 	return s.transitionApproval(c, id, []string{"draft"}, "submitted", "submit", func(row *ApprovalStatus) {
-		row.RequestedBy = fmt.Sprint(s.currentUser(c).ID)
+		if user != nil {
+			row.RequestedBy = fmt.Sprint(user.ID)
+		}
 	})
 }
 
@@ -314,74 +344,86 @@ func (s *Service[E, C, U]) RejectApproval(c *gin.Context, id any) (*ApprovalStat
 }
 
 func (s *Service[E, C, U]) RequestModification(c *gin.Context, id any, payload RequestModificationPayload) (*ApprovalStatus, error) {
-	entity, err := s.findForMutation(c, id)
-	if err != nil {
-		return nil, err
-	}
-	for index := range payload.Modifications {
-		item := &payload.Modifications[index]
-		if item.CurrentValue == nil {
-			field := ownershipField(&entity, item.Field)
-			if field.IsValid() && field.CanInterface() {
-				item.CurrentValue = field.Interface()
-			}
-		}
-		if item.CurrentValueHash == "" {
-			item.CurrentValueHash = hashValue(item.CurrentValue)
-		}
+	pipeline := s.opts.ApprovalPipeline
+	if pipeline == nil {
+		return nil, goerror.Keyed(http.StatusNotFound, goerror.NotFound, nil)
 	}
 	user := s.currentUser(c)
-	pipeline := s.opts.ApprovalPipeline
 	if err := s.checkApprovalPermission(user, pipeline.Permissions.RequestModification); err != nil {
 		return nil, err
 	}
-	approval, err := s.approvalFor(id)
+	var updated *ApprovalStatus
+	err := s.transactionWithContext(requestContext(c), func(tx *gorm.DB) error {
+		entity, err := s.findForMutationWithDB(c, id, tx)
+		if err != nil {
+			return err
+		}
+		for index := range payload.Modifications {
+			item := &payload.Modifications[index]
+			if item.CurrentValue == nil {
+				field := ownershipField(&entity, item.Field)
+				if field.IsValid() && field.CanInterface() {
+					item.CurrentValue = field.Interface()
+				}
+			}
+			if item.CurrentValueHash == "" {
+				item.CurrentValueHash = hashValue(item.CurrentValue)
+			}
+		}
+		var approval ApprovalStatus
+		if err := tx.Where("entity = ? AND entity_id = ?", s.approvalEntityName(), fmt.Sprint(id)).
+			Order("id DESC").First(&approval).Error; err != nil {
+			return goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
+		}
+		permitted := false
+		for _, status := range []string{"submitted", "resubmitted"} {
+			if approval.Status == status {
+				permitted = true
+				break
+			}
+		}
+		if !permitted {
+			return goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
+		}
+		previous := approval.Status
+		hctx := &ApprovalHookContext{ID: id, User: user, Approval: &approval,
+			PreviousStatus: previous, Modifications: payload.Modifications, Note: payload.Note}
+		if err := s.runApprovalHook(pipeline.Hooks.BeforeRequestModification, hctx); err != nil {
+			return err
+		}
+		approval.Status = "modification_requested"
+		approval.CurrentModifications = payload.Modifications
+		approval.UpdatedAt = time.Now().UTC()
+		if err := tx.Save(&approval).Error; err != nil {
+			return err
+		}
+		for _, item := range payload.Modifications {
+			history := ApprovalModificationHistory{
+				ApprovalID: approval.ID, Field: item.Field, CurrentValue: item.CurrentValue,
+				CurrentValueHash: item.CurrentValueHash, WantedValue: item.WantedValue,
+				Note: item.Note, CreatedAt: time.Now().UTC(),
+			}
+			if err := tx.Create(&history).Error; err != nil {
+				return err
+			}
+		}
+		hctx.Approval = &approval
+		if err := s.runApprovalHook(pipeline.Hooks.AfterRequestModification, hctx); err != nil {
+			return err
+		}
+		updated = &approval
+		return nil
+	})
 	if err != nil {
-		return nil, goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
-	}
-	// Only allow requesting modifications while the record is under review
-	// (submitted/resubmitted). Re-requesting after a final approve/reject would
-	// silently reopen a closed record.
-	permitted := false
-	for _, status := range []string{"submitted", "resubmitted"} {
-		if approval.Status == status {
-			permitted = true
-			break
-		}
-	}
-	if !permitted {
-		return nil, goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
-	}
-	previous := approval.Status
-	context := &ApprovalHookContext{ID: id, User: user, Approval: approval,
-		PreviousStatus: previous, Modifications: payload.Modifications, Note: payload.Note}
-	if err := s.runApprovalHook(pipeline.Hooks.BeforeRequestModification, context); err != nil {
 		return nil, err
 	}
-	approval.Status = "modification_requested"
-	approval.CurrentModifications = payload.Modifications
-	approval.UpdatedAt = time.Now().UTC()
-	if err := s.db.Save(approval).Error; err != nil {
-		return nil, err
-	}
-	for _, item := range payload.Modifications {
-		history := ApprovalModificationHistory{
-			ApprovalID: approval.ID, Field: item.Field, CurrentValue: item.CurrentValue,
-			CurrentValueHash: item.CurrentValueHash, WantedValue: item.WantedValue,
-			Note: item.Note, CreatedAt: time.Now().UTC(),
-		}
-		if err := s.db.Create(&history).Error; err != nil {
-			return nil, err
-		}
-	}
-	context.Approval = approval
-	if err := s.runApprovalHook(pipeline.Hooks.AfterRequestModification, context); err != nil {
-		return nil, err
-	}
-	return approval, nil
+	return updated, nil
 }
 
 func (s *Service[E, C, U]) ResubmitApproval(c *gin.Context, id any) (*ApprovalStatus, error) {
+	if s.opts.ApprovalPipeline == nil {
+		return nil, goerror.Keyed(http.StatusNotFound, goerror.NotFound, nil)
+	}
 	entity, err := s.findForMutation(c, id)
 	if err != nil {
 		return nil, err

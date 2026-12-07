@@ -1,6 +1,7 @@
 package gocrud
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -92,7 +93,7 @@ func TestAuditServiceWritePersistsRichDetails(t *testing.T) {
 			After:    map[string]any{"title": "new"},
 		},
 	}
-	if err := service.Write(record); err != nil {
+	if err := service.Write(context.Background(), record); err != nil {
 		t.Fatal(err)
 	}
 

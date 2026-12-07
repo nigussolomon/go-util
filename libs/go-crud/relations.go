@@ -1,6 +1,7 @@
 package gocrud
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,7 +45,7 @@ func rawPayload[C any](payload C, raw []byte) (map[string]any, []byte, error) {
 }
 
 // resolveRelations assigns {Property}ID payload values to their related entities.
-func (s *Service[E, C, U]) resolveRelations(entity *E, payload map[string]any) error {
+func (s *Service[E, C, U]) resolveRelations(ctx context.Context, entity *E, payload map[string]any) error {
 	for _, relation := range s.opts.Relations {
 		candidates := []string{relation.IDField}
 		if relation.IDField == "" {
@@ -89,7 +90,9 @@ func (s *Service[E, C, U]) resolveRelations(entity *E, payload map[string]any) e
 			modelType = modelType.Elem()
 		}
 		target := reflect.New(modelType)
-		if err := relation.Repo.First(target.Interface(), normalizeID(value)).Error; err != nil {
+		// Clone a fresh GORM session so relation.Repo's shared Statement is never
+		// mutated across concurrent or sequential requests.
+		if err := relation.Repo.Session(&gorm.Session{}).WithContext(ctx).First(target.Interface(), normalizeID(value)).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				// The resource name comes from the configured model (never from user
 				// input), so it is safe to interpolate into the client message. The

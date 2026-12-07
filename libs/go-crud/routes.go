@@ -68,7 +68,10 @@ func RegisterRoutes[E any, C any, U any](rg *gin.RouterGroup, service *Service[E
 				c.Abort()
 				return
 			}
-			if query.Cursor != "" {
+			useCursor := query.Cursor != "" ||
+				(c.Request != nil && c.Request.URL.Query().Has("cursor")) ||
+				c.Query("pagination") == "cursor"
+			if useCursor {
 				cursorResult, err := service.FindAllWithCursor(c, query)
 				if err != nil {
 					c.Error(err)
@@ -132,11 +135,20 @@ func RegisterRoutes[E any, C any, U any](rg *gin.RouterGroup, service *Service[E
 
 	if !disabled[ChangeStatus] && service.opts.StatusPipeline != nil {
 		group.POST("/:id/status", permissionFor(ChangeStatus), func(c *gin.Context) {
-			body, _ := io.ReadAll(c.Request.Body)
+			body, err := readBodyLimit(c, service.opts.MaxBodyBytes)
+			if err != nil {
+				c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+				c.Abort()
+				return
+			}
 			var dto struct {
 				Status string `json:"status"`
 			}
-			_ = json.Unmarshal(body, &dto)
+			if err := json.Unmarshal(body, &dto); err != nil || dto.Status == "" {
+				c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+				c.Abort()
+				return
+			}
 			entity, err := service.ChangeStatus(c, c.Param("id"), dto.Status)
 			if err != nil {
 				c.Error(err)
@@ -183,9 +195,14 @@ func RegisterRoutes[E any, C any, U any](rg *gin.RouterGroup, service *Service[E
 			return service.RejectApproval(c, c.Param("id"))
 		})
 		approvalAction(RequestModification, "request-modification", func(c *gin.Context) (any, error) {
-			body, _ := io.ReadAll(c.Request.Body)
+			body, err := readBodyLimit(c, service.opts.MaxBodyBytes)
+			if err != nil {
+				return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+			}
 			var payload RequestModificationPayload
-			_ = json.Unmarshal(body, &payload)
+			if err := json.Unmarshal(body, &payload); err != nil {
+				return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+			}
 			return service.RequestModification(c, c.Param("id"), payload)
 		})
 		approvalAction(ResubmitApproval, "resubmit", func(c *gin.Context) (any, error) {
@@ -207,7 +224,7 @@ func RegisterRoutes[E any, C any, U any](rg *gin.RouterGroup, service *Service[E
 
 	if !disabled[Create] {
 		group.POST("", permissionFor(Create), func(c *gin.Context) {
-			body, err := io.ReadAll(c.Request.Body)
+			body, err := readBodyLimit(c, service.opts.MaxBodyBytes)
 			if err != nil {
 				c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
 				c.Abort()
@@ -238,7 +255,7 @@ func RegisterRoutes[E any, C any, U any](rg *gin.RouterGroup, service *Service[E
 
 	if !disabled[Update] {
 		group.PATCH("/:id", permissionFor(Update), func(c *gin.Context) {
-			body, err := io.ReadAll(c.Request.Body)
+			body, err := readBodyLimit(c, service.opts.MaxBodyBytes)
 			if err != nil {
 				c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
 				c.Abort()
@@ -334,4 +351,16 @@ func permissionByEndpoint(permissions Permissions, endpoint Endpoint) string {
 		return permissions.ResubmitApproval
 	}
 	return ""
+}
+
+const defaultMaxBodyBytes int64 = 1 << 20 // 1 MiB
+
+func readBodyLimit(c *gin.Context, maxBytes int64) ([]byte, error) {
+	if c == nil || c.Request == nil || c.Request.Body == nil {
+		return nil, nil
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxBodyBytes
+	}
+	return io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes))
 }

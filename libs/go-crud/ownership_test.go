@@ -1,6 +1,7 @@
 package gocrud
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -261,7 +262,7 @@ func TestOwnershipNameGuardDoesNotPanic(t *testing.T) {
 	service := New[Post, CreatePostDTO, UpdatePostDTO](db, Options[Post]{
 		Relations: []RelationConfig{{Property: ""}},
 	})
-	if err := service.resolveRelations(&Post{}, map[string]any{}); err != nil {
+	if err := service.resolveRelations(context.Background(), &Post{}, map[string]any{}); err != nil {
 		t.Fatalf("resolveRelations with empty Property panicked/errored: %v", err)
 	}
 }

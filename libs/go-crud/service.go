@@ -1,9 +1,11 @@
 package gocrud
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strings"
@@ -12,6 +14,36 @@ import (
 	goerror "github.com/nigussolomon/go-error"
 	"gorm.io/gorm"
 )
+
+func requestContext(c *gin.Context) context.Context {
+	if c != nil && c.Request != nil {
+		return c.Request.Context()
+	}
+	return context.Background()
+}
+
+func (s *Service[E, C, U]) dbWithContext(c *gin.Context) *gorm.DB {
+	return s.db.WithContext(requestContext(c))
+}
+
+func (s *Service[E, C, U]) logger() *slog.Logger {
+	if s.opts.Logger != nil {
+		return s.opts.Logger
+	}
+	return slog.Default()
+}
+
+func normalizeListQuery(q *ListQuery) {
+	if q.Page <= 0 {
+		q.Page = 1
+	}
+	if q.Limit <= 0 {
+		q.Limit = 10
+	}
+	if q.Limit > 100 {
+		q.Limit = 100
+	}
+}
 
 // Service is a typed CRUD engine for one GORM entity.
 type Service[E any, C any, U any] struct {
@@ -114,7 +146,9 @@ func (s *Service[E, C, U]) primaryKeyValue(entity E) any {
 
 // FindAll returns a page of entities with pagination metadata.
 func (s *Service[E, C, U]) FindAll(c *gin.Context, query ListQuery) (ListResult[E], error) {
-	countQuery, err := s.applyFilters(s.db.Model(newModel[E]()), query)
+	normalizeListQuery(&query)
+	db := s.dbWithContext(c)
+	countQuery, err := s.applyFilters(db.Model(newModel[E]()), query)
 	if err != nil {
 		return ListResult[E]{}, err
 	}
@@ -132,7 +166,7 @@ func (s *Service[E, C, U]) FindAll(c *gin.Context, query ListQuery) (ListResult[
 		}
 	}
 
-	listQuery, err := s.applyFilters(s.db.Model(newModel[E]()), query)
+	listQuery, err := s.applyFilters(db.Model(newModel[E]()), query)
 	if err != nil {
 		return ListResult[E]{}, err
 	}
@@ -193,12 +227,12 @@ func (s *Service[E, C, U]) FindOne(c *gin.Context, id any) (E, error) {
 // findForMutation loads an entity, applying ownership scoping when enabled.
 // Non-owned records are indistinguishable from missing ones (404).
 func (s *Service[E, C, U]) findForMutation(c *gin.Context, id any) (E, error) {
-	return s.findForMutationWithDB(c, id, s.db)
+	return s.findForMutationWithDB(c, id, s.dbWithContext(c))
 }
 
 func (s *Service[E, C, U]) findForMutationWithDB(c *gin.Context, id any, db *gorm.DB) (E, error) {
 	var entity E
-	query := db.Where(s.pkDBName+" = ?", id)
+	query := s.applyIncludes(db.Where(s.pkDBName+" = ?", id))
 	scoped, err := s.scopeToOwner(query, s.currentUser(c))
 	if err != nil {
 		return entity, err
@@ -239,6 +273,7 @@ func (s *Service[E, C, U]) enforceCreateOwnership(c *gin.Context, entity *E, pay
 // FindMine returns user-scoped records. It requires UserOwnershipField or
 // FindMineQuery; enforcement is inherent to the endpoint.
 func (s *Service[E, C, U]) FindMine(c *gin.Context, userID any, query ListQuery) (ListResult[E], error) {
+	normalizeListQuery(&query)
 	user := s.currentUser(c)
 	if user == nil {
 		return ListResult[E]{}, unauthorized()
@@ -247,7 +282,8 @@ func (s *Service[E, C, U]) FindMine(c *gin.Context, userID any, query ListQuery)
 		return s.FindAll(c, query)
 	}
 
-	base, err := s.findMineQuery(s.db.Model(newModel[E]()), userID)
+	db := s.dbWithContext(c)
+	base, err := s.findMineQuery(db.Model(newModel[E]()), userID)
 	if err != nil {
 		return ListResult[E]{}, err
 	}
@@ -267,7 +303,7 @@ func (s *Service[E, C, U]) FindMine(c *gin.Context, userID any, query ListQuery)
 		}
 	}
 
-	scoped, err := s.findMineQuery(s.db.Model(newModel[E]()), userID)
+	scoped, err := s.findMineQuery(db.Model(newModel[E]()), userID)
 	if err != nil {
 		return ListResult[E]{}, err
 	}
@@ -320,7 +356,7 @@ func (s *Service[E, C, U]) Create(c *gin.Context, payload C, raw ...json.RawMess
 				payloadMap = newMap
 			}
 		}
-		if err := s.resolveRelations(&entity, payloadMap); err != nil {
+		if err := s.resolveRelations(requestContext(c), &entity, payloadMap); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return goerror.Keyed(http.StatusNotFound, goerror.CRUDEntityNotFound, nil)
 			}
@@ -342,10 +378,10 @@ func (s *Service[E, C, U]) Create(c *gin.Context, payload C, raw ...json.RawMess
 		return s.runHook(s.opts.Hooks.AfterCreate, hookContext, tx)
 	}
 
-	if s.hasTransactionalHooks() {
-		err = s.transaction(operation)
+	if s.hasTransactionalHooks() || s.opts.ApprovalPipeline != nil {
+		err = s.transactionWithContext(requestContext(c), operation)
 	} else {
-		err = operation(s.db)
+		err = operation(s.dbWithContext(c))
 	}
 	if err != nil {
 		return zero, err
@@ -381,7 +417,18 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 		}
 	}
 
+	// Capture status before unmarshaling so validateStatusUpdate compares the
+	// persisted status against the incoming status instead of comparing the
+	// already-overwritten entity against itself.
+	statusBefore := statusOf(entity, s.statusFieldName())
+
 	payloadMap, rawBytes, err := rawPayload(payload, firstRaw(raw))
+	if err != nil {
+		return zero, err
+	}
+	// Prevent mass assignment: restrict raw JSON unmarshaling to fields declared
+	// on UpdateDTO (U) when U is a struct (allowing relation ID fields too).
+	filteredBytes, err := filterBytesForDTO[U](rawBytes, payloadMap, s.opts.Relations)
 	if err != nil {
 		return zero, err
 	}
@@ -391,7 +438,10 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 		if err := s.runHook(s.opts.Hooks.BeforeUpdate, hookContext, tx); err != nil {
 			return err
 		}
-		if err := json.Unmarshal(rawBytes, &entity); err != nil {
+		if err := s.validateStatusUpdate(statusBefore, payloadMap, s.currentUser(c)); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(filteredBytes, &entity); err != nil {
 			return err
 		}
 		// Restore the primary key captured before the unmarshal (see above).
@@ -402,10 +452,7 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 		if s.opts.UserOwnershipField != "" && ownerField.IsValid() && ownerBefore != nil && !s.isOwnershipBypass(s.currentUser(c)) {
 			_ = setFieldValue(ownerField, ownerBefore)
 		}
-		if err := s.validateStatusUpdate(&entity, payloadMap, s.currentUser(c)); err != nil {
-			return err
-		}
-		if err := s.resolveRelations(&entity, payloadMap); err != nil {
+		if err := s.resolveRelations(requestContext(c), &entity, payloadMap); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return goerror.Keyed(http.StatusNotFound, goerror.CRUDEntityNotFound, nil)
 			}
@@ -491,4 +538,68 @@ func snapshot(entity any) any {
 		return nil
 	}
 	return copy
+}
+
+// filterBytesForDTO restricts raw JSON update bytes to keys declared on the
+// UpdateDTO struct type U (plus any configured relation ID fields) so callers
+// cannot mass-assign entity-only fields omitted from UpdateDTO.
+func filterBytesForDTO[U any](raw []byte, payloadMap map[string]any, relations []RelationConfig) ([]byte, error) {
+	var zero U
+	t := reflect.TypeOf(zero)
+	if t == nil {
+		return raw, nil
+	}
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return raw, nil
+	}
+	allowed := map[string]bool{}
+	collectJSONFields(t, allowed)
+	for _, rel := range relations {
+		idField := rel.IDField
+		if idField == "" {
+			idField = rel.Property + "ID"
+		}
+		allowed[strings.ToLower(idField)] = true
+		allowed[strings.ToLower(toSnakeCase(idField))] = true
+	}
+	filtered := make(map[string]any, len(payloadMap))
+	for k, v := range payloadMap {
+		if allowed[strings.ToLower(k)] || allowed[strings.ToLower(toSnakeCase(k))] {
+			filtered[k] = v
+		}
+	}
+	return json.Marshal(filtered)
+}
+
+func collectJSONFields(t reflect.Type, out map[string]bool) {
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		if f.Anonymous {
+			ft := f.Type
+			for ft.Kind() == reflect.Ptr {
+				ft = ft.Elem()
+			}
+			if ft.Kind() == reflect.Struct {
+				collectJSONFields(ft, out)
+				continue
+			}
+		}
+		tag := f.Tag.Get("json")
+		if tag == "-" {
+			continue
+		}
+		name := strings.Split(tag, ",")[0]
+		if name == "" {
+			name = f.Name
+		}
+		out[strings.ToLower(name)] = true
+		out[strings.ToLower(f.Name)] = true
+		out[strings.ToLower(toSnakeCase(f.Name))] = true
+	}
 }

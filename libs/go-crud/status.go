@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-error"
+	"gorm.io/gorm"
 )
 
 // Transition is a directed status edge with optional permission and action.
@@ -114,22 +115,22 @@ func (s *Service[E, C, U]) applyStatusOnCreate(entity *E) error {
 	return setFieldValue(ownershipField(entity, field), pipeline.Initial)
 }
 
-func (s *Service[E, C, U]) validateStatusUpdate(entity *E, payload map[string]any, user *OwnershipUser) error {
+func (s *Service[E, C, U]) validateStatusUpdate(statusBefore string, payload map[string]any, user *OwnershipUser) error {
 	field := s.statusFieldName()
 	if field == "" {
 		return nil
 	}
-	current := statusOf(entity, field)
 	incoming := ""
+	target := toSnakeCase(field)
 	for key, value := range payload {
-		if ownershipFieldName(key) == ownershipFieldName(field) {
+		if toSnakeCase(key) == target {
 			incoming = fmt.Sprint(value)
 		}
 	}
-	if incoming == "" || incoming == current {
+	if incoming == "" || incoming == statusBefore {
 		return nil
 	}
-	return s.checkTransition(current, incoming, user)
+	return s.checkTransition(statusBefore, incoming, user)
 }
 
 func (s *Service[E, C, U]) checkTransition(from, to string, user *OwnershipUser) error {
@@ -167,49 +168,42 @@ func (s *Service[E, C, U]) ChangeStatus(c *gin.Context, id any, status string) (
 	if s.opts.StatusPipeline == nil {
 		return zero, goerror.Keyed(http.StatusNotFound, goerror.NotFound, nil)
 	}
-	entity, err := s.findForMutation(c, id)
+	var entity E
+	err := s.transactionWithContext(requestContext(c), func(tx *gorm.DB) error {
+		loaded, err := s.findForMutationWithDB(c, id, tx)
+		if err != nil {
+			return err
+		}
+		entity = loaded
+		user := s.currentUser(c)
+		field := s.statusFieldName()
+		from := statusOf(entity, field)
+		if err := s.checkTransition(from, status, user); err != nil {
+			return err
+		}
+		if err := setFieldValue(ownershipField(&entity, field), status); err != nil {
+			return err
+		}
+		if err := tx.Save(&entity).Error; err != nil {
+			return err
+		}
+
+		edge, _ := s.edgeFor(from, status)
+		tctx := &TransitionContext{ID: id, Entity: &entity, From: from, To: status, User: user}
+		if edge.Action != nil {
+			if err := edge.Action(tctx); err != nil {
+				return err
+			}
+		}
+		if s.opts.StatusPipeline.OnTransition != nil {
+			if err := s.opts.StatusPipeline.OnTransition(tctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return zero, err
 	}
-	user := s.currentUser(c)
-	field := s.statusFieldName()
-	from := statusOf(entity, field)
-	if err := s.checkTransition(from, status, user); err != nil {
-		return zero, err
-	}
-	if err := setFieldValue(ownershipField(&entity, field), status); err != nil {
-		return zero, err
-	}
-	if err := s.db.Save(&entity).Error; err != nil {
-		return zero, err
-	}
-
-	edge, _ := s.edgeFor(from, status)
-	context := &TransitionContext{ID: id, Entity: &entity, From: from, To: status, User: user}
-	if edge.Action != nil {
-		if err := edge.Action(context); err != nil {
-			return zero, err
-		}
-	}
-	if s.opts.StatusPipeline.OnTransition != nil {
-		if err := s.opts.StatusPipeline.OnTransition(context); err != nil {
-			return zero, err
-		}
-	}
 	return entity, nil
-}
-
-func ownershipFieldName(name string) string {
-	var builder strings.Builder
-	for index, char := range name {
-		if char >= 'A' && char <= 'Z' {
-			if index > 0 {
-				builder.WriteByte('_')
-			}
-			builder.WriteRune(char - 'A' + 'a')
-			continue
-		}
-		builder.WriteRune(char)
-	}
-	return strings.TrimSuffix(builder.String(), "_")
 }

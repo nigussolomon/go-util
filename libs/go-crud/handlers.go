@@ -44,7 +44,10 @@ func (s *Service[E, C, U]) HandleList(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	if query.Cursor != "" {
+	useCursor := query.Cursor != "" ||
+		(c.Request != nil && c.Request.URL.Query().Has("cursor")) ||
+		c.Query("pagination") == "cursor"
+	if useCursor {
 		cursorResult, err := s.FindAllWithCursor(c, query)
 		if err != nil {
 			c.Error(err)
@@ -100,16 +103,25 @@ func (s *Service[E, C, U]) HandleAuditLogs(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	Respond(c, http.StatusOK, s.listMessage("fetch")+" audit logs", result.Data, result.Meta)
+	Respond(c, http.StatusOK, successMessage("fetch", "audit logs"), result.Data, result.Meta)
 }
 
 // HandleChangeStatus serves POST /{path}/:id/status.
 func (s *Service[E, C, U]) HandleChangeStatus(c *gin.Context) {
-	body, _ := io.ReadAll(c.Request.Body)
+	body, err := readBodyLimit(c, s.opts.MaxBodyBytes)
+	if err != nil {
+		c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+		c.Abort()
+		return
+	}
 	var dto struct {
 		Status string `json:"status"`
 	}
-	_ = json.Unmarshal(body, &dto)
+	if err := json.Unmarshal(body, &dto); err != nil || dto.Status == "" {
+		c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+		c.Abort()
+		return
+	}
 	entity, err := s.ChangeStatus(c, c.Param("id"), dto.Status)
 	if err != nil {
 		c.Error(err)
@@ -149,7 +161,7 @@ func (s *Service[E, C, U]) HandleApproveApproval(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	Respond(c, http.StatusOK, s.itemMessage("approve")+" approval", result, nil)
+	Respond(c, http.StatusOK, successMessage("approve", "approval"), result, nil)
 }
 
 // HandleRejectApproval serves POST /{path}/:id/approval/reject.
@@ -160,21 +172,30 @@ func (s *Service[E, C, U]) HandleRejectApproval(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	Respond(c, http.StatusOK, s.itemMessage("reject")+" approval", result, nil)
+	Respond(c, http.StatusOK, successMessage("reject", "approval"), result, nil)
 }
 
 // HandleRequestModification serves POST /{path}/:id/approval/request-modification.
 func (s *Service[E, C, U]) HandleRequestModification(c *gin.Context) {
-	body, _ := io.ReadAll(c.Request.Body)
+	body, err := readBodyLimit(c, s.opts.MaxBodyBytes)
+	if err != nil {
+		c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+		c.Abort()
+		return
+	}
 	var payload RequestModificationPayload
-	_ = json.Unmarshal(body, &payload)
+	if err := json.Unmarshal(body, &payload); err != nil {
+		c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+		c.Abort()
+		return
+	}
 	result, err := s.RequestModification(c, c.Param("id"), payload)
 	if err != nil {
 		c.Error(err)
 		c.Abort()
 		return
 	}
-	Respond(c, http.StatusOK, s.itemMessage("request modification for")+" approval", result, nil)
+	Respond(c, http.StatusOK, successMessage("request modification for", "approval"), result, nil)
 }
 
 // HandleResubmitApproval serves POST /{path}/:id/approval/resubmit.
@@ -185,7 +206,7 @@ func (s *Service[E, C, U]) HandleResubmitApproval(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	Respond(c, http.StatusOK, s.itemMessage("resubmit")+" approval", result, nil)
+	Respond(c, http.StatusOK, successMessage("resubmit", "approval"), result, nil)
 }
 
 // HandleFindOne serves GET /{path}/:id.
@@ -201,7 +222,7 @@ func (s *Service[E, C, U]) HandleFindOne(c *gin.Context) {
 
 // HandleCreate serves POST /{path} — validates the create DTO and persists.
 func (s *Service[E, C, U]) HandleCreate(c *gin.Context) {
-	body, err := io.ReadAll(c.Request.Body)
+	body, err := readBodyLimit(c, s.opts.MaxBodyBytes)
 	if err != nil {
 		c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
 		c.Abort()
@@ -231,7 +252,7 @@ func (s *Service[E, C, U]) HandleCreate(c *gin.Context) {
 
 // HandleUpdate serves PATCH /{path}/:id — validates the update DTO and persists.
 func (s *Service[E, C, U]) HandleUpdate(c *gin.Context) {
-	body, err := io.ReadAll(c.Request.Body)
+	body, err := readBodyLimit(c, s.opts.MaxBodyBytes)
 	if err != nil {
 		c.Error(goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
 		c.Abort()

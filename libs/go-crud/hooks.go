@@ -56,6 +56,13 @@ func (s *Service[E, C, U]) hasTransactionalHooks() bool {
 }
 
 func (s *Service[E, C, U]) transaction(fn func(*gorm.DB) error) error {
+	return s.transactionWithContext(context.Background(), fn)
+}
+
+func (s *Service[E, C, U]) transactionWithContext(parent context.Context, fn func(*gorm.DB) error) error {
+	if parent == nil {
+		parent = context.Background()
+	}
 	level := strings.ToUpper(strings.ReplaceAll(s.opts.TransactionConfig.IsolationLevel, " ", "-"))
 	var isolation sql.IsolationLevel
 	switch level {
@@ -71,15 +78,10 @@ func (s *Service[E, C, U]) transaction(fn func(*gorm.DB) error) error {
 		isolation = sql.LevelDefault
 	}
 	opts := &sql.TxOptions{Isolation: isolation}
-	run := func(db *gorm.DB) error {
-		return db.Transaction(fn, opts)
-	}
-	// Apply a per-transaction timeout when configured, so a slow/blocked hook or
-	// statement cannot pin a connection indefinitely.
 	if s.opts.TransactionConfig.Timeout > 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), s.opts.TransactionConfig.Timeout)
+		ctx, cancel := context.WithTimeout(parent, s.opts.TransactionConfig.Timeout)
 		defer cancel()
-		return run(s.db.WithContext(ctx))
+		return s.db.WithContext(ctx).Transaction(fn, opts)
 	}
-	return run(s.db)
+	return s.db.WithContext(parent).Transaction(fn, opts)
 }

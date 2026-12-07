@@ -251,7 +251,7 @@ func (s *Service[E, C, U]) applyPagination(db *gorm.DB, query ListQuery) (*gorm.
 
 func (s *Service[E, C, U]) isSortAllowed(field string) bool {
 	if len(s.opts.AllowedSortFields) == 0 {
-		return true
+		return field == s.pkDBName || toSnakeCase(field) == s.pkDBName || field == s.pkGoName
 	}
 	for _, allowed := range s.opts.AllowedSortFields {
 		if allowed == field || toSnakeCase(allowed) == toSnakeCase(field) {

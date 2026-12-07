@@ -1,6 +1,7 @@
 package gocrud
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -50,6 +51,10 @@ type Options[E any] struct {
 
 	// AuditService enables persistent audit logs and GET /auditlogs.
 	AuditService *AuditService
+	// Logger receives structured logs for internal/audit errors (defaults to slog.Default()).
+	Logger *slog.Logger
+	// MaxBodyBytes caps HTTP JSON request bodies (default 1 MiB).
+	MaxBodyBytes int64
 
 	// --- Ownership (Phase 4) ---
 	UserOwnershipField         string

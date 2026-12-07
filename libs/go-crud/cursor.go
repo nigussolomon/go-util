@@ -141,7 +141,14 @@ func BuildNextCursor(entities any, strategy CursorStrategy, pkGoName string) str
 	}
 	payload := cursorPayload{ID: idField.Interface()}
 	if strategy.Type == "uuid" {
-		created := last.FieldByName("CreatedAt")
+		tsField := "CreatedAt"
+		if strategy.TimestampColumn != "" {
+			tsField = strategy.TimestampColumn
+		}
+		created := ownershipField(last.Addr().Interface(), tsField)
+		if !created.IsValid() {
+			created = last.FieldByName("CreatedAt")
+		}
 		if created.IsValid() && created.CanInterface() {
 			if timestamp, ok := created.Interface().(time.Time); ok {
 				payload.CreatedAt = timestamp.UTC().Format(time.RFC3339Nano)
@@ -153,17 +160,19 @@ func BuildNextCursor(entities any, strategy CursorStrategy, pkGoName string) str
 
 // FindAllWithCursor returns a cursor page. Pass ?cursor=<opaque> for subsequent pages.
 func (s *Service[E, C, U]) FindAllWithCursor(c *gin.Context, query ListQuery) (CursorResult[E], error) {
+	normalizeListQuery(&query)
 	strategy := s.cursorStrategy()
-	orderColumn := s.pkDBName
+	orderExpr := s.pkDBName + " DESC"
 	if strategy.Type == "uuid" {
+		orderColumn := "created_at"
 		if strategy.TimestampColumn != "" {
 			orderColumn = strategy.TimestampColumn
-		} else {
-			orderColumn = "created_at"
 		}
+		orderExpr = orderColumn + " DESC, " + s.pkDBName + " DESC"
 	}
 
-	db, err := s.applyFilters(s.db.Model(newModel[E]()), query)
+	baseDB := s.dbWithContext(c)
+	db, err := s.applyFilters(baseDB.Model(newModel[E]()), query)
 	if err != nil {
 		return CursorResult[E]{}, err
 	}
@@ -178,7 +187,7 @@ func (s *Service[E, C, U]) FindAllWithCursor(c *gin.Context, query ListQuery) (C
 		}
 		db = ApplyCursorFilter(db, payload, strategy, s.pkDBName)
 	}
-	db = db.Order(orderColumn + " DESC").Limit(query.Limit + 1)
+	db = s.applyIncludes(db.Order(orderExpr).Limit(query.Limit + 1))
 
 	var rows []E
 	if err := db.Find(&rows).Error; err != nil {
@@ -196,7 +205,11 @@ func (s *Service[E, C, U]) FindAllWithCursor(c *gin.Context, query ListQuery) (C
 
 	meta := CursorMeta{Limit: query.Limit, HasMore: hasMore, NextCursor: next}
 	if query.IncludeTotal {
-		countQuery, err := s.applyFilters(s.db.Model(newModel[E]()), query)
+		countQuery, err := s.applyFilters(baseDB.Model(newModel[E]()), query)
+		if err != nil {
+			return CursorResult[E]{}, err
+		}
+		countQuery, err = s.applyVisibleStatuses(countQuery)
 		if err != nil {
 			return CursorResult[E]{}, err
 		}

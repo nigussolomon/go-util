@@ -1,9 +1,12 @@
 package gocrud
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
-	"log"
+	"log/slog"
+	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -76,9 +79,7 @@ func (a *AuditService) LogEntityAction(action, entity, entityID string, opts Log
 	return a.db.Create(&record).Error
 }
 
-// Write persists a full go-audit Record (request, response, client, before/after).
-// AuditService implements goaudit.Sink, so the capture middleware can use it.
-func (a *AuditService) Write(record goaudit.Record) error {
+func auditRowFromRecord(record goaudit.Record) AuditLog {
 	row := AuditLog{
 		ID:        record.ID,
 		TenantID:  record.TenantID,
@@ -104,7 +105,27 @@ func (a *AuditService) Write(record goaudit.Record) error {
 	if row.CreatedAt.IsZero() {
 		row.CreatedAt = time.Now().UTC()
 	}
-	return a.db.Create(&row).Error
+	return row
+}
+
+// Write persists a full go-audit Record (request, response, client, before/after).
+// AuditService implements goaudit.Sink, so the capture middleware can use it.
+func (a *AuditService) Write(ctx context.Context, record goaudit.Record) error {
+	row := auditRowFromRecord(record)
+	return a.db.WithContext(ctx).Create(&row).Error
+}
+
+// WriteBatch persists a batch of go-audit Records in one SQL batch insert.
+// AuditService implements goaudit.BatchSink for efficient AsyncSink flushing.
+func (a *AuditService) WriteBatch(ctx context.Context, records []goaudit.Record) error {
+	if len(records) == 0 {
+		return nil
+	}
+	rows := make([]AuditLog, len(records))
+	for i, r := range records {
+		rows[i] = auditRowFromRecord(r)
+	}
+	return a.db.WithContext(ctx).CreateInBatches(&rows, len(rows)).Error
 }
 
 // PruneAuditLogs deletes audit rows older than retention. Intended for periodic
@@ -119,12 +140,17 @@ func (a *AuditService) PruneAuditLogs(retention time.Duration) (int64, error) {
 	return result.RowsAffected, result.Error
 }
 
+const maxAuditLogLimit = 100
+
 func (a *AuditService) FindAll(query AuditLogQuery) (ListResult[AuditLog], error) {
 	if query.Page <= 0 {
 		query.Page = 1
 	}
 	if query.Limit <= 0 {
 		query.Limit = 20
+	}
+	if query.Limit > maxAuditLogLimit {
+		query.Limit = maxAuditLogLimit
 	}
 	db := a.db.Model(&AuditLog{})
 	if query.Entity != "" {
@@ -134,10 +160,18 @@ func (a *AuditService) FindAll(query AuditLogQuery) (ListResult[AuditLog], error
 		db = db.Where("user_id = ?", query.UserID)
 	}
 	if query.StartDate != "" {
-		db = db.Where("created_at >= ?", query.StartDate)
+		parsed, err := time.Parse(time.RFC3339, query.StartDate)
+		if err != nil {
+			return ListResult[AuditLog]{}, goerror.Keyed(http.StatusBadRequest, goerror.CRUDInvalidFilter, nil)
+		}
+		db = db.Where("created_at >= ?", parsed)
 	}
 	if query.EndDate != "" {
-		db = db.Where("created_at <= ?", query.EndDate)
+		parsed, err := time.Parse(time.RFC3339, query.EndDate)
+		if err != nil {
+			return ListResult[AuditLog]{}, goerror.Keyed(http.StatusBadRequest, goerror.CRUDInvalidFilter, nil)
+		}
+		db = db.Where("created_at <= ?", parsed)
 	}
 
 	var total int64
@@ -174,30 +208,36 @@ type AuditEventHandler interface {
 	Handle(AuditEvent) error
 }
 
-// EventBus is a minimal in-process event dispatcher.
+// EventBus is a thread-safe in-process event dispatcher.
 type EventBus struct {
+	mu       sync.RWMutex
 	handlers []AuditEventHandler
 }
 
 func NewEventBus() *EventBus { return &EventBus{} }
 
 func (bus *EventBus) Register(handler AuditEventHandler) {
+	bus.mu.Lock()
 	bus.handlers = append(bus.handlers, handler)
+	bus.mu.Unlock()
 }
 
 func (bus *EventBus) Publish(event AuditEvent) {
-	for _, handler := range bus.handlers {
+	bus.mu.RLock()
+	snapshot := append([]AuditEventHandler(nil), bus.handlers...)
+	bus.mu.RUnlock()
+	for _, handler := range snapshot {
 		if err := handler.Handle(event); err != nil {
-			log.Printf("gocrud: audit handler error: %v", err)
+			slog.Default().Error("gocrud: audit handler error", "error", err)
 		}
 	}
 }
 
-// ConsoleHandler logs audit events to stdout.
+// ConsoleHandler logs audit events via slog.
 type ConsoleHandler struct{}
 
 func (ConsoleHandler) Handle(event AuditEvent) error {
-	log.Printf("crud.%s.%s entity=%s id=%s user=%s", event.Entity, event.Action, event.Entity, event.EntityID, event.UserID)
+	slog.Default().Info("gocrud: audit event", "entity", event.Entity, "action", event.Action, "id", event.EntityID, "user", event.UserID)
 	return nil
 }
 
@@ -228,7 +268,7 @@ func (s *Service[E, C, U]) audit(c *gin.Context, action, entity, entityID string
 		})
 	} else if s.opts.AuditService != nil {
 		if err := s.opts.AuditService.LogEntityAction(action, entity, entityID, opts); err != nil {
-			log.Printf("gocrud: audit write failed: %v", err)
+			s.logger().ErrorContext(requestContext(c), "gocrud: audit write failed", "error", err)
 		}
 	}
 	s.events.Publish(AuditEvent{
