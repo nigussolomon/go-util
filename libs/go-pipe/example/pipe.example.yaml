@@ -1,0 +1,89 @@
+# go-pipe PipeDefinition — example template (YAML primary; JSON accepted).
+#
+# Two persistence planes (enforced from v1):
+#   * data plane   : landing tables + quarantine (throwaway)
+#   * control plane: definitions + runs (durable)
+# Audit writes action metadata ONLY — never the data that moved.
+#
+# Replace every `secret:...` ref with a Secrets backend entry (env / file / Vault).
+version: 1
+name: external-accounts
+
+source:
+  type: rest                      # rest | db | csv
+  auth:
+    type: apikey                 # mtls | hmac | oauth2-client-credentials | apikey | bearer | basic
+    ref: secret:ACCOUNTS_API_KEY
+    header: X-API-Key
+  connection:
+    baseUrl: https://api.bank.example.com
+    # db source example:
+    #   type: db
+    #   driver: postgres
+    #   dsnRef: secret:ACCOUNTS_DSN
+    #   # or build from parts:
+    #   # host: db.bank.example.com  port: 5432  dbname: core  user: reader  passRef: secret:DB_PASS  sslMode: require
+    # csv source example:
+    #   type: csv
+    #   bucket: uploads            # requires CSVObjectFetcher (go-file); OR:
+    #   path: /tmp/accounts.csv    # local path (dev only)
+    #   delimiter: ","
+    #   hasHeader: true
+  pull:
+    resource: /v1/accounts
+    pagination: offset            # offset | cursor | page | none
+    pageSize: 500
+    # db pull: query: "SELECT id, name, balance FROM accounts WHERE active = true"
+    #          OR table: accounts
+    # incremental:                 # reserved; ignored in v1 (full refresh default)
+    #   field: updated_at
+
+schema:
+  fields:
+    - name: account_id
+      type: string
+      key: natural
+    - name: holder_name
+      type: string
+    - name: status
+      type: enum
+      values: [active, frozen, closed]
+    - name: balance
+      type: decimal
+      scale: 2
+      required: false
+
+mapping:
+  target:
+    table: stg_accounts
+  identity:
+    remote: account_id
+    local: account_id
+  strictUnknownFields: true
+  fields:
+    - remote: account_id
+      local: account_id
+      type: string
+    - remote: holder_name
+      local: holder_name
+      type: string
+      transform: trim
+    - remote: status
+      local: status
+      type: enum
+    - remote: balance
+      local: balance_cents
+      type: integer
+      transform: multiply(100)
+
+policy:
+  encryption:
+    keyRef: secret:PIPE_FIELD_KEY     # AES-256 (key is sha256 of the secret ref)
+    fields: [holder_name]             # columns encrypted at rest (AES-GCM)
+  audit:
+    recordLevelSuccess: false         # run-level audit always; record-level opt-in
+    hashIdentifiers: true             # hash external ids in the ledger (default on)
+    hashKeyRef: secret:PIPE_HASH_KEY
+  retry:
+    maxAttempts: 3
+    backoff: exponential              # exponential | linear | fixed
