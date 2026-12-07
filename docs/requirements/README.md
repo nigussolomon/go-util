@@ -12,6 +12,7 @@ This directory holds the authoritative **requirements specifications** for each
 | [`go-auth.md`](./go-auth.md) | `go-auth` | Auth endpoints, JWT/RBAC, OTP, reset, verification, onboarding, API keys, user management |
 | [`go-crud.md`](./go-crud.md) | `go-crud` | Generic CRUD service + routes, filtering/pagination, hooks, ownership/`mine`, pipelines, audit |
 | [`go-file.md`](./go-file.md) | `go-file` | S3-compatible uploads, presigned URLs, metadata, ownership |
+| [`go-pipe.md`](./go-pipe.md) | `go-pipe` | Read-only data pipe: REST/DB/CSV → transform → disposable GORM sink, action-only audit |
 | [`demo-app.md`](./demo-app.md) | app | Demo app + `db/` compose stack |
 
 ## How to read a requirements doc
