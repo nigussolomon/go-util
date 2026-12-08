@@ -11,7 +11,7 @@ MINIO_PORT         ?= 9000
 S3_BUCKET          ?= go-util
 E2E_S3_ENDPOINT   ?= http://localhost:$(MINIO_PORT)
 
-.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe
+.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe ui-build ui-check
 
 # Run a go command once per workspace module. `./...` is not resolvable from the
 # workspace root (no module there), so each module is entered explicitly.
@@ -86,3 +86,16 @@ e2e: e2e-reset
 # and a durable audit sink. Tagged so it stays out of the fast `make check` loop.
 e2e-pipe:
 	cd libs/go-pipe && go test -tags e2e ./e2e/... -count=1 -timeout 300s
+
+# Build the embedded go-pipe React UI into libs/go-pipe/webui (committed output).
+ui-build:
+	cd libs/go-pipe/ui && npm ci && npm run build
+
+# Fail if the committed webui output is stale relative to the React source. The
+# copy-then-rebuild diff is git-state-independent, so it also works before the
+# assets have been committed.
+ui-check:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cp -R libs/go-pipe/webui/. "$$tmp/"; \
+	$(MAKE) ui-build; \
+	diff -r "$$tmp" libs/go-pipe/webui || { echo "webui is stale - run 'make ui-build'"; exit 1; }
