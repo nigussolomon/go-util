@@ -1,6 +1,10 @@
 package gopipe
 
-import goerror "github.com/nigussolomon/go-error"
+import (
+	"fmt"
+
+	goerror "github.com/nigussolomon/go-error"
+)
 
 // ErrorKey mirrors go-error's ErrorKey so pipe errors share the same taxonomy.
 type ErrorKey = goerror.ErrorKey
@@ -22,3 +26,6 @@ const (
 func keyed(status int, key ErrorKey, params map[string]any) error {
 	return goerror.Keyed(status, key, params)
 }
+
+// errSecretCiphertextShort is returned when a stored secret cannot be decrypted.
+var errSecretCiphertextShort = fmt.Errorf("stored secret ciphertext is too short")

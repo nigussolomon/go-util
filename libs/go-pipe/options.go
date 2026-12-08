@@ -33,6 +33,8 @@ type PipePermissions struct {
 	Run       string
 	GetRun    string
 	ReadAudit string
+	Secrets   string
+	Update    string
 }
 
 // Default go-auth permission strings for the admin endpoints (spec taxonomy).
@@ -43,6 +45,8 @@ const (
 	PermPipesDisable = "pipes.disable"
 	PermPipesRun     = "pipes.run"
 	PermAuditRead    = "audit.read"
+	PermPipesSecrets = "pipes.secrets"
+	PermPipesUpdate  = "pipes.update"
 )
 
 // ControllerOptions configures the optional admin HTTP API.
@@ -92,6 +96,10 @@ type Options struct {
 	AuditReader AuditReader
 	// Secrets resolves credential/key references to in-memory material. Required.
 	Secrets Secrets
+	// SecretStoreKeyRef resolves the master key for the per-pipe encrypted secret
+	// store (default "secret:PIPE_SECRET_KEY"). If it cannot be resolved, the store
+	// is disabled and secret: refs fall back to the root Secrets resolver.
+	SecretStoreKeyRef string
 
 	// Authorizer is the optional go-auth permission bridge.
 	Authorizer Authorizer

@@ -17,6 +17,7 @@ type Engine struct {
 	opts      Options
 	control   *controlStore
 	auditSink goaudit.Sink
+	store     *secretStore
 }
 
 // New constructs an Engine, auto-migrates the durable control store, and wraps the
@@ -29,8 +30,22 @@ func New(opts Options) (*Engine, error) {
 	if err := control.autoMigrate(context.Background()); err != nil {
 		return nil, err
 	}
+	// The per-pipe secret store is optional: its master key is resolved through the
+	// root env/file Secrets so there is no bootstrap cycle. If unavailable, secret
+	// refs continue to resolve globally (v1 behavior).
+	var store *secretStore
+	keyRef := opts.SecretStoreKeyRef
+	if keyRef == "" {
+		keyRef = "secret:PIPE_SECRET_KEY"
+	}
+	if kek, err := opts.Secrets.Get(context.Background(), keyRef); err == nil {
+		store, err = newSecretStore(opts.ControlDB, kek)
+		if err != nil {
+			return nil, err
+		}
+	}
 	auditSink := goaudit.NewAsyncSink(opts.AuditSink, goaudit.AsyncSinkOptions{})
-	return &Engine{opts: opts, control: control, auditSink: auditSink}, nil
+	return &Engine{opts: opts, control: control, auditSink: auditSink, store: store}, nil
 }
 
 // Close flushes the async audit sink.
@@ -55,7 +70,22 @@ func (e *Engine) Register(ctx context.Context, def PipeDefinition) (*Pipe, error
 	if created {
 		action = "pipe.created"
 	}
-	e.definitionAudit(ctx, def).Record(ctx, action, "pipe:"+def.Name, pm.ID, http.StatusOK)
+	e.definitionAudit(ctx, def, pm.ID).Record(ctx, action, "pipe:"+def.Name, pm.ID, http.StatusOK)
+	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status}, nil
+}
+
+// Update replaces a pipe's definition in place after strict validation. The new
+// version is bumped while the pipe's enabled/disabled state is preserved, and the
+// change is audited like other admin mutations.
+func (e *Engine) Update(ctx context.Context, pipeID string, def PipeDefinition) (*Pipe, error) {
+	if err := Validate(def); err != nil {
+		return nil, err
+	}
+	pm, err := e.control.updatePipe(ctx, pipeID, def)
+	if err != nil {
+		return nil, err
+	}
+	e.definitionAudit(ctx, def, pipeID).Record(ctx, "pipe.updated", "pipe:"+def.Name, pipeID, http.StatusOK)
 	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status}, nil
 }
 
@@ -70,6 +100,37 @@ func (e *Engine) List(ctx context.Context) ([]Pipe, error) {
 		out = append(out, Pipe{ID: m.ID, Name: m.Name, Version: m.Version, Status: m.Status})
 	}
 	return out, nil
+}
+
+// GetPipe returns one registered pipe, or 404 when it does not exist.
+func (e *Engine) GetPipe(ctx context.Context, pipeID string) (*Pipe, error) {
+	pm, err := e.control.getPipeModel(ctx, pipeID)
+	if err != nil {
+		return nil, err
+	}
+	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status}, nil
+}
+
+// ListRuns returns the run history for a pipe, newest first. A missing pipe is a 404
+// rather than an empty list, so callers can distinguish the two.
+func (e *Engine) ListRuns(ctx context.Context, pipeID string) ([]Run, error) {
+	if _, err := e.control.getPipeModel(ctx, pipeID); err != nil {
+		return nil, err
+	}
+	models, err := e.control.listRuns(ctx, pipeID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Run, 0, len(models))
+	for _, m := range models {
+		out = append(out, toRun(m))
+	}
+	return out, nil
+}
+
+// GetDefinition returns the stored, re-validated definition for a pipe.
+func (e *Engine) GetDefinition(ctx context.Context, pipeID string) (PipeDefinition, error) {
+	return e.control.getPipe(ctx, pipeID)
 }
 
 // Enable / Disable flip a pipe's status. A missing pipe is a 404, not a silent no-op.
@@ -88,15 +149,20 @@ func (e *Engine) setPipeStatus(ctx context.Context, pipeID, status, action strin
 	if err := e.control.setStatus(ctx, pipeID, status); err != nil {
 		return err
 	}
-	e.definitionAudit(ctx, def).Record(ctx, action, "pipe:"+def.Name, pipeID, http.StatusOK)
+	e.definitionAudit(ctx, def, pipeID).Record(ctx, action, "pipe:"+def.Name, pipeID, http.StatusOK)
 	return nil
 }
 
 // definitionAudit builds an Auditor using the definition's own audit policy so
 // admin mutations are recorded with the same identifier-hashing rules as runs.
-func (e *Engine) definitionAudit(ctx context.Context, def PipeDefinition) *Auditor {
+func (e *Engine) definitionAudit(ctx context.Context, def PipeDefinition, pipeID string) *Auditor {
 	policy := def.Policy.Audit
-	return newAuditor(e.auditSink, policy.ShouldHashIdentifiers(), e.resolveHashKey(ctx, policy))
+	return newAuditor(e.auditSink, policy.ShouldHashIdentifiers(), e.resolveHashKey(ctx, policy, e.secretsFor(pipeID)))
+}
+
+// secretsFor binds the root resolver to a pipe, enabling per-pipe secret refs.
+func (e *Engine) secretsFor(pipeID string) Secrets {
+	return &pipeScopedSecrets{pipeID: pipeID, store: e.store, root: e.opts.Secrets}
 }
 
 // GetRun returns a run record.
@@ -128,14 +194,21 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 		return Run{}, keyed(http.StatusConflict, PipeDisabled, map[string]any{"pipeId": pipeID})
 	}
 
-	hashKey := e.resolveHashKey(ctx, def.Policy.Audit)
-	aud := newAuditor(e.auditSink, def.Policy.Audit.ShouldHashIdentifiers(), hashKey)
+	// Resolve any secret:NAME anywhere in the definition on a throwaway copy. The
+	// stored definition keeps only refs, so no plaintext is ever persisted or logged.
+	runDef, err := resolveSecretRefs(ctx, def, e.secretsFor(pipeID))
+	if err != nil {
+		return Run{}, err
+	}
+
+	hashKey := e.resolveHashKey(ctx, runDef.Policy.Audit, e.secretsFor(pipeID))
+	aud := newAuditor(e.auditSink, runDef.Policy.Audit.ShouldHashIdentifiers(), hashKey)
 	run := e.control.createRun(ctx, pipeID)
 	aud.Record(ctx, "pipe.run.started", "pipe:"+def.Name, pipeID, http.StatusOK)
 
 	// Build the connector once; release its handle (DB pool / file / connection)
 	// after the read loop drains. Deferring guarantees closure on every path.
-	connector, err := NewConnector(def, e.opts.Secrets)
+	connector, err := NewConnector(runDef, e.secretsFor(pipeID))
 	if err != nil {
 		e.failRun(ctx, run, aud, def, err)
 		return Run{}, err
@@ -145,12 +218,12 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	// TestConnection is the one transient step worth retrying (source briefly down,
 	// token not yet refreshed). The pull itself is resilient per-record.
 	probe := func() error { return connector.TestConnection(ctx) }
-	if err := e.withRetry(ctx, def, probe); err != nil {
+	if err := e.withRetry(ctx, runDef, probe); err != nil {
 		e.failRun(ctx, run, aud, def, err)
 		return Run{}, err
 	}
 
-	sk := newSink(e.opts.DataDB, def, e.opts.Secrets, pipeID)
+	sk := newSink(e.opts.DataDB, runDef, e.secretsFor(pipeID), pipeID)
 	if err := sk.EnsureTable(ctx); err != nil {
 		e.failRun(ctx, run, aud, def, err)
 		return Run{}, err
@@ -158,7 +231,7 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	q := newQuarantine(e.opts.DataDB)
 
 	stats := runStats{}
-	req := ReadRequest{PageSize: pageSizeOf(def)}
+	req := ReadRequest{PageSize: pageSizeOf(runDef)}
 	ch, err := connector.Read(ctx, req)
 	if err != nil {
 		e.failRun(ctx, run, aud, def, err)
@@ -168,10 +241,10 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	for batch := range ch {
 		for _, raw := range batch.Records {
 			stats.Pulled++
-			row, idVal, merr := mapRecord(def, raw)
+			row, idVal, merr := mapRecord(runDef, raw)
 			if merr != nil {
 				stats.Rejected++
-				extID := identityFromRaw(def, raw)
+				extID := identityFromRaw(runDef, raw)
 				_ = q.write(ctx, pipeID, run.ID, extID, merr.Error(), raw)
 				aud.Record(ctx, "record.rejected", "pipe:"+def.Name, extID, http.StatusBadRequest)
 				continue
@@ -184,7 +257,7 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 				continue
 			}
 			stats.Written++
-			if def.Policy.Audit.RecordLevelSuccess {
+			if runDef.Policy.Audit.RecordLevelSuccess {
 				aud.Record(ctx, "record.written", "pipe:"+def.Name, extID, http.StatusOK)
 			}
 		}
@@ -253,11 +326,11 @@ func backoffDelay(kind string, attempt int) time.Duration {
 	}
 }
 
-func (e *Engine) resolveHashKey(ctx context.Context, policy AuditPolicy) []byte {
+func (e *Engine) resolveHashKey(ctx context.Context, policy AuditPolicy, secrets Secrets) []byte {
 	if policy.HashKeyRef == "" {
 		return nil
 	}
-	secret, err := e.opts.Secrets.Get(ctx, policy.HashKeyRef)
+	secret, err := secrets.Get(ctx, policy.HashKeyRef)
 	if err != nil {
 		return nil
 	}

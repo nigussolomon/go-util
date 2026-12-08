@@ -98,6 +98,28 @@ func (c *controlStore) savePipe(ctx context.Context, def PipeDefinition) (*pipeM
 	return &pm, nil
 }
 
+// updatePipe replaces a definition in place: the version is bumped while the pipe's
+// enabled/disabled status is preserved. A missing id is a 404.
+func (c *controlStore) updatePipe(ctx context.Context, id string, def PipeDefinition) (*pipeModel, error) {
+	var pm pipeModel
+	if err := c.db.WithContext(ctx).First(&pm, "id = ?", id).Error; err != nil {
+		return nil, keyed(404, PipeNotFound, map[string]any{"pipeId": id})
+	}
+	data, err := json.Marshal(def)
+	if err != nil {
+		return nil, err
+	}
+	pm.Name = def.Name
+	pm.Version++
+	// Status is deliberately preserved: editing a definition must not stop a pipe.
+	pm.Definition = data
+	pm.UpdatedAt = time.Now().UTC()
+	if err := c.db.WithContext(ctx).Save(&pm).Error; err != nil {
+		return nil, err
+	}
+	return &pm, nil
+}
+
 // getPipe loads and re-validates a stored definition.
 func (c *controlStore) getPipe(ctx context.Context, id string) (PipeDefinition, error) {
 	var pm pipeModel
@@ -113,6 +135,24 @@ func (c *controlStore) listPipes(ctx context.Context) ([]pipeModel, error) {
 		return nil, err
 	}
 	return list, nil
+}
+
+// getPipeModel returns the full control-plane row for a pipe, or 404 when absent.
+func (c *controlStore) getPipeModel(ctx context.Context, id string) (*pipeModel, error) {
+	var pm pipeModel
+	if err := c.db.WithContext(ctx).First(&pm, "id = ?", id).Error; err != nil {
+		return nil, keyed(404, PipeNotFound, map[string]any{"pipeId": id})
+	}
+	return &pm, nil
+}
+
+// listRuns returns the runs for a pipe, newest first.
+func (c *controlStore) listRuns(ctx context.Context, pipeID string) ([]runModel, error) {
+	var runs []runModel
+	if err := c.db.WithContext(ctx).Where("pipe_id = ?", pipeID).Order("started_at desc").Find(&runs).Error; err != nil {
+		return nil, err
+	}
+	return runs, nil
 }
 
 // existsByName reports whether a definition with this name is already registered.

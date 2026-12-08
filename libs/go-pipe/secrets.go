@@ -47,3 +47,21 @@ func (envFileSecrets) Get(_ context.Context, ref string) ([]byte, error) {
 // redacted is the canonical placeholder for any secret value that would otherwise
 // leak into logs, errors, or audit.
 const redacted = "***"
+
+// pipeScopedSecrets resolves "secret:NAME" from the pipe's own encrypted store,
+// falling back to the root env/file resolver on a miss. Other ref forms are always
+// passed through to the root resolver.
+type pipeScopedSecrets struct {
+	pipeID string
+	store  *secretStore
+	root   Secrets
+}
+
+func (p *pipeScopedSecrets) Get(ctx context.Context, ref string) ([]byte, error) {
+	if name, ok := strings.CutPrefix(ref, "secret:"); ok && p.store != nil {
+		if value, err := p.store.Get(p.pipeID, name); err == nil {
+			return value, nil
+		}
+	}
+	return p.root.Get(ctx, ref)
+}

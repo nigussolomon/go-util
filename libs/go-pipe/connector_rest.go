@@ -73,7 +73,7 @@ func (c *restConnector) TestConnection(ctx context.Context) error {
 		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid request URL"})
 	}
 	if err := c.auth.Authenticate(ctx, req); err != nil {
-		return keyed(http.StatusUnauthorized, PipeAuthFailed, map[string]any{"reason": "authentication failed"})
+		return keyed(http.StatusBadGateway, PipeAuthFailed, map[string]any{"reason": "authentication failed"})
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -83,7 +83,7 @@ func (c *restConnector) TestConnection(ctx context.Context) error {
 	io.Copy(io.Discard, resp.Body)
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return keyed(http.StatusUnauthorized, PipeAuthFailed, map[string]any{"status": resp.StatusCode})
+		return keyed(http.StatusBadGateway, PipeAuthFailed, map[string]any{"status": resp.StatusCode})
 	case resp.StatusCode >= 500:
 		return keyed(http.StatusBadGateway, PipeSourceUnreachable, map[string]any{"status": resp.StatusCode})
 	default:
@@ -171,7 +171,7 @@ func (c *restConnector) fetchPage(ctx context.Context, cursor string, pageSize i
 		return nil, "", true, err
 	}
 	if err := c.auth.Authenticate(ctx, req); err != nil {
-		return nil, "", true, keyed(http.StatusUnauthorized, PipeAuthFailed, map[string]any{"reason": "authentication failed"})
+		return nil, "", true, keyed(http.StatusBadGateway, PipeAuthFailed, map[string]any{"reason": "authentication failed"})
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {

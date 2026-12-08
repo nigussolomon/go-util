@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	goerror "github.com/nigussolomon/go-error"
 )
 
 type fakeSecrets map[string]string
@@ -137,6 +139,8 @@ func TestRESTConnectorUnauthorized(t *testing.T) {
 	defer conn.Close(context.Background())
 	if err := conn.TestConnection(context.Background()); err == nil {
 		t.Fatalf("expected auth failure")
+	} else if app, ok := goerror.As(err); !ok || app.StatusCode != http.StatusBadGateway {
+		t.Fatalf("upstream auth failure must be 502 (not a session 401), got %v", err)
 	}
 }
 

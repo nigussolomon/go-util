@@ -1,6 +1,7 @@
 package gopipe
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -25,11 +26,20 @@ func (e *Engine) RegisterRoutes(r *gin.RouterGroup, _ RouteOptions) {
 
 	grp.GET("", e.guard(p.List), e.hList)
 	grp.POST("", e.guard(p.Upload), e.hUpload)
+	// Read-only endpoints used by the embedded UI. They reuse the read permissions:
+	// pipes.read for the pipe/definition, pipes.read (GetRun) for run history.
+	grp.GET("/:id", e.guard(p.List), e.hGetPipe)
+	grp.GET("/:id/runs", e.guard(p.GetRun), e.hListRuns)
+	grp.GET("/:id/definition", e.guard(p.List), e.hGetDefinition)
+	grp.PUT("/:id/definition", e.guard(p.Update), e.hUpdateDefinition)
 	grp.POST("/:id/enable", e.guard(p.Enable), e.hEnable)
 	grp.POST("/:id/disable", e.guard(p.Disable), e.hDisable)
 	grp.POST("/:id/run", e.guard(p.Run), e.hRun)
 	grp.GET("/:id/runs/:runId", e.guard(p.GetRun), e.hGetRun)
 	grp.GET("/:id/audit", e.guard(p.ReadAudit), e.hAudit)
+	grp.PUT("/:id/secrets/:key", e.guard(p.Secrets), e.hSetSecret)
+	grp.DELETE("/:id/secrets/:key", e.guard(p.Secrets), e.hDeleteSecret)
+	grp.GET("/:id/secrets", e.guard(p.Secrets), e.hListSecrets)
 }
 
 // guard returns a middleware that enforces permission perm, or a pass-through when
@@ -84,6 +94,59 @@ func (e *Engine) hUpload(c *gin.Context) {
 	c.JSON(http.StatusCreated, info)
 }
 
+func (e *Engine) hGetPipe(c *gin.Context) {
+	pipe, err := e.GetPipe(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, pipe)
+}
+
+func (e *Engine) hListRuns(c *gin.Context) {
+	runs, err := e.ListRuns(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"runs": runs})
+}
+
+func (e *Engine) hGetDefinition(c *gin.Context) {
+	def, err := e.GetDefinition(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, def)
+}
+
+// hUpdateDefinition validates and stores a replacement definition in place. The
+// version is bumped and the current enabled/disabled status is preserved.
+func (e *Engine) hUpdateDefinition(c *gin.Context) {
+	body, err := readCappedBody(c, defaultMaxUploadBytes)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "definition too large"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "unreadable body"})
+		return
+	}
+	def, err := ParseDefinition(body)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	pipe, err := e.Update(c.Request.Context(), c.Param("id"), def)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, pipe)
+}
+
 func (e *Engine) hEnable(c *gin.Context) {
 	if err := e.Enable(c.Request.Context(), c.Param("id")); err != nil {
 		e.failHTTP(c, err)
@@ -122,6 +185,109 @@ func (e *Engine) hGetRun(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, rm)
+}
+
+// secretStoreUnavailable keeps the store a strict opt-in: without the KEK, no
+// secret material is ever accepted or returned.
+func (e *Engine) secretStoreUnavailable(c *gin.Context) bool {
+	if e.store == nil {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "per-pipe secret store is not configured"})
+		return true
+	}
+	return false
+}
+
+func readCappedBody(c *gin.Context, max int64) ([]byte, error) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max)
+	return c.GetRawData()
+}
+
+// hSetSecret stores a secret for one pipe. The plaintext never leaves this
+// handler except encrypted into the control-plane store; only the key name is
+// audited.
+func (e *Engine) hSetSecret(c *gin.Context) {
+	if e.secretStoreUnavailable(c) {
+		return
+	}
+	ctx := c.Request.Context()
+	pm, err := e.control.getPipeModel(ctx, c.Param("id"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	key := c.Param("key")
+	if key == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "secret key is required"})
+		return
+	}
+	body, err := readCappedBody(c, defaultMaxUploadBytes)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "secret too large"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "unreadable body"})
+		return
+	}
+	if len(body) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "secret value is required"})
+		return
+	}
+	if err := e.store.Set(pm.ID, key, body); err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	e.definitionAudit(ctx, PipeDefinition{Name: pm.Name, Policy: e.pipeAuditPolicy(ctx, pm.ID)}, pm.ID).
+		Record(ctx, "secret.set", "pipe:"+pm.Name, pm.ID, http.StatusOK)
+	c.Status(http.StatusNoContent)
+}
+
+func (e *Engine) hDeleteSecret(c *gin.Context) {
+	if e.secretStoreUnavailable(c) {
+		return
+	}
+	ctx := c.Request.Context()
+	pm, err := e.control.getPipeModel(ctx, c.Param("id"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	if err := e.store.Delete(pm.ID, c.Param("key")); err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	e.definitionAudit(ctx, PipeDefinition{Name: pm.Name, Policy: e.pipeAuditPolicy(ctx, pm.ID)}, pm.ID).
+		Record(ctx, "secret.deleted", "pipe:"+pm.Name, pm.ID, http.StatusOK)
+	c.Status(http.StatusNoContent)
+}
+
+func (e *Engine) hListSecrets(c *gin.Context) {
+	if e.secretStoreUnavailable(c) {
+		return
+	}
+	ctx := c.Request.Context()
+	pm, err := e.control.getPipeModel(ctx, c.Param("id"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	keys, err := e.store.List(pm.ID)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"secrets": keys})
+}
+
+// pipeAuditPolicy loads just the stored definition's audit policy (the def is
+// re-parsed; a missing/invalid definition yields zero value, i.e. hashing on).
+func (e *Engine) pipeAuditPolicy(ctx context.Context, pipeID string) Policy {
+	def, err := e.control.getPipe(ctx, pipeID)
+	if err != nil {
+		return Policy{}
+	}
+	return def.Policy
 }
 
 // hAudit serves stored audit records for the pipe. It requires the configured
@@ -210,6 +376,12 @@ func effectivePermissions(p PipePermissions) PipePermissions {
 	}
 	if p.ReadAudit == "" {
 		p.ReadAudit = PermAuditRead
+	}
+	if p.Secrets == "" {
+		p.Secrets = PermPipesSecrets
+	}
+	if p.Update == "" {
+		p.Update = PermPipesUpdate
 	}
 	return p
 }

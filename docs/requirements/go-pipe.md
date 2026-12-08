@@ -78,7 +78,7 @@ type ControllerOptions struct {
 }
 
 type PipePermissions struct {
-    List, Upload, Enable, Disable, Run, GetRun, ReadAudit string
+    List, Upload, Enable, Disable, Run, GetRun, ReadAudit, Secrets, Update string
 }
 ```
 
@@ -202,12 +202,19 @@ type Trigger interface {
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | `GET` | `/pipes` | `pipes.read` | list pipes |
+| `GET` | `/pipes/:id` | `pipes.read` | get one pipe (status/version) |
+| `GET` | `/pipes/:id/definition` | `pipes.read` | get the stored definition (for re-edit) |
+| `PUT` | `/pipes/:id/definition` | `pipes.update` | validate + replace a definition in place (version bump, status preserved) |
 | `POST` | `/pipes` | `pipes.create` | upload + validate + register a definition |
 | `POST` | `/pipes/:id/enable` | `pipes.enable` | enable a pipe |
 | `POST` | `/pipes/:id/disable` | `pipes.disable` | disable a pipe |
 | `POST` | `/pipes/:id/run` | `pipes.run` | manual trigger |
+| `GET` | `/pipes/:id/runs` | `pipes.read` | list a pipe's runs (newest first) |
 | `GET` | `/pipes/:id/runs/:runId` | `pipes.read` | run status + counts |
 | `GET` | `/pipes/:id/audit` | `audit.read` | read the pipe's audit trail |
+| `GET` | `/pipes/:id/secrets` | `pipes.secrets` | list secret key names only |
+| `PUT` | `/pipes/:id/secrets/:key` | `pipes.secrets` | store a per-pipe secret (encrypted at rest) |
+| `DELETE` | `/pipes/:id/secrets/:key` | `pipes.secrets` | remove a per-pipe secret |
 
 CSV upload is the standard go-file presigned-PUT flow; the pipe definition then
 references the object by `bucket` + `key`.
@@ -228,7 +235,15 @@ references the object by `bucket` + `key`.
 - **Strict unknown fields** (`strictUnknownFields: true`): records with unmapped
   remote fields are rejected rather than silently dropped.
 - **Secrets never persisted** in config, logs, errors, or audit; credentials are
-  materialized in memory and redacted everywhere.
+  materialized in memory and redacted everywhere. `basic` auth accepts either an
+  inline `username` or a `secret:NAME` ref for it; only `ref` (the password) is
+  required. Upstream credential rejection maps to 502 (Bad Gateway), never 401 —
+  HTTP 401 is reserved for an expired admin session.
+- **Any string field** in a definition may be a `secret:NAME` ref (for example
+  `connection.baseUrl`, `auth.header`, `mapping.target.table`). Refs are resolved
+  from the pipe's secret store on a throwaway copy at run time; the stored
+  definition keeps only refs, so resolved values never reach the control DB,
+  errors, or audit.
 
 ## Data model
 
@@ -249,8 +264,22 @@ references the object by `bucket` + `key`.
   updated_at)`. Versioned; config changes are themselves audited.
 - `pipe_runs` — `(id, pipe_id, status, counts, watermark, started_at, finished_at,
   error)`.
+- `pipe_secrets` — `(pipe_id, key, value, created_at, updated_at)`; per-pipe
+  credentials encrypted at rest with AES-GCM under a master key from
+  `SecretStoreKeyRef`. Values are never returned by the API or written to audit.
 
 **Audit plane (durable):** go-audit's own store; go-pipe writes `goaudit.Record`.
+
+## Per-pipe secret store
+
+Secrets are declared in definitions only as refs (`secret:NAME`) — never as values.
+At run time the ref is resolved from the pipe's own encrypted `pipe_secrets` row,
+falling back to the root env/file `Secrets` resolver on a miss (preserving v1
+behavior and providing the bootstrap key). The master key comes from
+`SecretStoreKeyRef` via the root resolver; if it cannot be resolved the store is
+disabled and all refs resolve globally. `secret.set` / `secret.deleted` are audited
+(by key name only, never the value). Rotation is overwrite/delete in v1; versioning
+and Vault/KMS backends are deferred.
 
 ## Error keys
 
