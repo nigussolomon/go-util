@@ -13,6 +13,7 @@ type Config struct {
 	Debug         bool
 	EnableSwagger bool
 	SeedDemoData  bool
+	EnablePipe    bool
 	DatabaseDSN   string
 	JWTSecret     string
 	RefreshSecret string
@@ -49,6 +50,7 @@ func Load() (Config, error) {
 		Debug:              os.Getenv("DEBUG") == "true",
 		EnableSwagger:      os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
 		SeedDemoData:       os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
+		EnablePipe:         os.Getenv("ENABLE_PIPE") != "false",
 		DatabaseDSN:        os.Getenv("DATABASE_DSN"),
 		JWTSecret:          os.Getenv("JWT_SECRET"),
 		RefreshSecret:      os.Getenv("REFRESH_TOKEN_SECRET"),

@@ -96,3 +96,5 @@ replace github.com/nigussolomon/go-crud => ../libs/go-crud
 replace github.com/nigussolomon/go-error => ../libs/go-error
 
 replace github.com/nigussolomon/go-file => ../libs/go-file
+
+replace github.com/nigussolomon/go-pipe => ../libs/go-pipe

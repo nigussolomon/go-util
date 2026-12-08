@@ -16,6 +16,7 @@ import (
 	gocrud "github.com/nigussolomon/go-crud"
 	goerror "github.com/nigussolomon/go-error"
 	gofile "github.com/nigussolomon/go-file"
+	gopipe "github.com/nigussolomon/go-pipe"
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -270,9 +271,17 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	router.Use(gin.Logger(), gin.Recovery())
 	router.Use(goaudit.Middleware(auditSink))
 
+	// go-pipe is optional and uses its own throwaway data plane; declared here so
+	// shutdown can flush it before the shared audit sink.
+	var pipeEngine *gopipe.Engine
 	shutdown := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		if pipeEngine != nil {
+			if err := pipeEngine.Close(); err != nil {
+				return err
+			}
+		}
 		return auditSink.Close(ctx)
 	}
 	router.Use(goerror.LocalizedErrorHandler(goerror.Options{
@@ -293,6 +302,48 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	})
 
 	goauth.RegisterRoutes(api.Group("/auth"), authService)
+
+	// go-pipe: declarative read-only pipes with an embedded management UI.
+	// The data plane is a disposable in-memory SQLite DB (pinned to one connection);
+	// definitions, runs, and the action-only audit ledger live in the durable planes.
+	if cfg.EnablePipe {
+		pipeDataDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+		if err != nil {
+			return nil, nil, err
+		}
+		if sqlDB, err := pipeDataDB.DB(); err == nil {
+			sqlDB.SetMaxOpenConns(1)
+		}
+		pipeEngine, err = gopipe.New(gopipe.Options{
+			DataDB:      pipeDataDB,
+			ControlDB:   db,
+			AuditSink:   auditSvc,
+			AuditReader: pipeAuditReader{svc: auditSvc},
+			Secrets:     gopipe.NewSecrets(),
+			Authorizer:  authService,
+			Controller: &gopipe.ControllerOptions{
+				Path: "pipes",
+				Permissions: gopipe.PipePermissions{
+					List: "admin.access", Upload: "admin.access", Enable: "admin.access",
+					Disable: "admin.access", Run: "admin.access", GetRun: "admin.access",
+					ReadAudit: "admin.access",
+				},
+			},
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		authedAPI := api.Group("", authService.JWTMiddleware())
+		pipeEngine.RegisterRoutes(authedAPI, gopipe.RouteOptions{})
+		// Static UI assets are public; every data call still goes through the
+		// JWT-gated admin routes above.
+		pipeEngine.MountWebUI(api)
+
+		// Landing entry so the UI is discoverable from the demo root.
+		router.GET("/", func(c *gin.Context) {
+			c.Redirect(http.StatusFound, "/api/pipes/ui/")
+		})
+	}
 
 	// Posts: wire go-crud's standalone handlers through the swagger-annotated
 	// PostController (see internal/api/post_controller.go). This is the consumer
