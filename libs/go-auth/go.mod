@@ -6,8 +6,8 @@ require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/go-playground/validator/v10 v10.30.1
 	github.com/golang-jwt/jwt/v5 v5.3.0
-	github.com/nigussolomon/go-audit v0.0.0
-	github.com/nigussolomon/go-error v0.0.0
+	github.com/nigussolomon/go-audit v0.1.0
+	github.com/nigussolomon/go-error v0.1.0
 	golang.org/x/crypto v0.57.0
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
@@ -44,7 +44,3 @@ require (
 	golang.org/x/text v0.42.0 // indirect
 	google.golang.org/protobuf v1.36.10 // indirect
 )
-
-replace github.com/nigussolomon/go-audit => ../go-audit
-
-replace github.com/nigussolomon/go-error => ../go-error
