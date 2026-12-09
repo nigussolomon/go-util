@@ -3,7 +3,7 @@ name: go-util-demo
 module: github.com/nigussolomon/go-util-demo
 title: "go-util demo API"
 libsVersion: v0.1.1
-genVersion: v0.1.1
+genVersion: v0.1.2
 localLibsDir: "../libs"
 db: postgres
 features:
