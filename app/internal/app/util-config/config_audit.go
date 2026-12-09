@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	goaudit "github.com/nigussolomon/go-audit"
-	gocrud "github.com/nigussolomon/go-crud"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 )
 
 // NewAuditSink builds the single async sink shared by auth, crud, and pipe.

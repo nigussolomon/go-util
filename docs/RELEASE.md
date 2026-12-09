@@ -2,7 +2,7 @@
 
 Every library is an independent Go module. During development they reference each
 other through **local `replace` directives** in each `go.mod` (e.g.
-`replace github.com/nigussolomon/go-error => ../go-error`). These must be removed
+`replace github.com/nigussolomon/go-util/libs/go-error => ../go-error`). These must be removed
 before publishing, because an untagged `v0.0.0` local path cannot be resolved by
 `go get` on another machine.
 
@@ -38,12 +38,12 @@ git tag ${VERSION}
 git push origin ${VERSION}
 
 # 4. Repeat for go-auth, go-crud, go-file (each must require the just-tagged
-#    prerequisite versions, e.g. `go get github.com/nigussolomon/go-error@v1.0.0`)
+#    prerequisite versions, e.g. `go get github.com/nigussolomon/go-util/libs/go-error@v1.0.0`)
 ```
 
 ## After tagging
 
-- `go get github.com/nigussolomon/go-crud@v1.0.0` resolves cleanly because its
+- `go get github.com/nigussolomon/go-util/libs/go-crud@v1.0.0` resolves cleanly because its
   `go.mod` now references published tags, not local paths.
 - The `app/` module intentionally keeps local `replace` directives — it is a
   workspace demo, not a published module.

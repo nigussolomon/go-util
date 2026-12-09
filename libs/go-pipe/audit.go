@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	goaudit "github.com/nigussolomon/go-audit"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 )
 
 // Auditor writes action-only audit records to the durable ledger. It never writes

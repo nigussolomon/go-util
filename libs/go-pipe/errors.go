@@ -3,7 +3,7 @@ package gopipe
 import (
 	"fmt"
 
-	goerror "github.com/nigussolomon/go-error"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 // ErrorKey mirrors go-error's ErrorKey so pipe errors share the same taxonomy.

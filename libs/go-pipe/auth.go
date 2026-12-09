@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	goerror "github.com/nigussolomon/go-error"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 // AuthProvider authenticates outbound requests to the remote system and (for mTLS)

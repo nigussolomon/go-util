@@ -1,12 +1,12 @@
-module github.com/nigussolomon/go-pipe
+module github.com/nigussolomon/go-util/libs/go-pipe
 
 go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
-	github.com/nigussolomon/go-audit v0.1.0
-	github.com/nigussolomon/go-error v0.1.0
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.0
+	github.com/nigussolomon/go-util/libs/go-error v0.1.0
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/gorm v1.31.2
 )

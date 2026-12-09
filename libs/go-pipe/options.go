@@ -5,7 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/gin-gonic/gin"
-	goaudit "github.com/nigussolomon/go-audit"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	"gorm.io/gorm"
 )
 

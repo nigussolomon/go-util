@@ -14,8 +14,8 @@ Direct port of `@nest-util/nest-file`.
 - `github.com/gin-gonic/gin`
 - `gorm.io/gorm`
 - `github.com/aws/aws-sdk-go-v2` (service/s3 + feature/s3/manager + signer)
-- `github.com/nigussolomon/go-error` (**required**)
-- `github.com/nigussolomon/go-auth` (optional — for ownership/current-user and RBAC)
+- `github.com/nigussolomon/go-util/libs/go-error` (**required**)
+- `github.com/nigussolomon/go-util/libs/go-auth` (optional — for ownership/current-user and RBAC)
 
 ## Configuration surface
 

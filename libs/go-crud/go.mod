@@ -1,12 +1,12 @@
-module github.com/nigussolomon/go-crud
+module github.com/nigussolomon/go-util/libs/go-crud
 
 go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/go-playground/validator/v10 v10.30.1
-	github.com/nigussolomon/go-audit v0.1.0
-	github.com/nigussolomon/go-error v0.1.0
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.0
+	github.com/nigussolomon/go-util/libs/go-error v0.1.0
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
 )

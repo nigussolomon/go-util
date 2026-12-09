@@ -5,9 +5,9 @@ import (
 	"os"
 
 	"github.com/gin-gonic/gin"
-	goaudit "github.com/nigussolomon/go-audit"
-	goauth "github.com/nigussolomon/go-auth"
-	goerror "github.com/nigussolomon/go-error"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 	"gorm.io/gorm"
 
 	utilconfig "github.com/nigussolomon/go-util-demo/internal/app/util-config"

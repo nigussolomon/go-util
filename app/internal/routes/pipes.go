@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	gopipe "github.com/nigussolomon/go-pipe"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 )
 
 // registerPipes attaches go-pipe's JWT-gated admin API and public UI, plus a

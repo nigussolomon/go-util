@@ -2,8 +2,8 @@ package utilconfig
 
 import (
 	"github.com/gin-gonic/gin"
-	goauth "github.com/nigussolomon/go-auth"
-	gofile "github.com/nigussolomon/go-file"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gofile "github.com/nigussolomon/go-util/libs/go-file"
 	"gorm.io/gorm"
 
 	"github.com/nigussolomon/go-util-demo/internal/config"

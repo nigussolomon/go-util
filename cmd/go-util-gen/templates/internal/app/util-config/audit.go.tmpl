@@ -3,9 +3,9 @@ package utilconfig
 import (
 	"context"
 
-	goaudit "github.com/nigussolomon/go-audit"
-	gocrud "github.com/nigussolomon/go-crud"
-	gopipe "github.com/nigussolomon/go-pipe"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 )
 
 // pipeAuditReader adapts go-crud's durable audit store to go-pipe's AuditReader,

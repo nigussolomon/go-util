@@ -1,20 +1,21 @@
 package app
 
 import (
-	goaudit "github.com/nigussolomon/go-audit"
-	goauth "github.com/nigussolomon/go-auth"
-	gocrud "github.com/nigussolomon/go-crud"
-[[- if .Feature.Files ]]
-	gofile "github.com/nigussolomon/go-file"
-[[- end ]]
-[[- if .Feature.Pipes ]]
-	gopipe "github.com/nigussolomon/go-pipe"
-[[- end ]]
 [[- if .Feature.CRUD ]]
 	"[[ .Module ]]/internal/app/modules/posts"
 [[- end ]]
 	utilconfig "[[ .Module ]]/internal/app/util-config"
 	"[[ .Module ]]/internal/config"
+
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+[[- if .Feature.Files ]]
+	gofile "github.com/nigussolomon/go-util/libs/go-file"
+[[- end ]]
+[[- if .Feature.Pipes ]]
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
+[[- end ]]
 	"gorm.io/gorm"
 )
 

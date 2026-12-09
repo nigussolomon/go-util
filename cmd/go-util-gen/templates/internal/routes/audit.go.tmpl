@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	gocrud "github.com/nigussolomon/go-crud"
-	goerror "github.com/nigussolomon/go-error"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 // registerAudit installs the admin-only, unscoped audit trail. Unlike

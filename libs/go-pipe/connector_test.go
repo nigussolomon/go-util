@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	goerror "github.com/nigussolomon/go-error"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 type fakeSecrets map[string]string

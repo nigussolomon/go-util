@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"time"
 
-	goaudit "github.com/nigussolomon/go-audit"
-	gopipe "github.com/nigussolomon/go-pipe"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 	"gorm.io/gorm"
 )
 

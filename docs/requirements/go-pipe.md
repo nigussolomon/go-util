@@ -17,10 +17,10 @@ audit ledger.*
 - `github.com/gin-gonic/gin` — admin/management HTTP API.
 - `gorm.io/gorm` (+ a driver) — the throwaway data plane and the durable control plane.
 - `database/sql` (+ registered drivers) — external DB source reads.
-- `github.com/nigussolomon/go-error` (**required**) — typed/keyed error taxonomy.
-- `github.com/nigussolomon/go-audit` (**required**) — action-only audit via `Sink`/`BatchSink`.
-- `github.com/nigussolomon/go-auth` (optional) — RBAC on pipe management (`Authorizer`).
-- `github.com/nigussolomon/go-file` (optional) — uploaded CSV objects (S3-compatible).
+- `github.com/nigussolomon/go-util/libs/go-error` (**required**) — typed/keyed error taxonomy.
+- `github.com/nigussolomon/go-util/libs/go-audit` (**required**) — action-only audit via `Sink`/`BatchSink`.
+- `github.com/nigussolomon/go-util/libs/go-auth` (optional) — RBAC on pipe management (`Authorizer`).
+- `github.com/nigussolomon/go-util/libs/go-file` (optional) — uploaded CSV objects (S3-compatible).
 - `golang.org/x/oauth2` — OAuth2 client-credentials token handling.
 - `encoding/csv`, `crypto/*` — CSV parsing; HMAC, AES-GCM, mTLS.
 

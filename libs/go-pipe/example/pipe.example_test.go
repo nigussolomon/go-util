@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nigussolomon/go-pipe"
+	"github.com/nigussolomon/go-util/libs/go-pipe"
 )
 
 // TestExampleTemplateValid keeps the shipped template honest: it must always parse

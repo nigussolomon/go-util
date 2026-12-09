@@ -2,7 +2,7 @@ package routes
 
 import (
 	"github.com/gin-gonic/gin"
-	gofile "github.com/nigussolomon/go-file"
+	gofile "github.com/nigussolomon/go-util/libs/go-file"
 )
 
 // registerFiles delegates the /api/files surface to go-file.

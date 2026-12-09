@@ -57,10 +57,10 @@ func TestGenerateMinimal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "github.com/nigussolomon/go-pipe") {
+	if strings.Contains(string(data), "github.com/nigussolomon/go-util/libs/go-pipe") {
 		t.Error("minimal go.mod should not require go-pipe")
 	}
-	if !strings.Contains(string(data), "replace github.com/nigussolomon/go-auth") {
+	if !strings.Contains(string(data), "replace github.com/nigussolomon/go-util/libs/go-auth") {
 		t.Error("local-libs-dir should emit replace directives")
 	}
 }
@@ -134,7 +134,7 @@ func TestGeneratePublishedVersionsByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "github.com/nigussolomon/go-auth v0.1.0") {
+	if !strings.Contains(string(data), "github.com/nigussolomon/go-util/libs/go-auth v0.1.0") {
 		t.Error("expected published version requirement")
 	}
 	if strings.Contains(string(data), "=> ../libs") {

@@ -15,8 +15,8 @@ Direct port of `@nest-util/nest-crud`.
 - `github.com/gin-gonic/gin`
 - `gorm.io/gorm`
 - `github.com/go-playground/validator/v10` (DTO validation)
-- `github.com/nigussolomon/go-error` (**required**)
-- `github.com/nigussolomon/go-auth` (optional — only for ownership/current-user
+- `github.com/nigussolomon/go-util/libs/go-error` (**required**)
+- `github.com/nigussolomon/go-util/libs/go-auth` (optional — only for ownership/current-user
   resolution; the service degrades gracefully without it)
 
 ## Configuration surface

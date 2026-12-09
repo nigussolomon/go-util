@@ -3,13 +3,14 @@
 package routes
 
 import (
-	"github.com/gin-gonic/gin"
-	goauth "github.com/nigussolomon/go-auth"
-	gocrud "github.com/nigussolomon/go-crud"
-	gofile "github.com/nigussolomon/go-file"
-	gopipe "github.com/nigussolomon/go-pipe"
 	"github.com/nigussolomon/go-util-demo/internal/app/modules/posts"
 	"github.com/nigussolomon/go-util-demo/internal/config"
+
+	"github.com/gin-gonic/gin"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+	gofile "github.com/nigussolomon/go-util/libs/go-file"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 	"gorm.io/gorm"
 )
 

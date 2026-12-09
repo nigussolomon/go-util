@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	goerror "github.com/nigussolomon/go-error"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 // RateLimitStore abstracts rate-limit state so multi-replica deployments can

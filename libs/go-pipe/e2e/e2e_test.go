@@ -22,9 +22,9 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	goaudit "github.com/nigussolomon/go-audit"
-	goerror "github.com/nigussolomon/go-error"
-	gopipe "github.com/nigussolomon/go-pipe"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 )
 
 // AC1: REST definition -> upload/validate/enable/run -> mapped rows land.

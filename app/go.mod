@@ -4,12 +4,12 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.11.0
-	github.com/nigussolomon/go-audit v0.1.0
-	github.com/nigussolomon/go-auth v0.1.0
-	github.com/nigussolomon/go-crud v0.1.0
-	github.com/nigussolomon/go-error v0.1.0
-	github.com/nigussolomon/go-file v0.1.0
-	github.com/nigussolomon/go-pipe v0.1.0
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.0
+	github.com/nigussolomon/go-util/libs/go-auth v0.1.0
+	github.com/nigussolomon/go-util/libs/go-crud v0.1.0
+	github.com/nigussolomon/go-util/libs/go-error v0.1.0
+	github.com/nigussolomon/go-util/libs/go-file v0.1.0
+	github.com/nigussolomon/go-util/libs/go-pipe v0.1.0
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
 	github.com/swaggo/swag v1.16.6
@@ -89,14 +89,14 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/nigussolomon/go-audit => ../libs/go-audit
+replace github.com/nigussolomon/go-util/libs/go-audit => ../libs/go-audit
 
-replace github.com/nigussolomon/go-auth => ../libs/go-auth
+replace github.com/nigussolomon/go-util/libs/go-auth => ../libs/go-auth
 
-replace github.com/nigussolomon/go-crud => ../libs/go-crud
+replace github.com/nigussolomon/go-util/libs/go-crud => ../libs/go-crud
 
-replace github.com/nigussolomon/go-error => ../libs/go-error
+replace github.com/nigussolomon/go-util/libs/go-error => ../libs/go-error
 
-replace github.com/nigussolomon/go-file => ../libs/go-file
+replace github.com/nigussolomon/go-util/libs/go-file => ../libs/go-file
 
-replace github.com/nigussolomon/go-pipe => ../libs/go-pipe
+replace github.com/nigussolomon/go-util/libs/go-pipe => ../libs/go-pipe

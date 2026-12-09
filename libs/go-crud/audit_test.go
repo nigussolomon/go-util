@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	goaudit "github.com/nigussolomon/go-audit"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )

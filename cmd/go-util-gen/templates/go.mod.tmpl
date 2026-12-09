@@ -4,13 +4,13 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.11.0
-	github.com/nigussolomon/go-audit [[ .LibsVersion ]]
-	github.com/nigussolomon/go-auth [[ .LibsVersion ]]
-	github.com/nigussolomon/go-crud [[ .LibsVersion ]]
-	github.com/nigussolomon/go-error [[ .LibsVersion ]]
-	github.com/nigussolomon/go-file [[ .LibsVersion ]]
+	github.com/nigussolomon/go-util/libs/go-audit [[ .LibsVersion ]]
+	github.com/nigussolomon/go-util/libs/go-auth [[ .LibsVersion ]]
+	github.com/nigussolomon/go-util/libs/go-crud [[ .LibsVersion ]]
+	github.com/nigussolomon/go-util/libs/go-error [[ .LibsVersion ]]
+	github.com/nigussolomon/go-util/libs/go-file [[ .LibsVersion ]]
 [[- if .Feature.Pipes ]]
-	github.com/nigussolomon/go-pipe [[ .LibsVersion ]]
+	github.com/nigussolomon/go-util/libs/go-pipe [[ .LibsVersion ]]
 [[- end ]]
 [[- if .Feature.Swagger ]]
 	github.com/swaggo/files v1.0.1
@@ -93,18 +93,18 @@ require (
 )
 
 [[- if .LocalLibsDir ]]
-replace github.com/nigussolomon/go-audit => [[ .LocalLibsDir ]]/go-audit
+replace github.com/nigussolomon/go-util/libs/go-audit => [[ .LocalLibsDir ]]/go-audit
 
-replace github.com/nigussolomon/go-auth => [[ .LocalLibsDir ]]/go-auth
+replace github.com/nigussolomon/go-util/libs/go-auth => [[ .LocalLibsDir ]]/go-auth
 
-replace github.com/nigussolomon/go-crud => [[ .LocalLibsDir ]]/go-crud
+replace github.com/nigussolomon/go-util/libs/go-crud => [[ .LocalLibsDir ]]/go-crud
 
-replace github.com/nigussolomon/go-error => [[ .LocalLibsDir ]]/go-error
+replace github.com/nigussolomon/go-util/libs/go-error => [[ .LocalLibsDir ]]/go-error
 
-replace github.com/nigussolomon/go-file => [[ .LocalLibsDir ]]/go-file
+replace github.com/nigussolomon/go-util/libs/go-file => [[ .LocalLibsDir ]]/go-file
 [[- if .Feature.Pipes ]]
 
-replace github.com/nigussolomon/go-pipe => [[ .LocalLibsDir ]]/go-pipe
+replace github.com/nigussolomon/go-util/libs/go-pipe => [[ .LocalLibsDir ]]/go-pipe
 [[- end ]]
 [[- end ]]
 

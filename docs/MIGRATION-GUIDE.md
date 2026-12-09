@@ -8,10 +8,10 @@ expression is idiomatic Go.
 
 | nest-util | go-util module | Notes |
 |---|---|---|
-| `@nest-util/nest-error` | `github.com/nigussolomon/go-error` | `ErrorKey`, `AppError`, `LocalizedErrorHandler`, `I18n` |
-| `@nest-util/nest-auth` | `github.com/nigussolomon/go-auth` | `Service`, `RegisterRoutes`, JWT/RBAC/OTP/reset/onboarding/api-keys |
-| `@nest-util/nest-crud` | `github.com/nigussolomon/go-crud` | `New[E,C,U]`, `RegisterRoutes`, ownership, status/approval, audit, cursor |
-| `@nest-util/nest-file` | `github.com/nigussolomon/go-file` | `Service`, `S3Service`, `RegisterRoutes` |
+| `@nest-util/nest-error` | `github.com/nigussolomon/go-util/libs/go-error` | `ErrorKey`, `AppError`, `LocalizedErrorHandler`, `I18n` |
+| `@nest-util/nest-auth` | `github.com/nigussolomon/go-util/libs/go-auth` | `Service`, `RegisterRoutes`, JWT/RBAC/OTP/reset/onboarding/api-keys |
+| `@nest-util/nest-crud` | `github.com/nigussolomon/go-util/libs/go-crud` | `New[E,C,U]`, `RegisterRoutes`, ownership, status/approval, audit, cursor |
+| `@nest-util/nest-file` | `github.com/nigussolomon/go-util/libs/go-file` | `Service`, `S3Service`, `RegisterRoutes` |
 | `@nest-util/nest-notify` / `nest-payment` | — | **Out of scope** for first release |
 
 ## Mental model differences

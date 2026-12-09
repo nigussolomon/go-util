@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	goaudit "github.com/nigussolomon/go-audit"
-	goerror "github.com/nigussolomon/go-error"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 // Engine is the pipe runtime. It is constructed once with the two persistence

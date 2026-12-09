@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	goerror "github.com/nigussolomon/go-error"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 func routeTestApp(t *testing.T, options Options[Post], routeOptions RouteOptions) *gin.Engine {

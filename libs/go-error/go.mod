@@ -1,4 +1,4 @@
-module github.com/nigussolomon/go-error
+module github.com/nigussolomon/go-util/libs/go-error
 
 go 1.26.0
 

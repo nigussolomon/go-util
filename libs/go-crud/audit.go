@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	goaudit "github.com/nigussolomon/go-audit"
-	goerror "github.com/nigussolomon/go-error"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 	"gorm.io/gorm"
 )
 

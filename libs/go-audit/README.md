@@ -28,7 +28,7 @@ record.
 ## Install
 
 ```bash
-go get github.com/nigussolomon/go-audit
+go get github.com/nigussolomon/go-util/libs/go-audit
 ```
 
 Depends only on `gin-gonic/gin` + stdlib. No GORM import — `go-crud`'s

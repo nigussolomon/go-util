@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/glebarez/sqlite"
-	goaudit "github.com/nigussolomon/go-audit"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	"gorm.io/gorm"
 )
 

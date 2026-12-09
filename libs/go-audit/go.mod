@@ -1,4 +1,4 @@
-module github.com/nigussolomon/go-audit
+module github.com/nigussolomon/go-util/libs/go-audit
 
 go 1.26.0
 

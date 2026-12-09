@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/glebarez/sqlite"
-	gopipe "github.com/nigussolomon/go-pipe"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 	"gorm.io/gorm"
 )
 

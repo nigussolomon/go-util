@@ -8,9 +8,9 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
-	goauth "github.com/nigussolomon/go-auth"
-	gocrud "github.com/nigussolomon/go-crud"
-	gofile "github.com/nigussolomon/go-file"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+	gofile "github.com/nigussolomon/go-util/libs/go-file"
 
 	"github.com/nigussolomon/go-util-demo/internal/model"
 )

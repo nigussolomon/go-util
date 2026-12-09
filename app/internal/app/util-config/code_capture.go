@@ -5,7 +5,7 @@ import (
 	"os"
 	"sync"
 
-	goauth "github.com/nigussolomon/go-auth"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 )
 
 // NewCodeCapturer returns a per-instance, race-free code capturer that appends

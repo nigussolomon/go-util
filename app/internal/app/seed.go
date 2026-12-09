@@ -6,7 +6,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 
-	goauth "github.com/nigussolomon/go-auth"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 
 	"github.com/nigussolomon/go-util-demo/internal/model"
 )

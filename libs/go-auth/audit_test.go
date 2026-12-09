@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	goaudit "github.com/nigussolomon/go-audit"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 )
 
 type recordSink struct{ records []goaudit.Record }

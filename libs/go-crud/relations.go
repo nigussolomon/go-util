@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"strings"
 
-	goerror "github.com/nigussolomon/go-error"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 	"gorm.io/gorm"
 )
 

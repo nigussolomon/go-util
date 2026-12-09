@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/nigussolomon/go-error"
+	"github.com/nigussolomon/go-util/libs/go-error"
 	"gorm.io/gorm"
 )
 

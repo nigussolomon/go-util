@@ -1,7 +1,7 @@
 // Package model defines the demo app's consumer-owned entities.
 package model
 
-import goauth "github.com/nigussolomon/go-auth"
+import goauth "github.com/nigussolomon/go-util/libs/go-auth"
 
 // User is the consumer-owned user model. Identity fields stay local; every
 // optional column go-auth manages (tokens, OTP, reset, verification, lockout,

@@ -3,7 +3,7 @@ package gopipe
 import (
 	"testing"
 
-	goerror "github.com/nigussolomon/go-error"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 const validYAML = `

@@ -46,7 +46,7 @@ it is where this design would go wrong.
 
 | Task | File |
 |---|---|
-| Scaffold module | `libs/go-pipe/go.mod` (module `github.com/nigussolomon/go-pipe`) |
+| Scaffold module | `libs/go-pipe/go.mod` (module `github.com/nigussolomon/go-util/libs/go-pipe`) |
 | Add to workspace | `go.work` → `use ( ./libs/go-pipe )` |
 | Add to build/test loop | `Makefile` → append `./libs/go-pipe` to `MODULES` |
 | Package doc | `libs/go-pipe/doc.go` |

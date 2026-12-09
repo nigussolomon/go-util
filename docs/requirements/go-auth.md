@@ -17,7 +17,7 @@ Direct port of `@nest-util/nest-auth`.
 - `github.com/golang-jwt/jwt/v5`
 - `golang.org/x/crypto/bcrypt`
 - `github.com/go-playground/validator/v10` (DTO validation)
-- `github.com/nigussolomon/go-error` (**required**)
+- `github.com/nigussolomon/go-util/libs/go-error` (**required**)
 - rate limiter: `github.com/ulule/limiter/v3` (or an internal sliding window)
 
 ## Configuration surface

@@ -3,9 +3,9 @@ package utilconfig
 import (
 	"os"
 
-	goauth "github.com/nigussolomon/go-auth"
-	gocrud "github.com/nigussolomon/go-crud"
-	gopipe "github.com/nigussolomon/go-pipe"
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 

@@ -5,7 +5,7 @@ package posts
 
 import (
 	"github.com/gin-gonic/gin"
-	gocrud "github.com/nigussolomon/go-crud"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 
 	"github.com/nigussolomon/go-util-demo/internal/model"
 )
