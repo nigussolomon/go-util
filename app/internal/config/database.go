@@ -50,7 +50,10 @@ func OpenDB(cfg Config) (*gorm.DB, error) {
 
 // Migrate creates consumer and library-owned tables.
 func Migrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(&model.User{}, &model.Post{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		return err
+	}
+	if err := db.AutoMigrate(&model.Post{}); err != nil {
 		return err
 	}
 	if err := goauth.AutoMigrate(db); err != nil {

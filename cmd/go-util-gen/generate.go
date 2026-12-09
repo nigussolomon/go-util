@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"fmt"
+	"go/format"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -30,6 +31,8 @@ func skipped(rel string, p Project) bool {
 		return true
 	case !p.Feature.CRUD && rel == "internal/routes/posts.go.tmpl":
 		return true
+	case !p.Feature.CRUD && rel == "internal/model/post.go.tmpl":
+		return true
 	case !p.Feature.Files && rel == "internal/app/util-config/config_files.go.tmpl":
 		return true
 	case !p.Feature.Files && rel == "internal/routes/files.go.tmpl":
@@ -41,6 +44,8 @@ func skipped(rel string, p Project) bool {
 	case !p.Feature.Swagger && rel == "internal/routes/swagger.go.tmpl":
 		return true
 	case !p.Feature.Swagger && (rel == "docs.go.tmpl" || rel == "docs/docs.go.tmpl"):
+		return true
+	case rel == "docker-compose.yml.tmpl" && p.DB != "postgres" && !p.Feature.Files:
 		return true
 	}
 	return false
@@ -60,7 +65,17 @@ func render(rel string, p Project) ([]byte, error) {
 	if err := tmpl.Execute(&buf, p); err != nil {
 		return nil, fmt.Errorf("render %s: %w", rel, err)
 	}
-	return buf.Bytes(), nil
+	out := buf.Bytes()
+	// Template conditionals can leave struct fields misaligned; gofmt every
+	// rendered Go file so every feature combination is canonical.
+	if strings.HasSuffix(rel, ".go.tmpl") {
+		formatted, err := format.Source(out)
+		if err != nil {
+			return nil, fmt.Errorf("format %s: %w", rel, err)
+		}
+		out = formatted
+	}
+	return out, nil
 }
 
 // Generate writes the rendered project tree into outDir. dryRun only lists files.
@@ -95,7 +110,11 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(dest, content, 0o644)
+		mode := os.FileMode(0o644)
+		if strings.HasSuffix(target, ".sh") || rel == "tools/gen.tmpl" {
+			mode = 0o755
+		}
+		return os.WriteFile(dest, content, mode)
 	})
 	if err != nil {
 		return nil, err

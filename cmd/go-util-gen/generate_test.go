@@ -15,7 +15,7 @@ func fullProject() Project {
 		LibsVersion:  "v0.1.0",
 		LocalLibsDir: "../libs",
 		DB:           "postgres",
-		Feature:      Feature{Auth: true, CRUD: true, Files: true, Pipes: true, Swagger: true},
+		Feature:      Feature{Auth: true, Files: true, Pipes: true, Swagger: true},
 	}
 }
 
@@ -73,10 +73,8 @@ func TestGenerateFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"internal/app/modules/posts/post.service.go",
-		"internal/app/modules/posts/post.controller.go",
-		"internal/routes/posts.go", "internal/routes/files.go",
-		"internal/routes/pipes.go", "internal/routes/swagger.go",
+		"internal/app/modules/.gitkeep",
+		"internal/routes/files.go", "internal/routes/pipes.go", "internal/routes/swagger.go",
 		"docs/docs.go", "Makefile",
 	} {
 		if !contains(files, want) {
@@ -100,8 +98,11 @@ func TestGenerateFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(skill), p.Title) || !strings.Contains(string(skill), "crud: yes") {
+	if !strings.Contains(string(skill), p.Title) || !strings.Contains(string(skill), "example entity: none") {
 		t.Error("skill.md did not reflect project features")
+	}
+	if strings.Contains(string(skill), "posts") {
+		t.Error("fresh project skill.md should not mention the demo entity")
 	}
 }
 
@@ -139,5 +140,156 @@ func TestGeneratePublishedVersionsByDefault(t *testing.T) {
 	}
 	if strings.Contains(string(data), "=> ../libs") {
 		t.Error("default generation should not emit replace directives")
+	}
+}
+
+func TestDemoOverlayIncludesPosts(t *testing.T) {
+	p := fullProject()
+	p.Feature.CRUD = true // internal --demo switch used by make gen
+	dir := t.TempDir()
+	files, err := Generate(p, dir, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"internal/model/post.go",
+		"internal/app/modules/posts/post.service.go",
+		"internal/app/modules/posts/post.controller.go",
+		"internal/routes/posts.go",
+	} {
+		if !contains(files, want) {
+			t.Errorf("demo overlay missing %s", want)
+		}
+	}
+	skill, err := os.ReadFile(filepath.Join(dir, "skill.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(skill), "example entity: yes (posts module)") {
+		t.Error("demo skill.md should report the example entity")
+	}
+}
+
+func TestGenerateCompose(t *testing.T) {
+	withServices := fullProject()
+	withServices.DB = "postgres"
+	dir := t.TempDir()
+	if _, err := Generate(withServices, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+	compose, err := os.ReadFile(filepath.Join(dir, "docker-compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"postgres:", "minio:", "createbuckets:", "mailpit:", "postgres_data:", "minio_data:"} {
+		if !strings.Contains(string(compose), want) {
+			t.Errorf("compose missing %s", want)
+		}
+	}
+	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"dev-up:", "dev-down:", "dev-logs:", "dev-reset:"} {
+		if !strings.Contains(string(mk), want) {
+			t.Errorf("Makefile missing %s", want)
+		}
+	}
+	env, err := os.ReadFile(filepath.Join(dir, ".env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"POSTGRES_DB=go_util", "S3_ENDPOINT=http://localhost:9000", "cp .env.example .env"} {
+		if !strings.Contains(string(env), want) {
+			t.Errorf(".env.example missing %s", want)
+		}
+	}
+
+	sqliteOnly := fullProject()
+	sqliteOnly.DB = "sqlite"
+	sqliteOnly.Feature.Files = false
+	dir2 := t.TempDir()
+	if _, err := Generate(sqliteOnly, dir2, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir2, "docker-compose.yml")); !os.IsNotExist(err) {
+		t.Error("sqlite project with no files should not generate a compose file")
+	}
+	env2, err := os.ReadFile(filepath.Join(dir2, ".env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(env2), "DATABASE_DSN=:memory:") {
+		t.Error("sqlite .env.example should use in-memory DSN")
+	}
+}
+
+func TestGenerateDevRunnerAndRoot(t *testing.T) {
+	p := fullProject()
+	dir := t.TempDir()
+	if _, err := Generate(p, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, "run.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o100 == 0 {
+		t.Error("run.sh should be executable")
+	}
+	runner, err := os.ReadFile(filepath.Join(dir, "run.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"docker compose up -d", "go build -o", "dev watch enabled", "APP_ENV"} {
+		if !strings.Contains(string(runner), want) {
+			t.Errorf("run.sh missing %s", want)
+		}
+	}
+	if strings.Contains(string(runner), "[[") {
+		t.Error("run.sh contains unrendered template actions")
+	}
+	mainGo, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mainGo), `slog.Info("acme-api listening"`) {
+		t.Error("main.go log should use the project name")
+	}
+	if strings.Contains(string(mainGo), "go-util demo listening") {
+		t.Error("main.go still contains demo log text")
+	}
+	base, err := os.ReadFile(filepath.Join(dir, "internal/routes/base.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(base), `"name":   "acme-api"`) {
+		t.Error("root handler should return project info")
+	}
+	pipes, err := os.ReadFile(filepath.Join(dir, "internal/routes/pipes.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(pipes), "Redirect(") {
+		t.Error("go-pipe routes should not redirect the root")
+	}
+}
+
+func TestSwaggerPersistsAuthorizationInDev(t *testing.T) {
+	p := fullProject()
+	dir := t.TempDir()
+	if _, err := Generate(p, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+	swagger, err := os.ReadFile(filepath.Join(dir, "internal/routes/swagger.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(swagger)
+	if !strings.Contains(text, `d.Config.AppEnv == "dev"`) {
+		t.Error("swagger route should persist authorization in dev mode")
+	}
+	if strings.Contains(text, `PersistAuthorization(d.Config.Debug)`) {
+		t.Error("swagger route still ties persistence only to Debug")
 	}
 }

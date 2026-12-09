@@ -21,6 +21,7 @@ type Project struct {
 	Module       string
 	Title        string
 	LibsVersion  string
+	GenVersion   string
 	LocalLibsDir string
 	DB           string
 	Feature      Feature
@@ -58,7 +59,7 @@ func (p *Project) applyPreset(name string) error {
 	case "":
 		return nil
 	case "full":
-		p.Feature = Feature{Auth: true, CRUD: true, Files: true, Pipes: true, Swagger: true}
+		p.Feature = Feature{Auth: true, Files: true, Pipes: true, Swagger: true}
 	case "minimal":
 		p.Feature = Feature{Auth: true}
 	default:

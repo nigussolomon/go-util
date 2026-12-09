@@ -12,11 +12,11 @@ import (
 
 // Controller is the swagger-annotated CRUD controller for Post.
 type Controller struct {
-	service *gocrud.Service[model.Post, model.CreatePostDTO, model.UpdatePostDTO]
+	service *gocrud.Service[model.Post, CreatePostDTO, UpdatePostDTO]
 }
 
 // NewController builds a Controller over a go-crud service for Post.
-func NewController(service *gocrud.Service[model.Post, model.CreatePostDTO, model.UpdatePostDTO]) *Controller {
+func NewController(service *gocrud.Service[model.Post, CreatePostDTO, UpdatePostDTO]) *Controller {
 	return &Controller{service: service}
 }
 
@@ -43,7 +43,7 @@ func (ctrl *Controller) List(c *gin.Context) { ctrl.service.HandleList(c) }
 // @Accept       json
 // @Produce      json
 // @Security     Bearer
-// @Param        payload body model.CreatePostDTO true "Post to create"
+// @Param        payload body CreatePostDTO true "Post to create"
 // @Success      201 {object} model.Post "Created post"
 // @Failure      400 {object} goerror.AppError "Validation failed"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
@@ -186,7 +186,7 @@ func (ctrl *Controller) GetOne(c *gin.Context) { ctrl.service.HandleFindOne(c) }
 // @Produce      json
 // @Security     Bearer
 // @Param        id path string true "Post ID" example(7)
-// @Param        payload body model.UpdatePostDTO true "Fields to update"
+// @Param        payload body UpdatePostDTO true "Fields to update"
 // @Success      200 {object} model.Post "Updated post"
 // @Failure      400 {object} goerror.AppError "Validation failed"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
@@ -204,8 +204,3 @@ func (ctrl *Controller) Update(c *gin.Context) { ctrl.service.HandleUpdate(c) }
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id} [delete]
 func (ctrl *Controller) Delete(c *gin.Context) { ctrl.service.HandleRemove(c) }
-
-// ChangeStatusRequest is the request body for changing a post's status.
-type ChangeStatusRequest struct {
-	Status string `json:"status" example:"pending"`
-}

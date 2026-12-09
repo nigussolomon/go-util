@@ -48,3 +48,12 @@ internal/routes/            one file per route group
 
 Read `skill.md` (full contract) and `AGENTS.md` (short rules) before adding
 code — they keep the structure consistent for both humans and agents.
+
+Module DTOs live in `<module>.dto.go`. Generate frontend Zod schemas with:
+
+```bash
+make zod          # writes web/schemas/*.ts
+./tools/gen zod --out ./web/schemas --dir ./internal/app/modules
+```
+
+`tools/gen` is pinned to the generator version this project was scaffolded with.

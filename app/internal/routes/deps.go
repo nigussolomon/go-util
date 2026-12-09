@@ -29,11 +29,11 @@ type Deps struct {
 // Register attaches every route group to the given router under /api.
 func Register(router *gin.Engine, d Deps) {
 	api := router.Group("/api")
-	registerBase(api, d)
+	registerBase(router, api, d)
 	registerAuth(api, d)
 	registerPosts(api, d)
 	registerFiles(api, d)
-	registerPipes(router, api, d)
+	registerPipes(api, d)
 	registerAudit(api, d)
 	registerSwagger(router, d)
 }

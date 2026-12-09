@@ -576,23 +576,6 @@ definitions:
         example: avatar,profile
         type: string
     type: object
-  model.CreatePostDTO:
-    properties:
-      authorId:
-        example: 1
-        type: integer
-      content:
-        example: This is my first post.
-        type: string
-      status:
-        example: draft
-        type: string
-      title:
-        example: Hello world
-        type: string
-    required:
-    - title
-    type: object
   model.Post:
     properties:
       author:
@@ -610,18 +593,6 @@ definitions:
       title:
         type: string
     type: object
-  model.UpdatePostDTO:
-    properties:
-      content:
-        example: Updated post body.
-        type: string
-      status:
-        example: pending
-        type: string
-      title:
-        example: An updated title
-        type: string
-    type: object
   model.User:
     properties:
       email:
@@ -637,6 +608,35 @@ definitions:
     properties:
       status:
         example: pending
+        type: string
+    type: object
+  posts.CreatePostDTO:
+    properties:
+      authorId:
+        example: 1
+        type: integer
+      content:
+        example: This is my first post.
+        type: string
+      status:
+        example: draft
+        type: string
+      title:
+        example: Hello world
+        type: string
+    required:
+    - title
+    type: object
+  posts.UpdatePostDTO:
+    properties:
+      content:
+        example: Updated post body.
+        type: string
+      status:
+        example: pending
+        type: string
+      title:
+        example: An updated title
         type: string
     type: object
 host: localhost:3000
@@ -2132,7 +2132,7 @@ paths:
         name: payload
         required: true
         schema:
-          $ref: '#/definitions/model.CreatePostDTO'
+          $ref: '#/definitions/posts.CreatePostDTO'
       produces:
       - application/json
       responses:
@@ -2227,7 +2227,7 @@ paths:
         name: payload
         required: true
         schema:
-          $ref: '#/definitions/model.UpdatePostDTO'
+          $ref: '#/definitions/posts.UpdatePostDTO'
       produces:
       - application/json
       responses:

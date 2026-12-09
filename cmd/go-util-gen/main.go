@@ -10,7 +10,13 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	var err error
+	if len(os.Args) > 1 && os.Args[1] == "zod" {
+		err = runZod(os.Args[2:])
+	} else {
+		err = run(os.Args[1:])
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "go-util-gen:", err)
 		os.Exit(1)
 	}
@@ -19,24 +25,25 @@ func main() {
 func run(args []string) error {
 	fs := flag.NewFlagSet("go-util-gen", flag.ContinueOnError)
 	var (
-		module, title, libsVersion, localLibsDir, db, preset, out string
-		withAuth, withCRUD, withFiles, withPipes, withSwagger     bool
-		force, dryRun                                             bool
+		module, title, libsVersion, genVersion, localLibsDir, db, preset, out string
+		withAuth, withFiles, withPipes, withSwagger                           bool
+		force, dryRun, demo                                                   bool
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
 	fs.StringVar(&title, "title", "", "Swagger/README title (default derived from NAME)")
 	fs.StringVar(&libsVersion, "libs-version", "v0.1.1", "version for go-util library requirements")
+	fs.StringVar(&genVersion, "gen-version", "v0.1.0", "generator version pinned in the generated project wrapper")
 	fs.StringVar(&localLibsDir, "local-libs-dir", "", "emit replace directives to this directory instead of versions")
 	fs.StringVar(&db, "db", "postgres", "postgres|sqlite")
 	fs.StringVar(&preset, "preset", "", "full|minimal feature preset")
 	fs.StringVar(&out, "out", "", "output directory (default NAME)")
 	fs.BoolVar(&withAuth, "with-auth", true, "include go-auth (default true)")
-	fs.BoolVar(&withCRUD, "with-crud", false, "include a CRUD module")
 	fs.BoolVar(&withFiles, "with-files", false, "include go-file")
 	fs.BoolVar(&withPipes, "with-pipes", false, "include go-pipe")
 	fs.BoolVar(&withSwagger, "with-swagger", false, "include Swagger UI")
 	fs.BoolVar(&force, "force", false, "overwrite existing files")
 	fs.BoolVar(&dryRun, "dry-run", false, "list files without writing")
+	fs.BoolVar(&demo, "demo", false, "internal: include the demo app's example posts module")
 	// Accept the documented `new` subcommand; without it, flags + NAME work too.
 	if len(args) > 0 && args[0] == "new" {
 		args = args[1:]
@@ -53,6 +60,7 @@ func run(args []string) error {
 		Module:       module,
 		Title:        title,
 		LibsVersion:  libsVersion,
+		GenVersion:   genVersion,
 		LocalLibsDir: localLibsDir,
 		DB:           db,
 		Feature:      Feature{Auth: true},
@@ -68,8 +76,9 @@ func run(args []string) error {
 	if changed["with-auth"] {
 		project.Feature.Auth = withAuth
 	}
-	if changed["with-crud"] {
-		project.Feature.CRUD = withCRUD
+	// --demo is internal (used by `make gen`); fresh projects never get an entity.
+	if demo {
+		project.Feature.CRUD = true
 	}
 	if changed["with-files"] {
 		project.Feature.Files = withFiles

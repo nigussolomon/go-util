@@ -108,7 +108,7 @@ gen:
 	  --title 'go-util demo API' \
 	  --preset full \
 	  --local-libs-dir ../libs \
-	  --force --out ../../app go-util-demo
+	  --demo --force --out ../../app go-util-demo
 	cd app && go mod tidy
 	$(MAKE) swagger
 
@@ -120,6 +120,6 @@ gen-check:
 	  --title 'go-util demo API' \
 	  --preset full \
 	  --local-libs-dir ../libs \
-	  --out "$$tmp/app" go-util-demo >/dev/null); \
+	  --demo --out "$$tmp/app" go-util-demo >/dev/null); \
 	diff -r -x go.sum -x go.mod -x docs.go -x swagger.json -x swagger.yaml "$$tmp/app" app \
 	  || { echo "app/ is stale - run 'make gen'"; exit 1; }

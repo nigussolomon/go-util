@@ -11,16 +11,3 @@ type Post struct {
 	Status    string    `json:"status,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 }
-
-type CreatePostDTO struct {
-	Title    string `json:"title" validate:"required" example:"Hello world"`
-	Content  string `json:"content" example:"This is my first post."`
-	AuthorID uint   `json:"authorId,omitempty" example:"1"`
-	Status   string `json:"status,omitempty" example:"draft"`
-}
-
-type UpdatePostDTO struct {
-	Title   string `json:"title,omitempty" example:"An updated title"`
-	Content string `json:"content,omitempty" example:"Updated post body."`
-	Status  string `json:"status,omitempty" example:"pending"`
-}

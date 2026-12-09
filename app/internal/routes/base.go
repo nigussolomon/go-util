@@ -8,8 +8,19 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// registerBase installs the unauthenticated health endpoint.
-func registerBase(api *gin.RouterGroup, d Deps) {
+// registerBase installs the root info and health endpoints. Root is a plain
+// JSON response — it deliberately does not redirect to any admin UI.
+func registerBase(router *gin.Engine, api *gin.RouterGroup, d Deps) {
+	router.GET("/", func(c *gin.Context) {
+		info := gin.H{
+			"name":   "go-util-demo",
+			"status": "ok",
+			"health": "/api/health",
+		}
+		info["swagger"] = "/swagger/index.html"
+		info["pipes"] = "/api/pipes/ui/"
+		c.JSON(http.StatusOK, info)
+	})
 	api.GET("/health", func(c *gin.Context) {
 		if sqlDB, err := d.DB.DB(); err == nil {
 			pingCtx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)

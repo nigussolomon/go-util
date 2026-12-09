@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Pinned go-util-gen wrapper for this project. Teammates only need Go — no
+# local go-util checkout required. The version matches the project's generator.
+set -euo pipefail
+go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.0 "$@"

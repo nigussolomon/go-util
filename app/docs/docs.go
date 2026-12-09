@@ -2323,7 +2323,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/model.CreatePostDTO"
+                            "$ref": "#/definitions/posts.CreatePostDTO"
                         }
                     }
                 ],
@@ -2587,7 +2587,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/model.UpdatePostDTO"
+                            "$ref": "#/definitions/posts.UpdatePostDTO"
                         }
                     }
                 ],
@@ -3748,30 +3748,6 @@ const docTemplate = `{
                 }
             }
         },
-        "model.CreatePostDTO": {
-            "type": "object",
-            "required": [
-                "title"
-            ],
-            "properties": {
-                "authorId": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "content": {
-                    "type": "string",
-                    "example": "This is my first post."
-                },
-                "status": {
-                    "type": "string",
-                    "example": "draft"
-                },
-                "title": {
-                    "type": "string",
-                    "example": "Hello world"
-                }
-            }
-        },
         "model.Post": {
             "type": "object",
             "properties": {
@@ -3798,23 +3774,6 @@ const docTemplate = `{
                 }
             }
         },
-        "model.UpdatePostDTO": {
-            "type": "object",
-            "properties": {
-                "content": {
-                    "type": "string",
-                    "example": "Updated post body."
-                },
-                "status": {
-                    "type": "string",
-                    "example": "pending"
-                },
-                "title": {
-                    "type": "string",
-                    "example": "An updated title"
-                }
-            }
-        },
         "model.User": {
             "type": "object",
             "properties": {
@@ -3838,6 +3797,47 @@ const docTemplate = `{
                 "status": {
                     "type": "string",
                     "example": "pending"
+                }
+            }
+        },
+        "posts.CreatePostDTO": {
+            "type": "object",
+            "required": [
+                "title"
+            ],
+            "properties": {
+                "authorId": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "content": {
+                    "type": "string",
+                    "example": "This is my first post."
+                },
+                "status": {
+                    "type": "string",
+                    "example": "draft"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "Hello world"
+                }
+            }
+        },
+        "posts.UpdatePostDTO": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "example": "Updated post body."
+                },
+                "status": {
+                    "type": "string",
+                    "example": "pending"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "An updated title"
                 }
             }
         }

@@ -4,8 +4,9 @@ Read `skill.md` in this directory for the full contract.
 
 - Services are constructed in `internal/app/registry.go` — never in `app.go`.
 - Routes live in `internal/routes/<group>.go` — never in a controller.
-- One folder per controller under `internal/app/modules/<name>/`: service and
-  controller in separate files.
+- One folder per controller under `internal/app/modules/<name>/`: service,
+  controller, and `<name>.dto.go` in separate files.
+- DTOs belong only in `<name>.dto.go`; run `make zod` for frontend schemas.
 - Library option builders live in `internal/app/util-config/`.
 - `internal/app/modules/*` must not import `internal/routes` or `internal/app`.
 - Swagger annotations stay in the controller file.

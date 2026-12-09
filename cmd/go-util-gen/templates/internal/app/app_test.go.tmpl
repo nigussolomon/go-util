@@ -75,6 +75,7 @@ func TestDemoAppWiresEverything(t *testing.T) {
 		t.Fatalf("me = %d, %q", me.Code, me.Body.String())
 	}
 
+[[- if .Feature.CRUD ]]
 	created := request(router, http.MethodPost, "/api/posts",
 		`{"title":"Hello","content":"World"}`, token)
 	if created.Code != http.StatusCreated {
@@ -85,11 +86,13 @@ func TestDemoAppWiresEverything(t *testing.T) {
 	if mine.Code != http.StatusOK || !strings.Contains(mine.Body.String(), "Hello") {
 		t.Fatalf("mine = %d, %q", mine.Code, mine.Body.String())
 	}
-
+[[- end ]]
+[[- if .Feature.Files ]]
 	files := request(router, http.MethodGet, "/api/files", "", token)
 	if files.Code != http.StatusOK {
 		t.Fatalf("files = %d, %q", files.Code, files.Body.String())
 	}
+[[- end ]]
 }
 
 func TestSeedIsIdempotent(t *testing.T) {
@@ -114,6 +117,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 	}
 }
 
+[[- if .Feature.Swagger ]]
 func TestSwaggerDocsServed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := testConfig()
@@ -141,7 +145,14 @@ func TestSwaggerDocsServed(t *testing.T) {
 		t.Fatalf("swagger spec has no paths object: %#v", spec)
 	}
 	// Swagger 2.0 stores paths without the basePath prefix (basePath is "/api").
-	for _, want := range []string{"/auth/login", "/posts", "/files"} {
+	wantPaths := []string{"/auth/login"}
+[[- if .Feature.CRUD ]]
+	wantPaths = append(wantPaths, "/posts")
+[[- end ]]
+[[- if .Feature.Files ]]
+	wantPaths = append(wantPaths, "/files")
+[[- end ]]
+	for _, want := range wantPaths {
 		if _, exists := paths[want]; !exists {
 			keys := make([]string, 0, len(paths))
 			for k := range paths {
@@ -168,3 +179,4 @@ func TestSwaggerDocsServed(t *testing.T) {
 		t.Errorf("index.html does not look like Swagger UI: %q", ui.Body.String())
 	}
 }
+[[- end ]]

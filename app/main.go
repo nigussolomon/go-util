@@ -57,7 +57,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("go-util demo listening", "port", cfg.Port, "env", cfg.AppEnv)
+		slog.Info("go-util-demo listening", "port", cfg.Port, "env", cfg.AppEnv)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}

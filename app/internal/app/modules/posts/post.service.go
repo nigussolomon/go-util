@@ -10,12 +10,12 @@ import (
 
 // Service is the go-crud service for Post. Keeping the alias here means the
 // controller and route files don't repeat the generic type arguments.
-type Service = gocrud.Service[model.Post, model.CreatePostDTO, model.UpdatePostDTO]
+type Service = gocrud.Service[model.Post, CreatePostDTO, UpdatePostDTO]
 
 // NewService wires the generic go-crud service for Post, including ownership,
 // author relation, status pipeline, and approval pipeline.
 func NewService(db *gorm.DB, auditSvc *gocrud.AuditService) *Service {
-	service := gocrud.New[model.Post, model.CreatePostDTO, model.UpdatePostDTO](db, gocrud.Options[model.Post]{
+	service := gocrud.New[model.Post, CreatePostDTO, UpdatePostDTO](db, gocrud.Options[model.Post]{
 		AllowedFilters:             []string{"title", "authorId", "status"},
 		AllowedSortFields:          []string{"createdAt", "title"},
 		UserOwnershipField:         "authorId",

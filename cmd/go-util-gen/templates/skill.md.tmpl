@@ -25,18 +25,32 @@ The split exists so adding a feature never grows `app.go`: services are built in
 `registry.go`, HTTP surface lives in `internal/routes/`, and library-specific
 options live in `util-config/`.
 
+## Local development services
+
+Use `./run.sh` (or `make run`) for local development: it loads `.env`, starts
+Compose, builds the API, and auto-restarts on source changes when `APP_ENV=dev`.
+
+`docker-compose.yml` is generated when the project has a Postgres database or
+object storage. `make dev-up` starts it, `dev-down` stops it, `dev-logs` tails it,
+and `dev-reset` recreates the local database. Optional services are behind
+profiles: `docker compose --profile tools up -d` (Adminer) and
+`docker compose --profile mail up -d` (mail catcher). Copy `.env.example` to
+`.env` before starting — Compose reads it automatically.
+
 ## Rules (do not break these)
 
 1. **Never construct services in `app.go`.** Add construction to `registry.go`.
 2. **Never put routes in a controller or service file.** Add a file under
    `internal/routes/` and call it from `routes.Register`.
-3. **Never import `internal/routes` from `internal/app/modules/<name>`.** Modules
+3. **DTOs live in `<module>.dto.go`** inside the module folder — never in the
+   controller or service file. Run `make zod` to generate frontend Zod schemas.
+4. **Never import `internal/routes` from `internal/app/modules/<name>`.** Modules
    must not import `routes` or `app` — that creates an import cycle. Pass data via
    `routes.Deps`.
-4. **Keep swagger annotations in the controller file**, not the route file.
-5. **Library wiring goes in `util-config/config_<lib>.go`** and is exported for
+5. **Keep swagger annotations in the controller file**, not the route file.
+6. **Library wiring goes in `util-config/config_<lib>.go`** and is exported for
    `registry.go` to call.
-6. **Do not hand-edit generated files that come from tooling**: `go.sum` (`go mod
+7. **Do not hand-edit generated files that come from tooling**: `go.sum` (`go mod
    tidy`) and `docs/docs.go` (`make swagger`).
 
 ## Adding a new module (recipe)
@@ -55,10 +69,11 @@ options live in `util-config/`.
 ## Feature set of this project
 
 - auth: yes (go-auth)
+- crud library: yes (go-crud, ready to use)
 [[- if .Feature.CRUD ]]
-- crud: yes (posts module)
-{{- else }}
-- crud: no
+- example entity: yes (posts module)
+[[- else ]]
+- example entity: none
 [[- end ]]
 [[- if .Feature.Files ]]
 - files: yes (go-file)
