@@ -5,7 +5,7 @@ import {
   Loader2, Lock, Plus, RefreshCw, Save, Shield, SlidersHorizontal, Sparkles,
   Trash2, X,
 } from 'lucide-react'
-import { api, describeApiError, type Pipe } from '../api/client'
+import { api, describeApiError, type Pipe, type ProjectInfo } from '../api/client'
 import Dropdown from './Dropdown'
 import { useToast } from './Toast'
 import {
@@ -19,6 +19,8 @@ interface Props {
   mode: 'create' | 'edit'
   pipeId?: string
   initial?: any
+  projects?: ProjectInfo[]
+  currentProjectId?: string
   onSaved: (pipe: Pipe) => void
   onCancel: () => void
 }
@@ -91,7 +93,9 @@ function CheckBox({ label, checked, onChange }: { label: string; checked: boolea
   )
 }
 
-export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCancel }: Props) {
+export default function DefinitionWizard({
+  mode, pipeId, initial, projects = [], currentProjectId = '', onSaved, onCancel,
+}: Props) {
   const { notify } = useToast()
   const transformListId = useId()
   const [m, setM] = useState<FormModel>(() => (initial ? fromDefinition(initial) : defaultModel()))
@@ -104,6 +108,7 @@ export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCan
   const [showReviewJson, setShowReviewJson] = useState(false)
   const [expandedRow, setExpandedRow] = useState<number | null>(null)
   const [copiedPreview, setCopiedPreview] = useState(false)
+  const [projectId, setProjectId] = useState(currentProjectId)
 
   // Mode toggles for DB & CSV so mutually exclusive fields don't clutter the screen.
   const [dbConnMode, setDbConnMode] = useState<'dsn' | 'params'>(() =>
@@ -455,7 +460,10 @@ export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCan
       const pipe = mode === 'create'
         ? await api.upload(payload)
         : await api.updateDefinition(pipeId!, payload)
-      onSaved(pipe)
+      const assigned = (projectId || mode === 'edit')
+        ? await api.assignPipe(pipe.ID, projectId)
+        : pipe
+      onSaved(assigned)
     } catch (e) {
       setError(describeApiError(e))
     } finally {
@@ -1477,6 +1485,19 @@ export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCan
             {/* ==================== STEP 4: REVIEW & SAVE ==================== */}
             {step === 4 && (
               <>
+                <div className="wz-grid" style={{ marginBottom: '16px' }}>
+                  <Dropdown
+                    label="Project (optional)"
+                    ariaLabel="Project"
+                    value={projectId}
+                    options={[
+                      { value: '', label: 'Ungrouped' },
+                      ...projects.map((project) => ({ value: project.ID, label: project.Name })),
+                    ]}
+                    onChange={setProjectId}
+                    help="Group this pipe with others in a project."
+                  />
+                </div>
                 <div className="review-flow">
                   <div className="review-node">
                     <span className="meta-label">Source</span>

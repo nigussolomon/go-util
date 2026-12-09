@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertCircle, Check, Copy, Loader2, Pencil } from 'lucide-react'
-import { api, describeApiError, type Pipe } from '../api/client'
+import { api, describeApiError, type Pipe, type ProjectInfo } from '../api/client'
 import DefinitionWizard from './DefinitionWizard'
 import { useToast } from './Toast'
 
 interface Props {
   pipeId: string
+  projects?: ProjectInfo[]
+  currentProjectId?: string
   onUpdated?: (pipe: Pipe) => void
 }
 
-export default function DefinitionView({ pipeId, onUpdated }: Props) {
+export default function DefinitionView({ pipeId, projects = [], currentProjectId = '', onUpdated }: Props) {
   const { notify } = useToast()
   const [def, setDef] = useState<any>(null)
   const [text, setText] = useState('')
@@ -67,6 +69,8 @@ export default function DefinitionView({ pipeId, onUpdated }: Props) {
         mode="edit"
         pipeId={pipeId}
         initial={def}
+        projects={projects}
+        currentProjectId={currentProjectId}
         onSaved={(pipe) => {
           onUpdated?.(pipe)
           setEditing(false)

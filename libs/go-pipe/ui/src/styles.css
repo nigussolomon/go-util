@@ -2193,3 +2193,75 @@ pre.query-json { max-height: 540px; }
   .fm-arrow { display: none; }
   .fm-drawer { padding-left: 14px; }
 }
+
+/* ==========================================================================
+   Projects — grouping pipes in the control plane
+   ========================================================================== */
+/* Header project dropdown on the pipe detail page. */
+.project-select { width: 180px; flex: 0 0 auto; }
+
+/* Header: keep the title and its description tightly aligned. */
+.page-header .page-title-block h2,
+.page-header .page-title-block p { margin: 0; }
+
+.color-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.color-dot:hover:not(:disabled) { background: inherit; border: 0; }
+.color-dot.active {
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 3px var(--text-primary);
+}
+.project-create {
+  padding: 16px;
+  margin-bottom: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.project-create .wz-grid { margin-bottom: 0; }
+.project-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.project-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.project-card:hover { border-color: var(--border-strong); }
+.project-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.project-info .link {
+  align-self: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.project-info .muted { font-size: 12.5px; }

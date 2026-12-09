@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Database, Layers, Plus, Search, Terminal, Workflow, X } from 'lucide-react'
-import type { Pipe } from '../api/client'
+import { Database, FolderKanban, Layers, Plus, Search, Terminal, Workflow, X } from 'lucide-react'
+import type { Pipe, ProjectInfo } from '../api/client'
 
 interface Props {
   pipes: Pipe[]
   selectedId: string | null
-  view: 'list' | 'new' | 'detail' | 'tables' | 'query'
+  view: 'list' | 'new' | 'detail' | 'tables' | 'query' | 'projects'
+  projects: ProjectInfo[]
+  activeProjectId: string | null
   mobileOpen: boolean
   onCloseMobile: () => void
   onPipes: () => void
@@ -13,11 +15,13 @@ interface Props {
   onSelect: (id: string) => void
   onTables: () => void
   onQuery: () => void
+  onProjects: () => void
+  onSelectProject: (id: string) => void
 }
 
 export default function Sidebar({
   pipes, selectedId, view, mobileOpen, onCloseMobile,
-  onPipes, onNew, onSelect, onTables, onQuery,
+  onPipes, onNew, onSelect, onTables, onQuery, projects, activeProjectId, onProjects, onSelectProject,
 }: Props) {
   const [filter, setFilter] = useState('')
 
@@ -77,6 +81,25 @@ export default function Sidebar({
             <Plus size={15} strokeWidth={1.85} />
             <span className="nav-label">New pipe</span>
           </button>
+
+          <div className="sidebar-section">Projects</div>
+          <button type="button" className={view === 'projects' ? 'active' : ''} onClick={() => nav(onProjects)}>
+            <FolderKanban size={15} strokeWidth={1.85} />
+            <span className="nav-label">Manage projects</span>
+          </button>
+          {projects.map((project) => (
+            <button
+              type="button"
+              key={project.ID}
+              className={activeProjectId === project.ID && view === 'list' ? 'active' : ''}
+              onClick={() => nav(() => onSelectProject(project.ID))}
+              title={project.Name}
+            >
+              <span className="color-dot" style={{ background: project.Color || '#62666d' }} aria-hidden="true" />
+              <span className="nav-label">{project.Name}</span>
+              <span className="sidebar-count">{project.PipeCount}</span>
+            </button>
+          ))}
 
           <div className="sidebar-section">Data Explorer</div>
           <button type="button" className={view === 'tables' ? 'active' : ''} onClick={() => nav(onTables)}>

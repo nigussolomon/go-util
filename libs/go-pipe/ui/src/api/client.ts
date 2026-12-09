@@ -6,6 +6,15 @@ export interface Pipe {
   Name: string
   Version: number
   Status: string
+  ProjectID?: string
+}
+
+export interface ProjectInfo {
+  ID: string
+  Name: string
+  Description: string
+  Color: string
+  PipeCount: number
 }
 
 export interface RunCounts {
@@ -223,6 +232,22 @@ export const api = {
     request<void>(`/${encodeURIComponent(id)}/secrets/${encodeURIComponent(key)}`, {
       method: 'DELETE',
     }),
+
+  listProjects: () => request<{ projects: ProjectInfo[] }>('/projects', {}, { base: dataBase() }),
+  createProject: (name: string, description: string, color: string) =>
+    request<ProjectInfo>('/projects', {
+      method: 'POST', body: JSON.stringify({ name, description, color }),
+    }, { base: dataBase() }),
+  updateProject: (id: string, name: string, description: string, color: string) =>
+    request<ProjectInfo>(`/projects/${encodeURIComponent(id)}`, {
+      method: 'PUT', body: JSON.stringify({ name, description, color }),
+    }, { base: dataBase() }),
+  deleteProject: (id: string) =>
+    request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }, { base: dataBase() }),
+  assignPipe: (pipeId: string, projectId: string) =>
+    request<Pipe>(`/pipes/${encodeURIComponent(pipeId)}/project`, {
+      method: 'PUT', body: JSON.stringify({ projectId }),
+    }, { base: dataBase() }),
 
   listTables: () => request<{ tables: TableInfo[] }>('/data/tables', {}, { base: dataBase() }),
   tableSchema: (table: string) =>

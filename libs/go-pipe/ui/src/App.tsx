@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import {
   api, describeApiError, loadAuthToken, setAuthToken, setUnauthorizedHandler,
-  type AuthUser, type Pipe,
+  type AuthUser, type Pipe, type ProjectInfo,
 } from './api/client'
 import LoginPage from './components/LoginPage'
 import Topbar, { type Crumb } from './components/Topbar'
@@ -18,6 +18,8 @@ import DefinitionView from './components/DefinitionView'
 import RunControl from './components/RunControl'
 import Audit from './components/Audit'
 import Secrets from './components/Secrets'
+import ProjectsView from './components/ProjectsView'
+import Dropdown from './components/Dropdown'
 
 type View =
   | { kind: 'list' }
@@ -25,6 +27,7 @@ type View =
   | { kind: 'detail'; id: string }
   | { kind: 'tables' }
   | { kind: 'query' }
+  | { kind: 'projects' }
 
 type DetailTab = 'run' | 'definition' | 'audit' | 'secrets'
 type AuthState = 'checking' | 'in' | 'out'
@@ -47,6 +50,7 @@ function parseHash(): { view: View; tab: DetailTab } {
   const parts = raw.split('/').filter(Boolean)
   if (parts[0] === 'tables') return { view: { kind: 'tables' }, tab: 'run' }
   if (parts[0] === 'query') return { view: { kind: 'query' }, tab: 'run' }
+  if (parts[0] === 'projects') return { view: { kind: 'projects' }, tab: 'run' }
   if (parts[0] === 'pipes' && parts[1] === 'new') return { view: { kind: 'new' }, tab: 'run' }
   if (parts[0] === 'pipes' && parts[1]) {
     const t = parts[2]
@@ -64,6 +68,7 @@ function toHash(view: View, tab: DetailTab): string {
     case 'detail': return `#/pipes/${encodeURIComponent(view.id)}/${tab}`
     case 'tables': return '#/tables'
     case 'query': return '#/query'
+    case 'projects': return '#/projects'
   }
 }
 
@@ -82,6 +87,8 @@ function AppShell() {
   const [view, setView] = useState<View>(initialRoute.view)
   const [tab, setTab] = useState<DetailTab>(initialRoute.tab)
   const [pipes, setPipes] = useState<Pipe[]>([])
+  const [projects, setProjects] = useState<ProjectInfo[]>([])
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const [pipe, setPipe] = useState<Pipe | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [querySeed, setQuerySeed] = useState('')
@@ -147,7 +154,10 @@ function AppShell() {
     setRefreshing(true)
     setError(null)
     api.listPipes()
-      .then((result) => setPipes(result.pipes))
+      .then((result) => {
+        setPipes(result.pipes)
+        api.listProjects().then((res) => setProjects(res.projects)).catch(() => {})
+      })
       .catch((err: unknown) => setError(describeApiError(err)))
       .finally(() => {
         setLoading(false)
@@ -228,6 +238,8 @@ function AppShell() {
         return [{ label: 'Data Explorer' }, { label: 'Tables' }]
       case 'query':
         return [{ label: 'Data Explorer' }, { label: 'SQL Console' }]
+      case 'projects':
+        return [{ label: 'Projects' }]
     }
   }, [view, pipe, tab])
 
@@ -268,6 +280,13 @@ function AppShell() {
           onSelect={selectPipe}
           onTables={() => { setError(null); setView({ kind: 'tables' }) }}
           onQuery={() => { setError(null); setView({ kind: 'query' }) }}
+          projects={projects}
+          activeProjectId={activeProjectId}
+          onProjects={() => { setError(null); setView({ kind: 'projects' }) }}
+          onSelectProject={(id) => {
+            setActiveProjectId(id)
+            setView({ kind: 'list' })
+          }}
         />
 
         <main className="content">
@@ -287,7 +306,12 @@ function AppShell() {
               </div>
             )}
 
-            {view.kind === 'tables' ? (
+            {view.kind === 'projects' ? (
+              <ProjectsView onSelectProject={(id) => {
+                setActiveProjectId(id)
+                setView({ kind: 'list' })
+              }} />
+            ) : view.kind === 'tables' ? (
               <TablesView
                 onQueryTable={(table) => {
                   setQuerySeed(`SELECT * FROM "${table}" LIMIT 100`)
@@ -299,6 +323,7 @@ function AppShell() {
             ) : view.kind === 'new' ? (
               <DefinitionWizard
                 mode="create"
+                projects={projects}
                 onSaved={onRegistered}
                 onCancel={() => setView({ kind: 'list' })}
               />
@@ -317,6 +342,20 @@ function AppShell() {
                       </div>
                       <p className="page-subtitle mono">{pipe.ID}</p>
                     </div>
+                    <Dropdown
+                      ariaLabel="Project"
+                      className="project-select"
+                      value={pipe.ProjectID || ''}
+                      options={[
+                        { value: '', label: 'Ungrouped' },
+                        ...projects.map((project) => ({ value: project.ID, label: project.Name })),
+                      ]}
+                      onChange={(projectId) => {
+                        api.assignPipe(pipe.ID, projectId)
+                          .then((updated) => { setPipe(updated); refresh() })
+                          .catch((err: unknown) => setError(describeApiError(err)))
+                      }}
+                    />
                   </div>
 
                   <nav className="cf-tabs" aria-label="Pipe sections">
@@ -339,7 +378,14 @@ function AppShell() {
                   </nav>
 
                   {tab === 'run' && <RunControl pipe={pipe} onPipeChanged={onPipeChanged} />}
-                  {tab === 'definition' && <DefinitionView pipeId={pipe.ID} onUpdated={onPipeChanged} />}
+                  {tab === 'definition' && (
+                    <DefinitionView
+                      pipeId={pipe.ID}
+                      projects={projects}
+                      currentProjectId={pipe.ProjectID || ''}
+                      onUpdated={onPipeChanged}
+                    />
+                  )}
                   {tab === 'audit' && <Audit pipeId={pipe.ID} />}
                   {tab === 'secrets' && <Secrets pipeId={pipe.ID} />}
                 </>
@@ -356,7 +402,7 @@ function AppShell() {
               </div>
             ) : (
               <Pipes
-                pipes={pipes}
+                pipes={activeProjectId ? pipes.filter((p) => p.ProjectID === activeProjectId) : pipes}
                 refreshing={refreshing}
                 onRefresh={refresh}
                 onSelect={selectPipe}
