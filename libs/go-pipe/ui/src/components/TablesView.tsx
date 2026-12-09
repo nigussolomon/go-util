@@ -4,13 +4,14 @@ import {
   Database, Loader2, RefreshCw, Search, Terminal, X,
 } from 'lucide-react'
 import {
-  api, describeApiError, type ColumnInfo, type QueryResult, type TableInfo,
+  api, describeApiError, type ColumnInfo, type Pipe, type QueryResult, type TableInfo,
 } from '../api/client'
 import Dropdown from './Dropdown'
 import { useToast } from './Toast'
 
 interface Props {
   onQueryTable: (table: string) => void
+  pipeId?: string
 }
 
 function formatCell(v: any): string {
@@ -25,7 +26,7 @@ function formatCellPretty(v: any): string {
   return String(v)
 }
 
-export default function TablesView({ onQueryTable }: Props) {
+export default function TablesView({ onQueryTable, pipeId }: Props) {
   const { notify } = useToast()
   const [tables, setTables] = useState<TableInfo[]>([])
   const [tableFilter, setTableFilter] = useState('')
@@ -41,35 +42,49 @@ export default function TablesView({ onQueryTable }: Props) {
   const [loadingRows, setLoadingRows] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [inspected, setInspected] = useState<{ col: string; value: any } | null>(null)
+  const [pipes, setPipes] = useState<Pipe[]>([])
+  const [scope, setScope] = useState(pipeId || '')
+  const [loadedScope, setLoadedScope] = useState('')
+
+  useEffect(() => { setScope(pipeId || '') }, [pipeId])
+  useEffect(() => {
+    // A table from the previous namespace does not exist in the new one.
+    setSelected('')
+    setColumns([])
+    setResult(null)
+  }, [scope])
+  useEffect(() => {
+    api.listPipes().then((res) => setPipes(res.pipes)).catch(() => {})
+  }, [])
 
   const loadTables = useCallback(() => {
     setLoading(true)
     setError(null)
-    api.listTables()
+    api.listTables(scope)
       .then((res) => {
         setTables(res.tables)
         setSelected((prev) => (prev && res.tables.some((t) => t.name === prev) ? prev : res.tables[0]?.name ?? ''))
       })
       .catch((e: unknown) => setError(describeApiError(e)))
-      .finally(() => setLoading(false))
-  }, [])
+      .finally(() => { setLoadedScope(scope); setLoading(false) })
+  }, [scope])
 
   useEffect(() => { loadTables() }, [loadTables])
 
   useEffect(() => {
-    if (!selected) { setColumns([]); setResult(null); return }
+    if (!selected || loadedScope !== scope) { setColumns([]); setResult(null); return }
     let active = true
     setLoadingRows(true)
     setError(null)
     setInspected(null)
     Promise.all([
-      api.tableSchema(selected).then((res) => { if (active) setColumns(res.columns) }),
-      api.tableRows(selected, limit, offset, orderBy, order).then((res) => { if (active) setResult(res) }),
+      api.tableSchema(selected, scope).then((res) => { if (active) setColumns(res.columns || []) }),
+      api.tableRows(selected, limit, offset, orderBy, order, scope).then((res) => { if (active) setResult(res || null) }),
     ])
       .catch((e: unknown) => { if (active) setError(describeApiError(e)) })
       .finally(() => { if (active) setLoadingRows(false) })
     return () => { active = false }
-  }, [selected, limit, offset, orderBy, order])
+  }, [selected, limit, offset, orderBy, order, scope, loadedScope])
 
   const filteredTables = useMemo(() => {
     const q = tableFilter.trim().toLowerCase()
@@ -105,10 +120,22 @@ export default function TablesView({ onQueryTable }: Props) {
           </div>
           <p className="page-subtitle">Read-only explorer for the disposable landing database.</p>
         </div>
-        <button type="button" className="secondary" onClick={loadTables} disabled={loading}>
-          <RefreshCw size={14} className={loading ? 'spin' : ''} />
-          <span>Refresh</span>
-        </button>
+        <div className="row">
+          <Dropdown
+            ariaLabel="Table namespace"
+            value={scope}
+            options={[
+              { value: '', label: 'Shared data plane' },
+              ...pipes.map((p) => ({ value: p.ID, label: p.Name })),
+            ]}
+            onChange={setScope}
+            className="namespace-select"
+          />
+          <button type="button" className="secondary" onClick={loadTables} disabled={loading}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {error && (

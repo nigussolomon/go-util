@@ -2,11 +2,13 @@ import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   AlertCircle, Braces, Check, Copy, Database, Download, Loader2, Play, Table2, Trash2, X,
 } from 'lucide-react'
-import { api, describeApiError, type QueryResult, type TableInfo } from '../api/client'
+import { api, describeApiError, type Pipe, type QueryResult, type TableInfo } from '../api/client'
 import { useToast } from './Toast'
+import Dropdown from './Dropdown'
 
 interface Props {
   initialSql?: string
+  pipeId?: string
 }
 
 const HISTORY_KEY = 'gopipe.queries'
@@ -32,7 +34,7 @@ function formatCell(v: any): string {
   return String(v)
 }
 
-export default function QueryConsole({ initialSql }: Props) {
+export default function QueryConsole({ initialSql, pipeId }: Props) {
   const { notify } = useToast()
   const [sql, setSql] = useState(initialSql || '')
   const [tables, setTables] = useState<TableInfo[]>([])
@@ -42,6 +44,13 @@ export default function QueryConsole({ initialSql }: Props) {
   const [view, setView] = useState<'grid' | 'json'>('grid')
   const [history, setHistory] = useState<string[]>(loadHistory)
   const [copied, setCopied] = useState(false)
+  const [pipes, setPipes] = useState<Pipe[]>([])
+  const [scope, setScope] = useState(pipeId || '')
+
+  useEffect(() => { setScope(pipeId || '') }, [pipeId])
+  useEffect(() => {
+    api.listPipes().then((res) => setPipes(res.pipes)).catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (initialSql) setSql(initialSql)
@@ -49,7 +58,7 @@ export default function QueryConsole({ initialSql }: Props) {
 
   useEffect(() => {
     let active = true
-    api.listTables()
+    api.listTables(scope)
       .then((res) => {
         if (!active) return
         setTables(res.tables)
@@ -60,7 +69,7 @@ export default function QueryConsole({ initialSql }: Props) {
       .catch(() => { /* optional convenience */ })
     return () => { active = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [scope])
 
   function remember(statement: string) {
     const next = [statement, ...history.filter((h) => h !== statement)].slice(0, 10)
@@ -79,7 +88,7 @@ export default function QueryConsole({ initialSql }: Props) {
     setBusy(true)
     setError(null)
     try {
-      const res = await api.runQuery(sql)
+      const res = await api.runQuery(sql, scope)
       setResult(res)
       remember(sql.trim())
     } catch (e) {
@@ -137,10 +146,22 @@ export default function QueryConsole({ initialSql }: Props) {
           <h1 className="page-title">SQL console</h1>
           <p className="page-subtitle">Run read-only SELECT queries against the landing database.</p>
         </div>
-        <button type="button" className="primary" disabled={busy || !sql.trim()} onClick={run}>
-          {busy ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
-          <span>{busy ? 'Running…' : 'Run query'}</span>
-        </button>
+        <div className="row">
+          <Dropdown
+            ariaLabel="Query namespace"
+            value={scope}
+            options={[
+              { value: '', label: 'Shared data plane' },
+              ...pipes.map((p) => ({ value: p.ID, label: p.Name })),
+            ]}
+            onChange={setScope}
+            className="namespace-select"
+          />
+          <button type="button" className="primary" disabled={busy || !sql.trim()} onClick={run}>
+            {busy ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
+            <span>{busy ? 'Running…' : 'Run query'}</span>
+          </button>
+        </div>
       </div>
 
       {error && (

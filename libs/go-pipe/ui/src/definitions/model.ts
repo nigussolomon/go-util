@@ -69,10 +69,11 @@ export interface StageRow {
   select: string
 }
 
-export interface FormModel {
-  version: number
-  name: string
-  description: string
+// PerStreamFields is everything the wizard edits for one source. When a pipe has
+// multiple streams, the guided form edits the active stream's snapshot and every
+// step (source, fields, preprocessing, policy) switches with it.
+export interface PerStreamFields {
+  streamName: string
   sourceType: string
   authType: string
   authRef: string
@@ -100,6 +101,8 @@ export interface FormModel {
   bucket: string
   objectKey: string
   path: string
+  csvFiles: string
+  csvMode: string
   delimiter: string
   hasHeader: boolean
   encoding: string
@@ -119,6 +122,8 @@ export interface FormModel {
   identityLocal: string
   strictUnknownFields: boolean
   mapping: MapRow[]
+  references: string
+  orphans: string
   encryptionOn: boolean
   encryptionKeyRef: string
   encryptionFields: string
@@ -127,6 +132,16 @@ export interface FormModel {
   hashKeyRef: string
   retryMaxAttempts: string
   retryBackoff: string
+}
+
+export interface FormModel extends PerStreamFields {
+  version: number
+  name: string
+  description: string
+  multiStream: boolean
+  streams: PerStreamFields[]
+  activeStream: number
+  pseudonym: Obj[]
 }
 
 export interface ValidationIssue {
@@ -194,6 +209,14 @@ export function defaultModel(): FormModel {
     version: 1,
     name: '',
     description: '',
+    multiStream: false,
+    streams: [],
+    activeStream: 0,
+    streamName: '',
+    csvFiles: '',
+    csvMode: '',
+    references: '',
+    orphans: 'tolerate',
     sourceType: 'rest',
     authType: 'apikey',
     authRef: '',
@@ -248,6 +271,7 @@ export function defaultModel(): FormModel {
     hashKeyRef: '',
     retryMaxAttempts: '3',
     retryBackoff: 'exponential',
+    pseudonym: [],
   }
 }
 
@@ -453,6 +477,67 @@ export function validateModel(m: FormModel): ValidationIssue[] {
   return issues
 }
 
+// captureStream snapshots every per-stream field from the form so switching
+// streams never loses work. applyStream restores that snapshot into the form.
+export function captureStream(m: FormModel): PerStreamFields {
+  return {
+    streamName: m.streamName,
+    sourceType: m.sourceType, authType: m.authType, authRef: m.authRef,
+    username: m.username, clientId: m.clientId, clientSecretRef: m.clientSecretRef,
+    tokenUrl: m.tokenUrl, scope: m.scope, header: m.header, algorithm: m.algorithm,
+    signHeader: m.signHeader, certRef: m.certRef, keyRef: m.keyRef, caRef: m.caRef,
+    baseUrl: m.baseUrl, allowedHosts: m.allowedHosts, driver: m.driver,
+    dsnRef: m.dsnRef, host: m.host, port: m.port, dbname: m.dbname, user: m.user,
+    passRef: m.passRef, sslMode: m.sslMode, bucket: m.bucket, objectKey: m.objectKey,
+    path: m.path, csvFiles: m.csvFiles, csvMode: m.csvMode, delimiter: m.delimiter,
+    hasHeader: m.hasHeader, encoding: m.encoding, resource: m.resource, query: m.query,
+    table: m.table, pagination: m.pagination, pageSize: m.pageSize,
+    cursorHeader: m.cursorHeader, cursorField: m.cursorField, recordsPath: m.recordsPath,
+    totalField: m.totalField, schema: m.schema, stages: m.stages,
+    targetTable: m.targetTable, identityRemote: m.identityRemote,
+    identityLocal: m.identityLocal, strictUnknownFields: m.strictUnknownFields,
+    mapping: m.mapping, references: m.references, orphans: m.orphans,
+    encryptionOn: m.encryptionOn, encryptionKeyRef: m.encryptionKeyRef,
+    encryptionFields: m.encryptionFields, recordLevelSuccess: m.recordLevelSuccess,
+    hashIdentifiers: m.hashIdentifiers, hashKeyRef: m.hashKeyRef,
+    retryMaxAttempts: m.retryMaxAttempts, retryBackoff: m.retryBackoff,
+  }
+}
+
+export function applyStream(m: FormModel, s: PerStreamFields): FormModel {
+  return { ...m, ...s }
+}
+
+export function parseReferences(v: string): Obj[] {
+  return splitList(v).map((part) => {
+    const [table = '', key = '', parentKey = ''] = part.split(':').map((x) => x.trim())
+    const ref: Obj = { table, key }
+    if (parentKey) ref.parentKey = parentKey
+    return ref
+  }).filter((r) => r.table && r.key)
+}
+
+export function referencesString(refs: any): string {
+  return arr(refs).map((r) => {
+    const o = obj(r)
+    return [o.table, o.key, o.parentKey].filter(Boolean).map(str).join(':')
+  }).filter(Boolean).join(', ')
+}
+
+function streamToForm(stream: Obj, root: Obj): PerStreamFields {
+  const synthetic: Obj = {
+    version: 1,
+    name: str(stream.name),
+    source: obj(stream.source),
+    schema: obj(stream.schema),
+    mapping: obj(stream.mapping),
+    policy: Object.keys(obj(stream.policy)).length ? obj(stream.policy) : obj(root.policy),
+    pipeline: obj(stream.pipeline),
+  }
+  const fm = fromDefinition(synthetic)
+  return { ...captureStream(fm), streamName: str(stream.name) }
+}
+
 export function fromDefinition(def: Obj): FormModel {
   const m = defaultModel()
   const source = obj(def.source)
@@ -498,6 +583,8 @@ export function fromDefinition(def: Obj): FormModel {
   m.bucket = str(conn.bucket)
   m.objectKey = str(conn.key)
   m.path = str(conn.path)
+  m.csvFiles = arr(conn.files).map(str).join(', ')
+  m.csvMode = str(conn.mode)
   m.delimiter = str(conn.delimiter)
   m.hasHeader = bool(conn.hasHeader)
   m.encoding = str(conn.encoding)
@@ -510,6 +597,9 @@ export function fromDefinition(def: Obj): FormModel {
   m.cursorField = str(pull.cursorField)
   m.recordsPath = str(pull.recordsPath)
   m.totalField = str(pull.totalField)
+  m.references = referencesString(obj(mapping).references)
+  m.orphans = str(def.orphans) || 'tolerate'
+  m.streamName = str(def.name)
 
   m.schema = arr(schema.fields).map((f: any) => {
     const field = obj(f)
@@ -582,6 +672,13 @@ export function fromDefinition(def: Obj): FormModel {
   m.hashKeyRef = str(audit.hashKeyRef)
   m.retryMaxAttempts = intStr(retry.maxAttempts)
   m.retryBackoff = str(retry.backoff) || 'exponential'
+  m.pseudonym = arr(policy.pseudonym)
+  if (arr(def.streams).length > 0) {
+    m.multiStream = true
+    m.streams = arr(def.streams).map((raw) => streamToForm(obj(raw), def))
+    m.activeStream = 0
+    Object.assign(m, m.streams[0])
+  }
   return m
 }
 
@@ -630,7 +727,7 @@ function serializeStage(s: StageRow): Obj {
 }
 
 // toDefinition emits the exact JSON shape ParseDefinition accepts.
-export function toDefinition(m: FormModel): Obj {
+function legacyDefinition(m: FormModel): Obj {
   const auth: Obj = {
     ref: m.authRef, type: m.authType, username: m.username,
     clientId: m.clientId, clientSecretRef: m.clientSecretRef,
@@ -645,6 +742,7 @@ export function toDefinition(m: FormModel): Obj {
     port: Number(m.port) || 0, dbname: m.dbname, user: m.user,
     passRef: m.passRef, sslMode: m.sslMode,
     bucket: m.bucket, key: m.objectKey, path: m.path,
+    files: splitList(m.csvFiles), mode: m.csvMode,
     delimiter: m.delimiter, hasHeader: m.hasHeader, encoding: m.encoding,
   }
   const pull: Obj = {
@@ -672,6 +770,7 @@ export function toDefinition(m: FormModel): Obj {
       fields: m.mapping.map((f) => ({
         remote: toFieldRef(f.remote), local: f.local, type: f.type, transform: f.transform,
       })),
+      references: parseReferences(m.references),
     },
     policy: {
       encryption: {
@@ -689,5 +788,38 @@ export function toDefinition(m: FormModel): Obj {
   if (m.stages.length > 0) {
     def.pipeline = { stages: m.stages.map(serializeStage) }
   }
+  return def
+}
+
+// toDefinition emits either the legacy single-source shape or a stream list.
+// Every stream is built from its own snapshot, so all steps stay per-source.
+export function toDefinition(m: FormModel): Obj {
+  const def = legacyDefinition(m)
+  if (m.multiStream && m.streams.length > 0) {
+    // Guided forms (including preprocessing helpers) edit the live flat fields
+    // directly, so always fold the active stream's current state into its
+    // snapshot before emitting the definition.
+    const streams = m.streams.map((stream, i) =>
+      i === m.activeStream ? captureStream(m) : stream,
+    )
+    def.streams = streams.map((stream) => {
+      const one = legacyDefinition(applyStream(m, stream))
+      const out: Obj = {
+        name: stream.streamName || one.name,
+        source: one.source,
+        schema: one.schema,
+        mapping: one.mapping,
+      }
+      if (one.pipeline) out.pipeline = one.pipeline
+      if (stream.orphans && stream.orphans !== 'tolerate') out.orphans = stream.orphans
+      return out
+    })
+    delete def.source
+    delete def.schema
+    delete def.mapping
+    delete def.pipeline
+    def.policy = { pseudonym: m.pseudonym }
+  }
+  if (m.pseudonym.length > 0) def.policy.pseudonym = m.pseudonym
   return def
 }

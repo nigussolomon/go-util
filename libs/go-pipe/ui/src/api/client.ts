@@ -157,6 +157,12 @@ function dataBase(): string {
   return authBase()
 }
 
+// Scope a data-explorer request to one pipe's namespace.
+function withPipe(path: string, pipeId?: string): string {
+  if (!pipeId) return path
+  return path + (path.includes('?') ? '&' : '?') + 'pipeId=' + encodeURIComponent(pipeId)
+}
+
 async function request<T>(suffix: string, init?: RequestInit, opts?: RequestOptions): Promise<T> {
   const response = await fetch(`${opts?.base ?? apiBase()}${suffix}`, {
     ...init,
@@ -249,16 +255,17 @@ export const api = {
       method: 'PUT', body: JSON.stringify({ projectId }),
     }, { base: dataBase() }),
 
-  listTables: () => request<{ tables: TableInfo[] }>('/data/tables', {}, { base: dataBase() }),
-  tableSchema: (table: string) =>
-    request<{ columns: ColumnInfo[] }>(`/data/tables/${encodeURIComponent(table)}/schema`, {}, { base: dataBase() }),
-  tableRows: (table: string, limit: number, offset: number, orderBy = '', order = '') =>
+  listTables: (pipeId?: string) =>
+    request<{ tables: TableInfo[] }>(withPipe('/data/tables', pipeId), {}, { base: dataBase() }),
+  tableSchema: (table: string, pipeId?: string) =>
+    request<{ columns: ColumnInfo[] }>(withPipe(`/data/tables/${encodeURIComponent(table)}/schema`, pipeId), {}, { base: dataBase() }),
+  tableRows: (table: string, limit: number, offset: number, orderBy = '', order = '', pipeId?: string) =>
     request<QueryResult>(
-      `/data/tables/${encodeURIComponent(table)}/rows?limit=${limit}&offset=${offset}&orderBy=${encodeURIComponent(orderBy)}&order=${encodeURIComponent(order)}`,
+      withPipe(`/data/tables/${encodeURIComponent(table)}/rows?limit=${limit}&offset=${offset}&orderBy=${encodeURIComponent(orderBy)}&order=${encodeURIComponent(order)}`, pipeId),
       {}, { base: dataBase() },
     ),
-  runQuery: (sql: string) =>
-    request<QueryResult>('/data/query', {
+  runQuery: (sql: string, pipeId?: string) =>
+    request<QueryResult>(withPipe('/data/query', pipeId), {
       method: 'POST', body: JSON.stringify({ sql }),
     }, { base: dataBase() }),
 }

@@ -313,13 +313,14 @@ function AppShell() {
               }} />
             ) : view.kind === 'tables' ? (
               <TablesView
+                pipeId={pipe?.ID}
                 onQueryTable={(table) => {
                   setQuerySeed(`SELECT * FROM "${table}" LIMIT 100`)
                   setView({ kind: 'query' })
                 }}
               />
             ) : view.kind === 'query' ? (
-              <QueryConsole key={querySeed} initialSql={querySeed} />
+              <QueryConsole key={querySeed} initialSql={querySeed} pipeId={pipe?.ID} />
             ) : view.kind === 'new' ? (
               <DefinitionWizard
                 mode="create"

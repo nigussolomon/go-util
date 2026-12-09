@@ -10,9 +10,10 @@ import Dropdown from './Dropdown'
 import { useToast } from './Toast'
 import {
   AGGREGATE_OPS, ANONYMIZE_STRATEGIES, defaultModel, defaultStage, FIELD_TYPES,
-  fromDefinition, GENERALIZE_BUCKETS, splitList, STAGE_TYPES, templateModel, toDefinition,
-  TRANSFORM_SUGGESTIONS, validateModel,
-  type AggregateRow, type AnonymizeFieldRow, type FormModel, type MapRow, type SchemaRow, type StageRow,
+  applyStream, captureStream, fromDefinition, GENERALIZE_BUCKETS, splitList, STAGE_TYPES,
+  templateModel, toDefinition, TRANSFORM_SUGGESTIONS, validateModel,
+  type AggregateRow, type AnonymizeFieldRow, type FormModel, type MapRow, type PerStreamFields,
+  type SchemaRow, type StageRow,
 } from '../definitions/model'
 
 interface Props {
@@ -110,6 +111,66 @@ export default function DefinitionWizard({
   const [copiedPreview, setCopiedPreview] = useState(false)
   const [projectId, setProjectId] = useState(currentProjectId)
 
+  // Every field edit also updates the active stream's snapshot, so switching
+  // streams (or saving) never loses another stream's configuration.
+  const set = (patch: Partial<FormModel>) => setM((prev) => {
+    const next = { ...prev, ...patch }
+    if (prev.multiStream && prev.streams.length > 0) {
+      const streams = [...prev.streams]
+      streams[prev.activeStream] = captureStream(next)
+      next.streams = streams
+    }
+    return next
+  })
+
+  function selectStream(index: number) {
+    setM((prev) => {
+      if (index === prev.activeStream) return prev
+      const streams = [...prev.streams]
+      streams[prev.activeStream] = captureStream(prev)
+      return applyStream({ ...prev, streams, activeStream: index }, streams[index])
+    })
+    setError(null)
+  }
+
+  function addStream() {
+    setM((prev) => {
+      const current = captureStream(prev)
+      const n = prev.streams.length + 1
+      const fresh: PerStreamFields = {
+        ...current,
+        streamName: `stream_${n}`,
+        targetTable: `${prev.targetTable || 'stg'}_${n}`,
+        schema: current.schema.map((f) => ({ ...f })),
+        mapping: current.mapping.map((f) => ({ ...f })),
+        stages: current.stages.map((s) => ({ ...s })),
+      }
+      const streams = prev.multiStream ? [...prev.streams] : []
+      if (prev.multiStream) streams[prev.activeStream] = current
+      else streams.push(current)
+      streams.push(fresh)
+      return applyStream(
+        { ...prev, multiStream: true, streams, activeStream: streams.length - 1 },
+        fresh,
+      )
+    })
+  }
+
+  function removeStream(index: number) {
+    setM((prev) => {
+      const fresh = [...prev.streams]
+      fresh[prev.activeStream] = captureStream(prev)
+      const streams = fresh.filter((_, i) => i !== index)
+      if (streams.length === 0) return { ...prev, multiStream: false, streams: [], activeStream: 0 }
+      const active = Math.min(prev.activeStream, streams.length - 1)
+      return applyStream({ ...prev, streams, activeStream: active }, streams[active])
+    })
+  }
+
+  function addPseudonym() {
+    set({ pseudonym: [...m.pseudonym, { name: '', keyRef: 'secret:ANON_KEY', fields: [] }] })
+  }
+
   // Mode toggles for DB & CSV so mutually exclusive fields don't clutter the screen.
   const [dbConnMode, setDbConnMode] = useState<'dsn' | 'params'>(() =>
     initial && !fromDefinition(initial).dsnRef && fromDefinition(initial).host ? 'params' : 'dsn',
@@ -122,7 +183,6 @@ export default function DefinitionWizard({
   )
 
   const fileRef = useRef<HTMLInputElement | null>(null)
-  const set = (patch: Partial<FormModel>) => setM((prev) => ({ ...prev, ...patch }))
 
   const preview = useMemo(() => JSON.stringify(toDefinition(m), null, 2), [m])
   const reviewKey = useMemo(() => {
@@ -134,6 +194,8 @@ export default function DefinitionWizard({
       .join(', ')
   }, [m.identityRemote, m.stages, m.mapping])
 
+  // The guided fields always describe the active stream, so validation applies
+  // normally whether the pipe has one source or several.
   const issues = useMemo(() => validateModel(m), [m])
 
   const issuesByStep = useMemo(() => {
@@ -586,6 +648,30 @@ export default function DefinitionWizard({
             })}
           </nav>
 
+          {m.multiStream && (
+            <div className="stream-bar">
+              <span className="stream-bar-label">Editing source</span>
+              <div className="stream-tabs">
+                {m.streams.map((stream, i) => (
+                  <div key={i} className={`stream-tab ${i === m.activeStream ? 'active' : ''}`}>
+                    <button type="button" onClick={() => selectStream(i)}>
+                      <span className="truncate">{stream.streamName || `Source ${i + 1}`}</span>
+                      <span className="muted mono">{stream.targetTable || '—'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-icon btn-sm"
+                      title="Remove source"
+                      onClick={() => removeStream(i)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="wz-body">
             {/* ==================== STEP 0: SOURCE & CONNECTION ==================== */}
             {step === 0 && (
@@ -610,6 +696,98 @@ export default function DefinitionWizard({
                       placeholder="Syncs customer directory from CRM API"
                     />
                   </div>
+                </div>
+
+                <div className="wz-section">
+                  <div className="wz-section-head">
+                    <h3>Sources</h3>
+                    <button type="button" className="secondary btn-sm" onClick={addStream}>
+                      <Plus size={13} /><span>Add source</span>
+                    </button>
+                  </div>
+                  <p className="wz-step-desc">
+                    Add a source for each endpoint, table, or CSV file. The source bar above the
+                    steps selects which source every remaining step edits.
+                  </p>
+                  {m.multiStream ? (
+                    <div className="wz-grid">
+                      <Field
+                        label="Source name"
+                        value={m.streamName}
+                        onChange={(v) => set({ streamName: v })}
+                        placeholder="profile"
+                      />
+                      <Field
+                        label="Landing table"
+                        value={m.targetTable}
+                        onChange={(v) => set({ targetTable: v })}
+                        placeholder="stg_profile"
+                      />
+                      <Select
+                        label="Orphans"
+                        value={m.orphans || 'tolerate'}
+                        onChange={(v) => set({ orphans: v })}
+                        options={['tolerate', 'flag', 'cascade']}
+                        help="What happens to child rows when a parent row is filtered out."
+                      />
+                    </div>
+                  ) : (
+                    <p className="muted" style={{ fontSize: '12.5px' }}>
+                      Single source — add a source to configure several in one pipe.
+                    </p>
+                  )}
+                </div>
+
+                <div className="wz-section">
+                  <div className="wz-section-head">
+                    <h3>Pseudonym domains</h3>
+                    <button type="button" className="secondary btn-sm" onClick={addPseudonym}>
+                      <Plus size={13} /><span>Add domain</span>
+                    </button>
+                  </div>
+                  <p className="wz-step-desc">
+                    Fields in one domain share a key, so the same value anonymizes identically
+                    across tables and joins keep working.
+                  </p>
+                  {m.pseudonym.length === 0 ? (
+                    <p className="muted" style={{ fontSize: '12.5px' }}>No pseudonym domains configured.</p>
+                  ) : (
+                    <div className="stream-list">
+                      {m.pseudonym.map((d, i) => (
+                        <div className="wz-subcard stream-card" key={i}>
+                          <div className="wz-grid">
+                            <Field
+                              label="Domain name"
+                              value={d.name || ''}
+                              onChange={(v) => set({ pseudonym: m.pseudonym.map((p, j) => (j === i ? { ...p, name: v } : p)) })}
+                              placeholder="profile_id"
+                            />
+                            <Field
+                              label="Key secret ref"
+                              value={d.keyRef || ''}
+                              onChange={(v) => set({ pseudonym: m.pseudonym.map((p, j) => (j === i ? { ...p, keyRef: v } : p)) })}
+                              placeholder="secret:ANON_KEY"
+                            />
+                            <Field
+                              label="Fields (stream.field, …)"
+                              value={(d.fields || []).join(', ')}
+                              onChange={(v) => set({
+                                pseudonym: m.pseudonym.map((p, j) => (j === i ? { ...p, fields: splitList(v) } : p)),
+                              })}
+                              placeholder="profile.id, order.profile_id"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            onClick={() => set({ pseudonym: m.pseudonym.filter((_, j) => j !== i) })}
+                          >
+                            <Trash2 size={13} /><span>Remove domain</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="wz-section">
@@ -851,7 +1029,23 @@ export default function DefinitionWizard({
                           </>
                         )}
                         {m.sourceType === 'csv' && (
-                          <Field label="Character encoding" value={m.encoding} onChange={(v) => set({ encoding: v })} placeholder="utf-8" />
+                          <>
+                            <Field
+                              label="Additional files (comma separated)"
+                              value={m.csvFiles}
+                              onChange={(v) => set({ csvFiles: v })}
+                              placeholder="/tmp/orders.csv, /tmp/invoices.csv"
+                              help="Leave empty to use the single path or object key above."
+                            />
+                            <Select
+                              label="File mode"
+                              value={m.csvMode || 'union'}
+                              onChange={(v) => set({ csvMode: v })}
+                              options={['union', 'split']}
+                              help="Union appends every file into one table; split creates one table per file."
+                            />
+                            <Field label="Character encoding" value={m.encoding} onChange={(v) => set({ encoding: v })} placeholder="utf-8" />
+                          </>
                         )}
                       </div>
                     )}
@@ -889,6 +1083,13 @@ export default function DefinitionWizard({
                         onChange={(v) => set({ strictUnknownFields: v })}
                       />
                     </div>
+                    <Field
+                      label="References (table:key:parentKey, …)"
+                      value={m.references}
+                      onChange={(v) => set({ references: v })}
+                      placeholder="profile:profile_id:external_id"
+                      help="Foreign keys to other sources in this pipe; used for joins and orphan handling."
+                    />
                   </div>
                 </div>
 
@@ -1498,6 +1699,25 @@ export default function DefinitionWizard({
                     help="Group this pipe with others in a project."
                   />
                 </div>
+                {m.multiStream && (
+                  <div className="review-sources">
+                    <div className="wz-section-head">
+                      <h3>Sources</h3>
+                      <span className="badge blue">{m.streams.length}</span>
+                    </div>
+                    {m.streams.map((s, i) => (
+                      <div className="review-source-row" key={i}>
+                        <strong>{s.streamName || `Source ${i + 1}`}</strong>
+                        <span className="badge orange">{s.sourceType}</span>
+                        <code className="mono muted">{s.targetTable || '—'}</code>
+                        <span className="muted">
+                          {s.schema.length} field{s.schema.length === 1 ? '' : 's'} → {s.mapping.length} column{s.mapping.length === 1 ? '' : 's'}
+                          {s.stages.length > 0 ? ` · ${s.stages.length} stage${s.stages.length === 1 ? '' : 's'}` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="review-flow">
                   <div className="review-node">
                     <span className="meta-label">Source</span>
