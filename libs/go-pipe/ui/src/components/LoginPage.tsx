@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import { AlertCircle, Eye, EyeOff, Loader2, Workflow } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff, Loader2, Moon, Sun, Workflow } from 'lucide-react'
 import { api, describeApiError, setAuthToken } from '../api/client'
 
 interface Props {
   onLogin: () => void
+  theme: 'light' | 'dark'
+  onToggleTheme: () => void
 }
 
-export default function LoginPage({ onLogin }: Props) {
+export default function LoginPage({ onLogin, theme, onToggleTheme }: Props) {
   const [email, setEmail] = useState('admin@example.com')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -30,15 +32,26 @@ export default function LoginPage({ onLogin }: Props) {
 
   return (
     <div className="login-shell">
+      <button
+        type="button"
+        className="btn-ghost btn-icon login-theme-btn"
+        onClick={onToggleTheme}
+        title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      >
+        {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+      </button>
+
       <form className="login-card" onSubmit={submit}>
         <div className="login-brand">
           <span className="brand-mark" aria-hidden="true">
-            <Workflow size={13} strokeWidth={2.2} />
+            <Workflow size={15} strokeWidth={2.2} />
           </span>
           <span>go-pipe</span>
         </div>
-        <h1>Sign in</h1>
-        <p className="muted">Log in to manage read-only data pipes.</p>
+
+        <h1>Sign in to console</h1>
+        <p className="login-subtitle">Manage read-only data pipelines, secrets, and landing tables.</p>
 
         <div className="field">
           <label htmlFor="login-email">Email</label>
@@ -59,6 +72,7 @@ export default function LoginPage({ onLogin }: Props) {
               id="login-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
+              placeholder="Enter password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

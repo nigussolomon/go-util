@@ -1,73 +1,135 @@
-import { Layers, LogOut, Plus, User, Workflow } from 'lucide-react'
-import type { AuthUser, Pipe } from '../api/client'
+import { useEffect, useMemo, useState } from 'react'
+import { Database, Layers, Plus, Search, Terminal, Workflow, X } from 'lucide-react'
+import type { Pipe } from '../api/client'
 
 interface Props {
-  user: AuthUser | null
   pipes: Pipe[]
   selectedId: string | null
-  view: 'list' | 'new' | 'detail'
+  view: 'list' | 'new' | 'detail' | 'tables' | 'query'
+  mobileOpen: boolean
+  onCloseMobile: () => void
   onPipes: () => void
   onNew: () => void
   onSelect: (id: string) => void
-  onLogout: () => void
+  onTables: () => void
+  onQuery: () => void
 }
 
 export default function Sidebar({
-  user, pipes, selectedId, view, onPipes, onNew, onSelect, onLogout,
+  pipes, selectedId, view, mobileOpen, onCloseMobile,
+  onPipes, onNew, onSelect, onTables, onQuery,
 }: Props) {
-  const label = user?.email ?? user?.identifier ?? user?.name ?? 'account'
+  const [filter, setFilter] = useState('')
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [mobileOpen, onCloseMobile])
+
+  const visiblePipes = useMemo(() => {
+    const q = filter.trim().toLowerCase()
+    if (!q) return pipes
+    return pipes.filter((p) => p.Name.toLowerCase().includes(q))
+  }, [pipes, filter])
+
+  function nav(action: () => void) {
+    action()
+    onCloseMobile()
+  }
+
   return (
-    <aside className="sidebar">
-      <div className="sidebar-brand">
-        <span className="brand-mark" aria-hidden="true">
-          <Workflow size={14} strokeWidth={2.2} />
-        </span>
-        go-pipe
-      </div>
-
-      <nav className="sidebar-nav" aria-label="Primary">
-        <div className="sidebar-section">Workspace</div>
-        <button type="button" className={view === 'list' ? 'active' : ''} onClick={onPipes}>
-          <Layers size={15} strokeWidth={1.85} />
-          <span className="nav-label">All pipes</span>
-        </button>
-        <button type="button" className={view === 'new' ? 'active' : ''} onClick={onNew}>
-          <Plus size={15} strokeWidth={1.85} />
-          <span className="nav-label">New pipe</span>
-        </button>
-
-        {pipes.length > 0 && (
-          <>
-            <div className="sidebar-section">
-              <span>Pipes</span>
-              <span className="sidebar-count">{pipes.length}</span>
-            </div>
-            {pipes.map((pipe) => (
-              <button
-                type="button"
-                key={pipe.ID}
-                className={view === 'detail' && selectedId === pipe.ID ? 'active' : ''}
-                onClick={() => onSelect(pipe.ID)}
-                title={`${pipe.Name} (${pipe.Status})`}
-              >
-                <span className={`dot ${pipe.Status}`} aria-hidden="true" />
-                <span className="nav-label">{pipe.Name}</span>
-              </button>
-            ))}
-          </>
-        )}
-      </nav>
-
-      <div className="sidebar-footer">
-        <div className="sidebar-user" title={label}>
-          <User size={13} strokeWidth={1.85} />
-          <span>{label}</span>
+    <>
+      <div
+        className={`sidebar-backdrop ${mobileOpen ? 'open' : ''}`}
+        onClick={onCloseMobile}
+        aria-hidden="true"
+      />
+      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Sidebar navigation">
+        <div className="sidebar-mobile-head">
+          <div className="login-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <Workflow size={14} strokeWidth={2.2} />
+            </span>
+            <span>go-pipe</span>
+          </div>
+          <button
+            type="button"
+            className="btn-ghost btn-icon btn-sm"
+            aria-label="Close navigation menu"
+            onClick={onCloseMobile}
+          >
+            <X size={16} />
+          </button>
         </div>
-        <button type="button" className="logout" onClick={onLogout}>
-          <LogOut size={14} strokeWidth={1.85} />
-          <span>Sign out</span>
-        </button>
-      </div>
-    </aside>
+
+        <nav className="sidebar-nav" aria-label="Primary">
+          <div className="sidebar-section">Pipelines</div>
+          <button type="button" className={view === 'list' ? 'active' : ''} onClick={() => nav(onPipes)}>
+            <Layers size={15} strokeWidth={1.85} />
+            <span className="nav-label">All pipes</span>
+            {pipes.length > 0 && <span className="sidebar-count">{pipes.length}</span>}
+          </button>
+          <button type="button" className={view === 'new' ? 'active' : ''} onClick={() => nav(onNew)}>
+            <Plus size={15} strokeWidth={1.85} />
+            <span className="nav-label">New pipe</span>
+          </button>
+
+          <div className="sidebar-section">Data Explorer</div>
+          <button type="button" className={view === 'tables' ? 'active' : ''} onClick={() => nav(onTables)}>
+            <Database size={15} strokeWidth={1.85} />
+            <span className="nav-label">Tables</span>
+          </button>
+          <button type="button" className={view === 'query' ? 'active' : ''} onClick={() => nav(onQuery)}>
+            <Terminal size={15} strokeWidth={1.85} />
+            <span className="nav-label">SQL console</span>
+          </button>
+
+          {pipes.length > 0 && (
+            <>
+              <div className="sidebar-section">
+                <span>Registered Pipes</span>
+                <span className="sidebar-count">{pipes.length}</span>
+              </div>
+              {pipes.length >= 5 && (
+                <div className="sidebar-search">
+                  <div className="input-wrap has-leading">
+                    <span className="input-leading" aria-hidden="true">
+                      <Search size={12} />
+                    </span>
+                    <input
+                      type="search"
+                      aria-label="Filter sidebar pipes"
+                      placeholder="Quick jump…"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+              {visiblePipes.length === 0 ? (
+                <div className="sidebar-empty-hint">No pipes match “{filter.trim()}”</div>
+              ) : (
+                visiblePipes.map((pipe) => (
+                  <button
+                    type="button"
+                    key={pipe.ID}
+                    className={view === 'detail' && selectedId === pipe.ID ? 'active' : ''}
+                    onClick={() => nav(() => onSelect(pipe.ID))}
+                    title={`${pipe.Name} (${pipe.Status})`}
+                  >
+                    <span className={`dot ${pipe.Status}`} aria-hidden="true" />
+                    <span className="nav-label">{pipe.Name}</span>
+                  </button>
+                ))
+              )}
+            </>
+          )}
+        </nav>
+      </aside>
+    </>
   )
 }

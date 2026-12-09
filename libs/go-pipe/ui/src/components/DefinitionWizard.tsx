@@ -1,12 +1,18 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useId, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
-  AlertCircle, ChevronLeft, ChevronRight, Code2, FileUp,
-  Loader2, Plus, Save, Trash2,
+  AlertCircle, ArrowDown, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronLeft,
+  ChevronRight, Code2, Copy, Database, FileSpreadsheet, FileUp, Filter, Globe, Key,
+  Loader2, Lock, Plus, RefreshCw, Save, Shield, SlidersHorizontal, Sparkles,
+  Trash2, X,
 } from 'lucide-react'
 import { api, describeApiError, type Pipe } from '../api/client'
+import Dropdown from './Dropdown'
+import { useToast } from './Toast'
 import {
-  defaultModel, fromDefinition, toDefinition, FIELD_TYPES, TRANSFORMS,
-  type FormModel, type MapRow, type SchemaRow,
+  AGGREGATE_OPS, ANONYMIZE_STRATEGIES, defaultModel, defaultStage, FIELD_TYPES,
+  fromDefinition, GENERALIZE_BUCKETS, splitList, STAGE_TYPES, templateModel, toDefinition,
+  TRANSFORM_SUGGESTIONS, validateModel,
+  type AggregateRow, type AnonymizeFieldRow, type FormModel, type MapRow, type SchemaRow, type StageRow,
 } from '../definitions/model'
 
 interface Props {
@@ -17,7 +23,23 @@ interface Props {
   onCancel: () => void
 }
 
-const STEPS = ['Identity', 'Source', 'Auth & Pull', 'Schema', 'Mapping', 'Policy', 'Review']
+const STEPS = [
+  { label: 'Source & Connection', short: 'Source' },
+  { label: 'Fields & Mapping', short: 'Fields' },
+  { label: 'Preprocessing', short: 'Stages', optional: true },
+  { label: 'Security & Policies', short: 'Policies', optional: true },
+  { label: 'Review & Save', short: 'Review' },
+]
+
+const STAGE_DESCRIPTIONS: Record<string, string> = {
+  filter: 'Keep only records matching a boolean expression (e.g. status == "active").',
+  anonymize: 'Hash, mask, generalize, tokenize, or suppress sensitive PII fields.',
+  dedupe: 'Remove duplicate records by key fields, keeping first or last.',
+  sort: 'Sort records by one or more fields ascending or descending.',
+  derive: 'Compute a new field from an expression (available to later stages & mapping).',
+  group: 'Group records by key fields and compute aggregates (count, sum, avg, etc.).',
+  select: 'Keep only the listed fields and drop all others.',
+}
 
 interface FieldProps {
   label: string
@@ -26,37 +48,41 @@ interface FieldProps {
   placeholder?: string
   type?: string
   help?: string
+  secretHint?: boolean
 }
-function Field({ label, value, onChange, placeholder, type = 'text', help }: FieldProps) {
+
+function Field({ label, value, onChange, placeholder, type = 'text', help, secretHint }: FieldProps) {
   return (
-    <label className="wz-field">
-      <span>{label}</span>
-      <input type={type} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
-      {help && <small>{help}</small>}
+    <label className="field">
+      <span className="field-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <span>{label}</span>
+        {secretHint && <span className="secret-pill">secret ref</span>}
+      </span>
+      <input
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {help && <small className="field-help">{help}</small>}
     </label>
   )
 }
 
-interface SelectProps {
-  label: string
+function Select({
+  label, value, onChange, options, help, ariaLabel,
+}: {
+  label?: string
   value: string
   onChange: (v: string) => void
   options: string[]
   help?: string
-}
-function Select({ label, value, onChange, options, help }: SelectProps) {
-  return (
-    <label className="wz-field">
-      <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => <option key={o} value={o}>{o === '' ? '— none —' : o}</option>)}
-      </select>
-      {help && <small>{help}</small>}
-    </label>
-  )
+  ariaLabel?: string
+}) {
+  return <Dropdown label={label} ariaLabel={ariaLabel} value={value} onChange={onChange} options={options} help={help} />
 }
 
-function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+function CheckBox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="wz-check">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
@@ -66,51 +92,304 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
 }
 
 export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCancel }: Props) {
+  const { notify } = useToast()
+  const transformListId = useId()
   const [m, setM] = useState<FormModel>(() => (initial ? fromDefinition(initial) : defaultModel()))
   const [step, setStep] = useState(0)
   const [view, setView] = useState<'form' | 'json'>('form')
   const [jsonText, setJsonText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement | null>(null)
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [showReviewJson, setShowReviewJson] = useState(false)
+  const [expandedRow, setExpandedRow] = useState<number | null>(null)
+  const [copiedPreview, setCopiedPreview] = useState(false)
 
+  // Mode toggles for DB & CSV so mutually exclusive fields don't clutter the screen.
+  const [dbConnMode, setDbConnMode] = useState<'dsn' | 'params'>(() =>
+    initial && !fromDefinition(initial).dsnRef && fromDefinition(initial).host ? 'params' : 'dsn',
+  )
+  const [dbPullMode, setDbPullMode] = useState<'table' | 'query'>(() =>
+    initial && fromDefinition(initial).query ? 'query' : 'table',
+  )
+  const [csvMode, setCsvMode] = useState<'s3' | 'local'>(() =>
+    initial && fromDefinition(initial).path && !fromDefinition(initial).bucket ? 'local' : 's3',
+  )
+
+  const fileRef = useRef<HTMLInputElement | null>(null)
   const set = (patch: Partial<FormModel>) => setM((prev) => ({ ...prev, ...patch }))
 
   const preview = useMemo(() => JSON.stringify(toDefinition(m), null, 2), [m])
+  const reviewKey = useMemo(() => {
+    if (m.identityRemote.trim()) return m.identityRemote
+    const group = m.stages.find((st) => st.type === 'group')
+    if (!group) return ''
+    return splitList(group.by)
+      .map((key) => m.mapping.find((mp) => mp.remote === key)?.local || key)
+      .join(', ')
+  }, [m.identityRemote, m.stages, m.mapping])
 
-  function stepValid(): string | null {
-    if (step === 0 && !m.name.trim()) return 'A pipe name is required.'
-    if (step === 1) {
-      if (m.sourceType === 'rest' && !m.baseUrl.trim()) return 'REST needs a base URL.'
-      if (m.sourceType === 'db' && !m.dsnRef.trim() && !m.host.trim()) return 'DB needs a DSN ref or host.'
-      if (m.sourceType === 'csv' && !m.path.trim() && (!m.bucket.trim() || !m.objectKey.trim()))
-        return 'CSV needs a local path or bucket + key.'
-    }
-    if (step === 2) {
-      if (m.sourceType === 'rest') {
-        if (!m.resource.trim()) return 'REST needs a pull resource.'
-        if (!m.authType) return 'Choose an auth type.'
-        if (['basic', 'bearer', 'apikey', 'hmac'].includes(m.authType) && !m.authRef.trim()) return 'This auth type needs a credential ref.'
-        if (m.authType === 'oauth2-client-credentials' && (!m.clientId.trim() || !m.clientSecretRef.trim() || !m.tokenUrl.trim()))
-          return 'OAuth2 needs clientId, clientSecretRef and tokenUrl.'
-        if (m.authType === 'mtls' && (!m.certRef.trim() || !m.keyRef.trim())) return 'mTLS needs certRef and keyRef.'
-      }
-      if (m.sourceType === 'db' && !m.query.trim() && !m.table.trim()) return 'DB needs a query or table.'
-    }
-    if (step === 3 && m.schema.length === 0) return 'Add at least one schema field.'
-    if (step === 3 && m.schema.some((f) => !f.name.trim())) return 'Every schema field needs a name.'
-    if (step === 4) {
-      if (!m.targetTable.trim()) return 'A landing table is required.'
-      if (!m.identityRemote.trim() || !m.identityLocal.trim()) return 'Identity remote and local are required.'
-      if (m.mapping.length === 0) return 'Add at least one field mapping.'
-      if (m.mapping.some((f) => !f.remote.trim() || !f.local.trim())) return 'Every mapping needs remote and local names.'
-    }
-    return null
+  const issues = useMemo(() => validateModel(m), [m])
+
+  const issuesByStep = useMemo(() => {
+    const map: Record<number, string[]> = { 0: [], 1: [], 2: [], 3: [] }
+    for (const iss of issues) map[iss.step].push(iss.message)
+    return map
+  }, [issues])
+
+  // Find extra mappings that don't correspond 1:1 with a schema field (e.g. multi-field coalesce).
+  const schemaNames = useMemo(() => new Set(m.schema.map((s) => s.name).filter(Boolean)), [m.schema])
+  const extraMappings = useMemo(
+    () => m.mapping
+      .map((row, idx) => ({ row, idx }))
+      .filter(({ row }) => !row.remote.trim() || !schemaNames.has(row.remote)),
+    [m.mapping, schemaNames],
+  )
+
+  const mappedColumns = useMemo(
+    () => m.mapping.map((r) => r.local.trim()).filter(Boolean),
+    [m.mapping],
+  )
+  const encryptedSet = useMemo(() => new Set(splitList(m.encryptionFields)), [m.encryptionFields])
+
+  function applyTemplate(kind: 'rest' | 'db' | 'csv') {
+    const next = templateModel(kind)
+    setM(next)
+    setDbConnMode('dsn')
+    setDbPullMode('table')
+    setCsvMode('s3')
+    setError(null)
+    notify(`Loaded ${kind.toUpperCase()} starter template`, 'success')
   }
 
-  function next() {
-    const problem = stepValid()
-    if (problem) { setError(problem); return }
+  // Unified field row helpers: keep schema[] and mapping[] seamlessly synchronized.
+  function findMappingIndex(remoteName: string): number {
+    if (!remoteName) return -1
+    return m.mapping.findIndex((mp) => mp.remote === remoteName)
+  }
+
+  function addCustomMapping() {
+    setM((prev) => ({
+      ...prev,
+      mapping: [...prev.mapping, { remote: '', local: '', type: 'string', transform: '' }],
+    }))
+  }
+
+  function removeMapping(idx: number) {
+    setM((prev) => ({ ...prev, mapping: prev.mapping.filter((_, i) => i !== idx) }))
+  }
+
+  function addFieldRow() {
+    setM((prev) => {
+      const isFirst = prev.schema.length === 0
+      const nextSchema: SchemaRow = {
+        name: '',
+        type: 'string',
+        required: isFirst,
+        key: isFirst ? 'natural' : '',
+        precision: '',
+        scale: '',
+        values: '',
+        format: '',
+      }
+      const nextMap: MapRow = { remote: '', local: '', type: 'string', transform: '' }
+      return {
+        ...prev,
+        schema: [...prev.schema, nextSchema],
+        mapping: [...prev.mapping, nextMap],
+      }
+    })
+  }
+
+  function removeFieldRow(schemaIdx: number) {
+    setM((prev) => {
+      const target = prev.schema[schemaIdx]
+      const nextSchema = prev.schema.filter((_, i) => i !== schemaIdx)
+      const nextMapping = prev.mapping.filter((mp) => mp.remote !== target.name)
+      let identityRemote = prev.identityRemote
+      let identityLocal = prev.identityLocal
+      if (target.key === 'natural') {
+        identityRemote = ''
+        identityLocal = ''
+      }
+      return { ...prev, schema: nextSchema, mapping: nextMapping, identityRemote, identityLocal }
+    })
+    if (expandedRow === schemaIdx) setExpandedRow(null)
+  }
+
+  function updateRemoteName(schemaIdx: number, newName: string) {
+    setM((prev) => {
+      const old = prev.schema[schemaIdx]
+      const nextSchema = prev.schema.map((row, i) => (i === schemaIdx ? { ...row, name: newName } : row))
+      let mapFound = false
+      const nextMapping = prev.mapping.map((mp) => {
+        if (!mapFound && mp.remote === old.name) {
+          mapFound = true
+          const localWasSynced = !mp.local || mp.local === old.name
+          return { ...mp, remote: newName, local: localWasSynced ? newName : mp.local }
+        }
+        return mp
+      })
+      const isNat = old.key === 'natural'
+      const syncedMap = nextMapping.find((mp) => mp.remote === newName)
+      return {
+        ...prev,
+        schema: nextSchema,
+        mapping: nextMapping,
+        identityRemote: isNat ? newName : prev.identityRemote,
+        identityLocal: isNat ? (syncedMap?.local || newName) : prev.identityLocal,
+      }
+    })
+  }
+
+  function updateRemoteType(schemaIdx: number, newType: string) {
+    setM((prev) => {
+      const old = prev.schema[schemaIdx]
+      const nextSchema = prev.schema.map((row, i) => (i === schemaIdx ? { ...row, type: newType } : row))
+      const nextMapping = prev.mapping.map((mp) => {
+        if (mp.remote === old.name && (mp.type === old.type || !mp.type)) {
+          return { ...mp, type: newType }
+        }
+        return mp
+      })
+      return { ...prev, schema: nextSchema, mapping: nextMapping }
+    })
+    if (['decimal', 'enum', 'date', 'datetime', 'time'].includes(newType)) {
+      setExpandedRow(schemaIdx)
+    }
+  }
+
+  function updateSchemaField(schemaIdx: number, patch: Partial<SchemaRow>) {
+    setM((prev) => ({
+      ...prev,
+      schema: prev.schema.map((row, i) => (i === schemaIdx ? { ...row, ...patch } : row)),
+    }))
+  }
+
+  function updateMappedField(schemaIdx: number, patch: Partial<MapRow>) {
+    setM((prev) => {
+      const sc = prev.schema[schemaIdx]
+      const idx = prev.mapping.findIndex((mp) => mp.remote === sc.name)
+      let nextMapping: MapRow[]
+      if (idx >= 0) {
+        nextMapping = prev.mapping.map((mp, i) => (i === idx ? { ...mp, ...patch } : mp))
+      } else {
+        nextMapping = [
+          ...prev.mapping,
+          { remote: sc.name, local: sc.name, type: sc.type, transform: '', ...patch },
+        ]
+      }
+      const isNat = sc.key === 'natural'
+      return {
+        ...prev,
+        mapping: nextMapping,
+        identityLocal: isNat && patch.local !== undefined ? patch.local : prev.identityLocal,
+      }
+    })
+  }
+
+  function toggleMapped(schemaIdx: number, include: boolean) {
+    setM((prev) => {
+      const sc = prev.schema[schemaIdx]
+      if (include) {
+        if (prev.mapping.some((mp) => mp.remote === sc.name)) return prev
+        return {
+          ...prev,
+          mapping: [...prev.mapping, { remote: sc.name, local: sc.name, type: sc.type, transform: '' }],
+        }
+      }
+      return {
+        ...prev,
+        mapping: prev.mapping.filter((mp) => mp.remote !== sc.name),
+      }
+    })
+  }
+
+  function setNaturalKey(schemaIdx: number) {
+    setM((prev) => {
+      const target = prev.schema[schemaIdx]
+      const mp = prev.mapping.find((row) => row.remote === target.name)
+      return {
+        ...prev,
+        schema: prev.schema.map((row, i) => ({
+          ...row,
+          key: i === schemaIdx ? 'natural' : '',
+        })),
+        identityRemote: target.name,
+        identityLocal: mp?.local || target.name,
+      }
+    })
+  }
+
+  function toggleEncryptedColumn(col: string) {
+    const next = new Set(encryptedSet)
+    if (next.has(col)) next.delete(col)
+    else next.add(col)
+    set({ encryptionFields: Array.from(next).join(', ') })
+  }
+
+  // Preprocessing stage helpers
+  function addStage(type = 'filter') {
+    setM((prev) => ({ ...prev, stages: [...prev.stages, defaultStage(type)] }))
+  }
+
+  function updateStage(idx: number, patch: Partial<StageRow>) {
+    setM((prev) => ({
+      ...prev,
+      stages: prev.stages.map((s, i) => (i === idx ? { ...s, ...patch } : s)),
+    }))
+  }
+
+  function changeStageType(idx: number, nextType: string) {
+    setM((prev) => ({
+      ...prev,
+      stages: prev.stages.map((s, i) => (i === idx ? defaultStage(nextType) : s)),
+    }))
+  }
+
+  function removeStage(idx: number) {
+    setM((prev) => ({ ...prev, stages: prev.stages.filter((_, i) => i !== idx) }))
+  }
+
+  function moveStage(idx: number, delta: -1 | 1) {
+    const target = idx + delta
+    if (target < 0 || target >= m.stages.length) return
+    setM((prev) => {
+      const next = [...prev.stages]
+      const [item] = next.splice(idx, 1)
+      next.splice(target, 0, item)
+      return { ...prev, stages: next }
+    })
+  }
+
+  function updateAnonField(stageIdx: number, fieldIdx: number, patch: Partial<AnonymizeFieldRow>) {
+    setM((prev) => ({
+      ...prev,
+      stages: prev.stages.map((s, i) =>
+        i === stageIdx
+          ? { ...s, fields: s.fields.map((f, j) => (j === fieldIdx ? { ...f, ...patch } : f)) }
+          : s,
+      ),
+    }))
+  }
+
+  function updateAggregate(stageIdx: number, aggIdx: number, patch: Partial<AggregateRow>) {
+    setM((prev) => ({
+      ...prev,
+      stages: prev.stages.map((s, i) =>
+        i === stageIdx
+          ? { ...s, aggregates: s.aggregates.map((a, j) => (j === aggIdx ? { ...a, ...patch } : a)) }
+          : s,
+      ),
+    }))
+  }
+
+  function nextStep() {
+    const stepIssues = issuesByStep[step] ?? []
+    if (stepIssues.length > 0) {
+      setError(stepIssues[0])
+      return
+    }
     setError(null)
     setStep((s) => Math.min(s + 1, STEPS.length - 1))
   }
@@ -126,8 +405,8 @@ export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCan
       setM(fromDefinition(JSON.parse(jsonText)))
       setError(null)
       setView('form')
-    } catch (e) {
-      setError('Invalid JSON — fix it before returning to the form.')
+    } catch {
+      setError('Invalid JSON — fix syntax errors (or save directly as YAML) before returning to the form.')
     }
   }
 
@@ -135,12 +414,40 @@ export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCan
     const file = event.target.files?.[0]
     if (!file) return
     file.text()
-      .then((text) => { setJsonText(text); setError(null) })
+      .then((text) => {
+        setError(null)
+        try {
+          const parsed = JSON.parse(text)
+          setM(fromDefinition(parsed))
+          setJsonText(JSON.stringify(parsed, null, 2))
+          notify(`Loaded ${file.name} into wizard`, 'success')
+        } catch {
+          setJsonText(text)
+          setView('json')
+          notify(`Loaded ${file.name} into raw YAML/JSON editor`, 'info')
+        }
+      })
       .catch((e: unknown) => setError(describeApiError(e)))
       .finally(() => { event.target.value = '' })
   }
 
+  async function copyPreview() {
+    try {
+      await navigator.clipboard.writeText(preview)
+      setCopiedPreview(true)
+      notify('Definition JSON copied', 'success')
+      window.setTimeout(() => setCopiedPreview(false), 1600)
+    } catch {
+      notify('Clipboard unavailable', 'error')
+    }
+  }
+
   async function save() {
+    if (view === 'form' && issues.length > 0) {
+      setError(issues[0].message)
+      setStep(issues[0].step)
+      return
+    }
     const payload = view === 'json' ? jsonText : preview
     setBusy(true)
     setError(null)
@@ -156,252 +463,1148 @@ export default function DefinitionWizard({ mode, pipeId, initial, onSaved, onCan
     }
   }
 
-  const setSchema = (i: number, patch: Partial<SchemaRow>) =>
-    setM((p) => ({ ...p, schema: p.schema.map((row, idx) => (idx === i ? { ...row, ...patch } : row)) }))
-  const setMap = (i: number, patch: Partial<MapRow>) =>
-    setM((p) => ({ ...p, mapping: p.mapping.map((row, idx) => (idx === i ? { ...row, ...patch } : row)) }))
+  const naturalField = m.schema.find((f) => f.key === 'natural')
+  const sourceSummary =
+    m.sourceType === 'rest'
+      ? `${m.baseUrl || 'https://…'}${m.resource || ''}`
+      : m.sourceType === 'db'
+        ? `${m.driver || 'db'} · ${m.table || (m.query ? 'custom SQL' : 'unset')}`
+        : m.path || (m.bucket && m.objectKey ? `s3://${m.bucket}/${m.objectKey}` : 'CSV file')
 
   return (
     <section>
-      <div className="wz-header">
-        <div>
-          <h2>{mode === 'create' ? 'New pipe' : 'Edit definition'}</h2>
-          <p className="muted">Answer a few questions; the form adapts to your choices.</p>
+      <div className="page-header">
+        <div className="page-title-block">
+          <h1 className="page-title">{mode === 'create' ? 'New pipe' : `Edit ${m.name || 'definition'}`}</h1>
+          <p className="page-subtitle">
+            {view === 'form'
+              ? mode === 'edit'
+                ? 'Jump to any section, adjust fields, and save immediately.'
+                : 'Configure your source, map fields to a landing table, and deploy.'
+              : 'Edit the raw YAML or JSON definition directly. Credentials must use secret:NAME refs.'}
+          </p>
         </div>
         <div className="row">
-          <button type="button" className="btn-sm" onClick={() => fileRef.current?.click()}>
+          <button type="button" className="secondary btn-sm" onClick={() => fileRef.current?.click()}>
             <FileUp size={13} /><span>Upload file</span>
           </button>
           <input ref={fileRef} type="file" accept=".yaml,.yml,.json,text/plain,application/json" hidden onChange={onFile} />
-          <button type="button" className="btn-sm" onClick={view === 'form' ? toJson : toForm}>
-            <Code2 size={13} /><span>{view === 'form' ? 'Advanced (JSON)' : 'Back to form'}</span>
+          <button type="button" className="secondary btn-sm" onClick={view === 'form' ? toJson : toForm}>
+            <Code2 size={13} /><span>{view === 'form' ? 'Raw JSON / YAML' : 'Guided form'}</span>
           </button>
-          <button type="button" className="btn-sm" onClick={onCancel}><span>Cancel</span></button>
+          {mode === 'edit' && view === 'form' && (
+            <button type="button" className="primary btn-sm" disabled={busy || issues.length > 0} onClick={save}>
+              {busy ? <Loader2 size={13} className="spin" /> : <Save size={13} />}
+              <span>{busy ? 'Saving…' : 'Save changes'}</span>
+            </button>
+          )}
+          <button type="button" className="btn-ghost btn-sm" onClick={onCancel}>
+            <X size={13} /><span>Cancel</span>
+          </button>
         </div>
       </div>
 
-      {error && <div className="error" role="alert"><AlertCircle size={15} /><div className="banner-body">{error}</div></div>}
+      {mode === 'create' && view === 'form' && (
+        <div className="template-bar">
+          <span className="template-bar-label">
+            <Sparkles size={13} /> Quick start template:
+          </span>
+          <button type="button" className="chip" onClick={() => applyTemplate('rest')}>REST API example</button>
+          <button type="button" className="chip" onClick={() => applyTemplate('db')}>Postgres DB example</button>
+          <button type="button" className="chip" onClick={() => applyTemplate('csv')}>CSV file example</button>
+        </div>
+      )}
+
+      {error && (
+        <div className="banner error" role="alert">
+          <AlertCircle size={15} />
+          <div className="banner-body">{error}</div>
+          <button type="button" className="btn-ghost btn-icon btn-sm" aria-label="Dismiss" onClick={() => setError(null)}>
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {view === 'json' ? (
-        <div className="code-panel">
-          <div className="code-panel-header"><span>definition (JSON / YAML)</span><span>server validates strictly</span></div>
-          <textarea className="definition-edit" aria-label="Definition JSON" spellCheck={false} value={jsonText} onChange={(e) => setJsonText(e.target.value)} />
-        </div>
+        <>
+          <div className="code-panel">
+            <div className="code-panel-header">
+              <span>definition (JSON / YAML)</span>
+              <span>Server validates strictly on save</span>
+            </div>
+            <textarea
+              className="definition-edit"
+              aria-label="Definition JSON or YAML"
+              spellCheck={false}
+              value={jsonText}
+              onChange={(e) => setJsonText(e.target.value)}
+            />
+          </div>
+          <div className="wz-actions">
+            <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
+            <button type="button" className="primary" disabled={busy || !jsonText.trim()} onClick={save}>
+              {busy ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+              <span>{busy ? 'Saving…' : mode === 'create' ? 'Create pipe' : 'Save changes'}</span>
+            </button>
+          </div>
+        </>
       ) : (
         <>
-          <nav className="wz-steps">
-            {STEPS.map((label, i) => (
-              <button key={label} type="button" className={i === step ? 'active' : i < step ? 'done' : ''} onClick={() => setStep(i)}>
-                <span className="wz-step-num">{i + 1}</span> {label}
-              </button>
-            ))}
+          <nav className="wz-stepper" aria-label="Definition sections">
+            {STEPS.map((s, i) => {
+              const stepHasIssues = i < 4 && (issuesByStep[i]?.length ?? 0) > 0
+              const isDone = i < 4 && !stepHasIssues && (i < step || mode === 'edit')
+              return (
+                <button
+                  key={s.label}
+                  type="button"
+                  className={i === step ? 'active' : isDone ? 'done' : ''}
+                  onClick={() => { setError(null); setStep(i) }}
+                >
+                  <span className="wz-step-num">
+                    {isDone ? <Check size={11} strokeWidth={2.5} /> : i + 1}
+                  </span>
+                  <span>{s.label}</span>
+                  {i === 2 && m.stages.length > 0 ? (
+                    <span className="wz-opt-tag">{m.stages.length}</span>
+                  ) : s.optional ? (
+                    <span className="wz-opt-tag">Optional</span>
+                  ) : null}
+                  {stepHasIssues && i !== step && (mode === 'edit' || i < step) && (
+                    <span className="wz-warn-dot" title={`${issuesByStep[i].length} item(s) need attention`} />
+                  )}
+                </button>
+              )
+            })}
           </nav>
 
           <div className="wz-body">
+            {/* ==================== STEP 0: SOURCE & CONNECTION ==================== */}
             {step === 0 && (
               <>
-                <Field label="Name" value={m.name} onChange={(v) => set({ name: v })} placeholder="customer-master" help="Unique, stable name for this pipe." />
-                <Field label="Description" value={m.description} onChange={(v) => set({ description: v })} placeholder="What does this pull do?" />
-              </>
-            )}
+                <div className="wz-section">
+                  <div className="wz-section-head">
+                    <h3>1. Pipeline identity</h3>
+                    <span className="muted" style={{ fontSize: '12px' }}>Required</span>
+                  </div>
+                  <div className="wz-grid">
+                    <Field
+                      label="Pipe name"
+                      value={m.name}
+                      onChange={(v) => set({ name: v })}
+                      placeholder="customer-master"
+                      help="Unique identifier used in API routes and audit logs."
+                    />
+                    <Field
+                      label="Description (optional)"
+                      value={m.description}
+                      onChange={(v) => set({ description: v })}
+                      placeholder="Syncs customer directory from CRM API"
+                    />
+                  </div>
+                </div>
 
-            {step === 1 && (
-              <>
-                <Select label="Source type" value={m.sourceType} onChange={(v) => set({ sourceType: v })} options={['rest', 'db', 'csv']} />
-                {m.sourceType === 'rest' && (
-                  <>
-                    <Field label="Base URL" value={m.baseUrl} onChange={(v) => set({ baseUrl: v })} placeholder="https://api.example.com" help="Use secret:NAME to store it in this pipe's secret store." />
-                    <Field label="Allowed hosts (comma separated, optional)" value={m.allowedHosts} onChange={(v) => set({ allowedHosts: v })} placeholder="api.example.com" />
-                  </>
-                )}
-                {m.sourceType === 'db' && (
-                  <>
-                    <Field label="Driver" value={m.driver} onChange={(v) => set({ driver: v })} help="Driver must be registered by the host app (e.g. sqlite3, postgres)." />
-                    <Field label="DSN ref" value={m.dsnRef} onChange={(v) => set({ dsnRef: v })} placeholder="secret:DB_DSN" help="Or fill the host fields below." />
-                    <div className="wz-grid">
-                      <Field label="Host" value={m.host} onChange={(v) => set({ host: v })} />
-                      <Field label="Port" value={m.port} onChange={(v) => set({ port: v })} />
-                      <Field label="Database" value={m.dbname} onChange={(v) => set({ dbname: v })} />
-                      <Field label="User" value={m.user} onChange={(v) => set({ user: v })} />
-                    </div>
-                    <Field label="Password ref" value={m.passRef} onChange={(v) => set({ passRef: v })} placeholder="secret:DB_PASS" />
-                    <Field label="SSL mode" value={m.sslMode} onChange={(v) => set({ sslMode: v })} />
-                  </>
-                )}
-                {m.sourceType === 'csv' && (
-                  <>
-                    <Field label="Bucket" value={m.bucket} onChange={(v) => set({ bucket: v })} placeholder="uploads" />
-                    <Field label="Object key" value={m.objectKey} onChange={(v) => set({ objectKey: v })} placeholder="customers.csv" />
-                    <Field label="Or local path (dev)" value={m.path} onChange={(v) => set({ path: v })} placeholder="/tmp/customers.csv" />
-                    <div className="wz-grid">
-                      <Field label="Delimiter" value={m.delimiter} onChange={(v) => set({ delimiter: v })} />
-                      <Field label="Encoding" value={m.encoding} onChange={(v) => set({ encoding: v })} placeholder="utf-8" />
-                    </div>
-                    <Check label="First row is a header" checked={m.hasHeader} onChange={(v) => set({ hasHeader: v })} />
-                  </>
-                )}
-              </>
-            )}
+                <div className="wz-section">
+                  <div className="wz-section-head">
+                    <h3>2. Source type</h3>
+                  </div>
+                  <div className="source-cards" role="radiogroup" aria-label="Source type">
+                    {[
+                      { id: 'rest', title: 'REST API', desc: 'Pull JSON records from an HTTP endpoint', icon: Globe },
+                      { id: 'db', title: 'SQL Database', desc: 'Read from Postgres, SQLite, or MySQL', icon: Database },
+                      { id: 'csv', title: 'CSV File', desc: 'Ingest CSV from object storage or disk', icon: FileSpreadsheet },
+                    ].map((opt) => {
+                      const Icon = opt.icon
+                      const active = m.sourceType === opt.id
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`source-card ${active ? 'active' : ''}`}
+                          onClick={() => set({ sourceType: opt.id })}
+                        >
+                          <span className="source-card-icon"><Icon size={18} /></span>
+                          <span className="source-card-text">
+                            <strong>{opt.title}</strong>
+                            <small>{opt.desc}</small>
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
 
-            {step === 2 && (
-              <>
-                {m.sourceType === 'rest' && (
-                  <>
-                    <Select label="Auth type" value={m.authType} onChange={(v) => set({ authType: v })}
-                      options={['apikey', 'bearer', 'basic', 'oauth2-client-credentials', 'hmac', 'mtls']} />
-                    {['apikey', 'bearer', 'basic', 'hmac'].includes(m.authType) && (
-                      <Field label="Credential ref" value={m.authRef} onChange={(v) => set({ authRef: v })} placeholder="secret:API_KEY" />
-                    )}
-                    {m.authType === 'basic' && (
-                      <Field label="Username (or secret:NAME)" value={m.username} onChange={(v) => set({ username: v })} placeholder="demo-user" />
-                    )}
-                    {m.authType === 'apikey' && (
-                      <Field label="Header" value={m.header} onChange={(v) => set({ header: v })} placeholder="X-API-Key" />
-                    )}
-                    {m.authType === 'oauth2-client-credentials' && (
-                      <>
-                        <Field label="Client ID" value={m.clientId} onChange={(v) => set({ clientId: v })} />
-                        <Field label="Client secret ref" value={m.clientSecretRef} onChange={(v) => set({ clientSecretRef: v })} placeholder="secret:CLIENT_SECRET" />
-                        <Field label="Token URL" value={m.tokenUrl} onChange={(v) => set({ tokenUrl: v })} />
-                        <Field label="Scope" value={m.scope} onChange={(v) => set({ scope: v })} />
-                      </>
-                    )}
-                    {m.authType === 'hmac' && (
-                      <>
-                        <Field label="Algorithm" value={m.algorithm} onChange={(v) => set({ algorithm: v })} />
-                        <Field label="Signature header" value={m.signHeader} onChange={(v) => set({ signHeader: v })} />
-                      </>
-                    )}
-                    {m.authType === 'mtls' && (
-                      <>
-                        <Field label="Cert ref" value={m.certRef} onChange={(v) => set({ certRef: v })} placeholder="secret:CERT" />
-                        <Field label="Key ref" value={m.keyRef} onChange={(v) => set({ keyRef: v })} placeholder="secret:KEY" />
-                        <Field label="CA ref" value={m.caRef} onChange={(v) => set({ caRef: v })} placeholder="secret:CA" />
-                      </>
-                    )}
-                    <Field label="Resource path" value={m.resource} onChange={(v) => set({ resource: v })} placeholder="/v1/customers" />
-                  </>
-                )}
-                {m.sourceType === 'db' && (
-                  <>
-                    <Field label="SQL query" value={m.query} onChange={(v) => set({ query: v })} placeholder="SELECT id, name FROM customers" help="Or use the table field below." />
-                    <Field label="Table" value={m.table} onChange={(v) => set({ table: v })} placeholder="customers" />
-                  </>
-                )}
-                {(m.sourceType === 'rest' || m.sourceType === 'db') && (
-                  <>
-                    <Select label="Pagination" value={m.pagination} onChange={(v) => set({ pagination: v })} options={['none', 'offset', 'page', 'cursor']} />
-                    {m.pagination === 'cursor' && (
+                <div className="wz-section">
+                  <div className="wz-section-head">
+                    <h3>3. Connection &amp; authentication</h3>
+                  </div>
+
+                  {m.sourceType === 'rest' && (
+                    <>
                       <div className="wz-grid">
-                        <Field label="Cursor header" value={m.cursorHeader} onChange={(v) => set({ cursorHeader: v })} />
-                        <Field label="Cursor field" value={m.cursorField} onChange={(v) => set({ cursorField: v })} />
+                        <Field
+                          label="Base URL"
+                          value={m.baseUrl}
+                          onChange={(v) => set({ baseUrl: v })}
+                          placeholder="https://api.example.com"
+                        />
+                        <Field
+                          label="Resource path"
+                          value={m.resource}
+                          onChange={(v) => set({ resource: v })}
+                          placeholder="/v1/customers"
+                        />
+                      </div>
+
+                      <div className="wz-grid">
+                        <Select
+                          label="Authentication"
+                          value={m.authType}
+                          onChange={(v) => set({ authType: v })}
+                          options={['apikey', 'bearer', 'basic', 'oauth2-client-credentials', 'hmac', 'mtls']}
+                        />
+                        {['apikey', 'bearer', 'basic', 'hmac'].includes(m.authType) && (
+                          <Field
+                            label="Credential ref"
+                            value={m.authRef}
+                            onChange={(v) => set({ authRef: v })}
+                            placeholder="secret:API_KEY"
+                            secretHint
+                          />
+                        )}
+                        {m.authType === 'apikey' && (
+                          <Field label="API key header" value={m.header} onChange={(v) => set({ header: v })} placeholder="X-API-Key" />
+                        )}
+                        {m.authType === 'basic' && (
+                          <Field label="Username" value={m.username} onChange={(v) => set({ username: v })} placeholder="demo-user or secret:USER" />
+                        )}
+                      </div>
+
+                      {m.authType === 'oauth2-client-credentials' && (
+                        <div className="wz-grid">
+                          <Field label="Client ID" value={m.clientId} onChange={(v) => set({ clientId: v })} />
+                          <Field label="Client secret ref" value={m.clientSecretRef} onChange={(v) => set({ clientSecretRef: v })} placeholder="secret:CLIENT_SECRET" secretHint />
+                          <Field label="Token URL" value={m.tokenUrl} onChange={(v) => set({ tokenUrl: v })} placeholder="https://auth.example.com/oauth/token" />
+                          <Field label="Scope (optional)" value={m.scope} onChange={(v) => set({ scope: v })} />
+                        </div>
+                      )}
+
+                      {m.authType === 'hmac' && (
+                        <div className="wz-grid">
+                          <Field label="Algorithm" value={m.algorithm} onChange={(v) => set({ algorithm: v })} placeholder="SHA256" />
+                          <Field label="Signature header" value={m.signHeader} onChange={(v) => set({ signHeader: v })} placeholder="X-Signature" />
+                        </div>
+                      )}
+
+                      {m.authType === 'mtls' && (
+                        <div className="wz-grid">
+                          <Field label="Cert ref" value={m.certRef} onChange={(v) => set({ certRef: v })} placeholder="secret:CERT" secretHint />
+                          <Field label="Key ref" value={m.keyRef} onChange={(v) => set({ keyRef: v })} placeholder="secret:KEY" secretHint />
+                          <Field label="CA ref (optional)" value={m.caRef} onChange={(v) => set({ caRef: v })} placeholder="secret:CA" secretHint />
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {m.sourceType === 'db' && (
+                    <>
+                      <div className="wz-grid">
+                        <Field
+                          label="Driver"
+                          value={m.driver}
+                          onChange={(v) => set({ driver: v })}
+                          placeholder="postgres"
+                          help="Registered SQL driver (e.g. postgres, sqlite3)."
+                        />
+                        <div className="field">
+                          <span className="field-label">Connection method</span>
+                          <div className="segmented" style={{ alignSelf: 'flex-start' }}>
+                            <button type="button" className={dbConnMode === 'dsn' ? 'active' : ''} onClick={() => setDbConnMode('dsn')}>
+                              DSN secret ref
+                            </button>
+                            <button type="button" className={dbConnMode === 'params' ? 'active' : ''} onClick={() => setDbConnMode('params')}>
+                              Host parameters
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {dbConnMode === 'dsn' ? (
+                        <Field
+                          label="DSN secret ref"
+                          value={m.dsnRef}
+                          onChange={(v) => set({ dsnRef: v })}
+                          placeholder="secret:DB_DSN"
+                          secretHint
+                        />
+                      ) : (
+                        <>
+                          <div className="wz-grid">
+                            <Field label="Host" value={m.host} onChange={(v) => set({ host: v })} placeholder="db.example.com" />
+                            <Field label="Port" value={m.port} onChange={(v) => set({ port: v })} placeholder="5432" />
+                            <Field label="Database" value={m.dbname} onChange={(v) => set({ dbname: v })} />
+                            <Field label="User" value={m.user} onChange={(v) => set({ user: v })} />
+                          </div>
+                          <div className="wz-grid">
+                            <Field label="Password ref" value={m.passRef} onChange={(v) => set({ passRef: v })} placeholder="secret:DB_PASS" secretHint />
+                            <Field label="SSL mode" value={m.sslMode} onChange={(v) => set({ sslMode: v })} placeholder="require" />
+                          </div>
+                        </>
+                      )}
+
+                      <div className="field">
+                        <span className="field-label">What to read</span>
+                        <div className="segmented" style={{ alignSelf: 'flex-start', marginBottom: '4px' }}>
+                          <button type="button" className={dbPullMode === 'table' ? 'active' : ''} onClick={() => setDbPullMode('table')}>
+                            Table name
+                          </button>
+                          <button type="button" className={dbPullMode === 'query' ? 'active' : ''} onClick={() => setDbPullMode('query')}>
+                            Custom SQL query
+                          </button>
+                        </div>
+                        {dbPullMode === 'table' ? (
+                          <Field label="Table" value={m.table} onChange={(v) => set({ table: v, query: '' })} placeholder="customers" />
+                        ) : (
+                          <Field label="SQL query" value={m.query} onChange={(v) => set({ query: v, table: '' })} placeholder="SELECT id, name FROM customers WHERE active = true" />
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {m.sourceType === 'csv' && (
+                    <>
+                      <div className="segmented" style={{ alignSelf: 'flex-start' }}>
+                        <button type="button" className={csvMode === 's3' ? 'active' : ''} onClick={() => setCsvMode('s3')}>
+                          Object storage (S3)
+                        </button>
+                        <button type="button" className={csvMode === 'local' ? 'active' : ''} onClick={() => setCsvMode('local')}>
+                          Local file path (dev)
+                        </button>
+                      </div>
+
+                      {csvMode === 's3' ? (
+                        <div className="wz-grid">
+                          <Field label="Bucket" value={m.bucket} onChange={(v) => set({ bucket: v })} placeholder="uploads" />
+                          <Field label="Object key" value={m.objectKey} onChange={(v) => set({ objectKey: v })} placeholder="customers.csv" />
+                        </div>
+                      ) : (
+                        <Field label="Local path" value={m.path} onChange={(v) => set({ path: v })} placeholder="/tmp/customers.csv" />
+                      )}
+
+                      <div className="wz-grid" style={{ alignItems: 'center' }}>
+                        <Field label="Delimiter" value={m.delimiter} onChange={(v) => set({ delimiter: v })} placeholder="," />
+                        <div style={{ paddingTop: '18px' }}>
+                          <CheckBox label="First row contains column headers" checked={m.hasHeader} onChange={(v) => set({ hasHeader: v })} />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="wz-disclosure">
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      onClick={() => setShowAdvanced((s) => !s)}
+                    >
+                      <SlidersHorizontal size={13} />
+                      <span>Advanced {m.sourceType === 'csv' ? 'encoding' : 'pagination & egress'}</span>
+                      {showAdvanced ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    </button>
+
+                    {showAdvanced && (
+                      <div className="wz-disclosure-body">
+                        {m.sourceType === 'rest' && (
+                          <Field
+                            label="Allowed egress hosts (comma separated, optional)"
+                            value={m.allowedHosts}
+                            onChange={(v) => set({ allowedHosts: v })}
+                            placeholder="api.example.com"
+                            help="Fail-closed SSRF allowlist for outbound HTTP requests."
+                          />
+                        )}
+                        {(m.sourceType === 'rest' || m.sourceType === 'db') && (
+                          <>
+                            <div className="wz-grid">
+                              <Select label="Pagination" value={m.pagination} onChange={(v) => set({ pagination: v })} options={['none', 'offset', 'page', 'cursor']} />
+                              <Field label="Page size" value={m.pageSize} onChange={(v) => set({ pageSize: v })} placeholder="500" />
+                            </div>
+                            {m.pagination === 'cursor' && (
+                              <div className="wz-grid">
+                                <Field label="Cursor header" value={m.cursorHeader} onChange={(v) => set({ cursorHeader: v })} placeholder="X-Next-Cursor" />
+                                <Field label="Cursor JSON field" value={m.cursorField} onChange={(v) => set({ cursorField: v })} placeholder="next_cursor" />
+                              </div>
+                            )}
+                            <div className="wz-grid">
+                              <Field label="Records path (envelope)" value={m.recordsPath} onChange={(v) => set({ recordsPath: v })} placeholder="data.items" />
+                              <Field label="Total field (envelope)" value={m.totalField} onChange={(v) => set({ totalField: v })} placeholder="data.total" />
+                            </div>
+                          </>
+                        )}
+                        {m.sourceType === 'csv' && (
+                          <Field label="Character encoding" value={m.encoding} onChange={(v) => set({ encoding: v })} placeholder="utf-8" />
+                        )}
                       </div>
                     )}
-                    <Field label="Page size" value={m.pageSize} onChange={(v) => set({ pageSize: v })} />
-                  </>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ==================== STEP 1: FIELDS & MAPPING ==================== */}
+            {step === 1 && (
+              <>
+                <div className="wz-section">
+                  <div className="wz-section-head">
+                    <h3>Target landing table</h3>
+                    {naturalField?.name ? (
+                      <span className="badge orange">
+                        <Key size={11} /> Key: {naturalField.name} → {m.identityLocal || naturalField.name}
+                      </span>
+                    ) : (
+                      <span className="badge partial">Select 1 natural key below</span>
+                    )}
+                  </div>
+                  <div className="wz-grid" style={{ alignItems: 'end' }}>
+                    <Field
+                      label="Landing table name"
+                      value={m.targetTable}
+                      onChange={(v) => set({ targetTable: v })}
+                      placeholder="stg_customers"
+                      help="Table created in the disposable landing database."
+                    />
+                    <div style={{ paddingBottom: '8px' }}>
+                      <CheckBox
+                        label="Reject unmapped remote fields (strict mode)"
+                        checked={m.strictUnknownFields}
+                        onChange={(v) => set({ strictUnknownFields: v })}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="wz-section">
+                  <div className="wz-section-head">
+                    <div>
+                      <h3>Fields &amp; column mapping</h3>
+                      <p className="wz-step-desc">
+                        Define each incoming field and how it lands locally. Click the <Key size={12} style={{ verticalAlign: '-1px' }} /> button to mark the unique natural key.
+                      </p>
+                    </div>
+                    <button type="button" className="secondary btn-sm" onClick={addFieldRow}>
+                      <Plus size={13} /><span>Add field</span>
+                    </button>
+                  </div>
+
+                  <datalist id={transformListId}>
+                    {TRANSFORM_SUGGESTIONS.map((t) => <option key={t} value={t} />)}
+                  </datalist>
+
+                  {m.schema.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '28px 20px' }}>
+                      <h3>No fields configured yet</h3>
+                      <p>Add your first field to define both the remote schema and the local landing column in one place.</p>
+                      <button type="button" className="primary btn-sm" onClick={addFieldRow}>
+                        <Plus size={13} /><span>Add first field</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="field-mapper">
+                      <div className="fm-head">
+                        <span>Key</span>
+                        <span>Remote field</span>
+                        <span>Remote type</span>
+                        <span aria-hidden="true" />
+                        <span>Local column</span>
+                        <span>Local type</span>
+                        <span>Transform</span>
+                        <span style={{ textAlign: 'right' }}>Options</span>
+                      </div>
+
+                      {m.schema.map((sc, idx) => {
+                        const mapIdx = findMappingIndex(sc.name)
+                        const mp = mapIdx >= 0 ? m.mapping[mapIdx] : null
+                        const isKey = sc.key === 'natural'
+                        const isOpen = expandedRow === idx
+                        const hasConstraint =
+                          sc.type === 'decimal' || sc.type === 'enum' || ['date', 'datetime', 'time'].includes(sc.type)
+                        return (
+                          <div key={idx} className={`fm-row-wrap ${isKey ? 'is-key' : ''}`}>
+                            <div className="fm-row">
+                              <button
+                                type="button"
+                                className={`fm-key-btn ${isKey ? 'active' : ''}`}
+                                title={isKey ? 'Natural key (unique identifier)' : 'Set as natural key'}
+                                aria-label={`Set ${sc.name || `field ${idx + 1}`} as natural key`}
+                                onClick={() => setNaturalKey(idx)}
+                              >
+                                <Key size={13} />
+                              </button>
+
+                              <input
+                                aria-label="Remote field name"
+                                placeholder="account_id"
+                                value={sc.name}
+                                onChange={(e) => updateRemoteName(idx, e.target.value)}
+                              />
+
+                              <Select
+                                ariaLabel="Remote field type"
+                                value={sc.type}
+                                onChange={(v) => updateRemoteType(idx, v)}
+                                options={FIELD_TYPES}
+                              />
+
+                              <span className="fm-arrow" aria-hidden="true">
+                                <ArrowRight size={14} />
+                              </span>
+
+                              <input
+                                aria-label="Local column name"
+                                placeholder={mp ? 'local_col' : '(unmapped)'}
+                                disabled={!mp}
+                                value={mp ? mp.local : ''}
+                                onChange={(e) => updateMappedField(idx, { local: e.target.value })}
+                              />
+
+                              {mp ? (
+                                <Select
+                                  ariaLabel="Local column type"
+                                  value={mp.type}
+                                  onChange={(v) => updateMappedField(idx, { type: v })}
+                                  options={FIELD_TYPES}
+                                />
+                              ) : (
+                                <span className="muted" style={{ fontSize: '12px', padding: '0 8px' }}>—</span>
+                              )}
+
+                              <input
+                                aria-label="Transform"
+                                list={transformListId}
+                                placeholder="e.g. trim"
+                                disabled={!mp}
+                                value={mp ? mp.transform : ''}
+                                onChange={(e) => updateMappedField(idx, { transform: e.target.value })}
+                              />
+
+                              <div className="fm-actions">
+                                <button
+                                  type="button"
+                                  className={`btn-ghost btn-icon btn-sm ${isOpen || hasConstraint ? 'has-opts' : ''}`}
+                                  title="Field constraints & options"
+                                  aria-label="Toggle field constraints"
+                                  onClick={() => setExpandedRow(isOpen ? null : idx)}
+                                >
+                                  <SlidersHorizontal size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-icon btn-sm"
+                                  title="Remove field"
+                                  aria-label={`Remove field ${sc.name || idx + 1}`}
+                                  onClick={() => removeFieldRow(idx)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isOpen && (
+                              <div className="fm-drawer">
+                                <div className="row" style={{ gap: '18px' }}>
+                                  <CheckBox
+                                    label="Required (reject null/missing)"
+                                    checked={sc.required}
+                                    onChange={(v) => updateSchemaField(idx, { required: v })}
+                                  />
+                                  <CheckBox
+                                    label="Map to landing table"
+                                    checked={Boolean(mp)}
+                                    onChange={(v) => toggleMapped(idx, v)}
+                                  />
+                                </div>
+
+                                <div className="wz-grid" style={{ marginTop: '10px' }}>
+                                  {sc.type === 'decimal' && (
+                                    <>
+                                      <Field label="Precision" value={sc.precision} onChange={(v) => updateSchemaField(idx, { precision: v })} placeholder="18" />
+                                      <Field label="Scale" value={sc.scale} onChange={(v) => updateSchemaField(idx, { scale: v })} placeholder="2" />
+                                    </>
+                                  )}
+                                  {sc.type === 'enum' && (
+                                    <Field
+                                      label="Allowed enum values (comma separated)"
+                                      value={sc.values}
+                                      onChange={(v) => updateSchemaField(idx, { values: v })}
+                                      placeholder="active, frozen, closed"
+                                    />
+                                  )}
+                                  {['date', 'datetime', 'time'].includes(sc.type) && (
+                                    <Field
+                                      label="Timestamp / date format"
+                                      value={sc.format}
+                                      onChange={(v) => updateSchemaField(idx, { format: v })}
+                                      placeholder="RFC3339"
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+
+                      <div className="fm-footer">
+                        <button type="button" className="secondary btn-sm" onClick={addFieldRow}>
+                          <Plus size={13} /><span>Add field</span>
+                        </button>
+                        <span className="muted" style={{ fontSize: '12px' }}>
+                          {m.schema.length} schema field{m.schema.length === 1 ? '' : 's'} · {m.mapping.length} mapped
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="wz-subcard" style={{ marginTop: '12px' }}>
+                    <div className="wz-subcard-head">
+                      <span className="wz-subcard-title">Additional custom mappings ({extraMappings.length})</span>
+                      <button type="button" className="btn-ghost btn-sm" onClick={addCustomMapping}>
+                        <Plus size={13} /><span>Add custom mapping</span>
+                      </button>
+                    </div>
+                    {extraMappings.length === 0 ? (
+                      <p className="wz-step-desc">
+                        No custom mappings. Add one to combine several remote fields into a single local column
+                        (for example <code>first_name, last_name</code> with <code>concat(" ")</code>).
+                      </p>
+                    ) : (
+                      extraMappings.map(({ row, idx }) => (
+                        <div className="wz-grid" key={idx}>
+                          <Field
+                            label="Remote (comma-separated for N:1)"
+                            value={row.remote}
+                            onChange={(v) => setM((p) => ({ ...p, mapping: p.mapping.map((r, i) => (i === idx ? { ...r, remote: v } : r)) }))}
+                          />
+                          <Field
+                            label="Local"
+                            value={row.local}
+                            onChange={(v) => setM((p) => ({ ...p, mapping: p.mapping.map((r, i) => (i === idx ? { ...r, local: v } : r)) }))}
+                          />
+                          <Select
+                            label="Type"
+                            value={row.type}
+                            onChange={(v) => setM((p) => ({ ...p, mapping: p.mapping.map((r, i) => (i === idx ? { ...r, type: v } : r)) }))}
+                            options={FIELD_TYPES}
+                          />
+                          <Field
+                            label="Transform"
+                            value={row.transform}
+                            onChange={(v) => setM((p) => ({ ...p, mapping: p.mapping.map((r, i) => (i === idx ? { ...r, transform: v } : r)) }))}
+                          />
+                          <button type="button" className="btn-ghost btn-icon btn-sm" title="Remove mapping" onClick={() => removeMapping(idx)}>
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ==================== STEP 2: PREPROCESSING STAGES ==================== */}
+            {step === 2 && (
+              <>
+                <div className="wz-section-head">
+                  <div>
+                    <h3>Preprocessing pipeline stages</h3>
+                    <p className="wz-step-desc">
+                      Optional ordered stages applied after pulling records and before mapping to the landing table.
+                    </p>
+                  </div>
+                  <div className="row">
+                    {STAGE_TYPES.map((t) => (
+                      <button key={t} type="button" className="chip" onClick={() => addStage(t)}>
+                        + {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {m.stages.length === 0 ? (
+                  <div className="empty-state" style={{ padding: '28px 20px' }}>
+                    <div className="empty-icon"><Filter size={18} /></div>
+                    <h3>No preprocessing stages</h3>
+                    <p>Records will flow directly from the source schema into your landing table mapping. Add a stage to filter, anonymize, dedupe, derive, or group data.</p>
+                    <button type="button" className="secondary btn-sm" onClick={() => addStage('filter')}>
+                      <Plus size={13} /><span>Add first stage</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    {m.stages.map((st, idx) => (
+                      <div className="stage-card" key={idx}>
+                        <div className="stage-head">
+                          <span className="stage-num">{idx + 1}</span>
+                          <Select
+                            ariaLabel={`Stage ${idx + 1} type`}
+                            value={st.type}
+                            onChange={(v) => changeStageType(idx, v)}
+                            options={STAGE_TYPES}
+                          />
+                          <span className="muted" style={{ fontSize: '12px', flex: 1, minWidth: '160px' }}>
+                            {STAGE_DESCRIPTIONS[st.type]}
+                          </span>
+                          <div className="row">
+                            <button
+                              type="button"
+                              className="btn-ghost btn-icon btn-sm"
+                              title="Move up"
+                              aria-label="Move stage up"
+                              disabled={idx === 0}
+                              onClick={() => moveStage(idx, -1)}
+                            >
+                              <ArrowUp size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost btn-icon btn-sm"
+                              title="Move down"
+                              aria-label="Move stage down"
+                              disabled={idx === m.stages.length - 1}
+                              onClick={() => moveStage(idx, 1)}
+                            >
+                              <ArrowDown size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-danger btn-icon btn-sm"
+                              title="Remove stage"
+                              aria-label={`Remove stage ${idx + 1}`}
+                              onClick={() => removeStage(idx)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {st.type === 'filter' && (
+                          <Field
+                            label="Filter expression (where)"
+                            value={st.where}
+                            onChange={(v) => updateStage(idx, { where: v })}
+                            placeholder='status == "active" && balance > 0'
+                          />
+                        )}
+
+                        {st.type === 'dedupe' && (
+                          <div className="wz-grid">
+                            <Field
+                              label="Key fields (comma separated)"
+                              value={st.key}
+                              onChange={(v) => updateStage(idx, { key: v })}
+                              placeholder="account_id"
+                            />
+                            <Select
+                              label="Keep"
+                              value={st.keep}
+                              onChange={(v) => updateStage(idx, { keep: v })}
+                              options={['first', 'last']}
+                            />
+                          </div>
+                        )}
+
+                        {st.type === 'sort' && (
+                          <div className="wz-grid">
+                            <Field
+                              label="Sort by fields (comma separated)"
+                              value={st.by}
+                              onChange={(v) => updateStage(idx, { by: v })}
+                              placeholder="created_at, account_id"
+                            />
+                            <Select
+                              label="Order"
+                              value={st.order}
+                              onChange={(v) => updateStage(idx, { order: v })}
+                              options={['asc', 'desc']}
+                            />
+                          </div>
+                        )}
+
+                        {st.type === 'derive' && (
+                          <div className="wz-grid">
+                            <Field
+                              label="New field name"
+                              value={st.name}
+                              onChange={(v) => updateStage(idx, { name: v })}
+                              placeholder="full_name"
+                            />
+                            <Field
+                              label="Expression"
+                              value={st.expression}
+                              onChange={(v) => updateStage(idx, { expression: v })}
+                              placeholder='first_name + " " + last_name'
+                            />
+                          </div>
+                        )}
+
+                        {st.type === 'select' && (
+                          <Field
+                            label="Fields to keep (comma separated)"
+                            value={st.select}
+                            onChange={(v) => updateStage(idx, { select: v })}
+                            placeholder="account_id, holder_name, status"
+                          />
+                        )}
+
+                        {st.type === 'anonymize' && (
+                          <>
+                            {st.fields.map((af, fi) => (
+                              <div className="wz-subcard" key={fi}>
+                                <div className="wz-subcard-head">
+                                  <span className="wz-subcard-title">Anonymize field #{fi + 1}</span>
+                                  <button
+                                    type="button"
+                                    className="btn-ghost btn-icon btn-sm"
+                                    title="Remove field"
+                                    onClick={() => updateStage(idx, { fields: st.fields.filter((_, j) => j !== fi) })}
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                                <div className="wz-grid">
+                                  <Field label="Field name" value={af.name} onChange={(v) => updateAnonField(idx, fi, { name: v })} placeholder="email" />
+                                  <Select label="Strategy" value={af.strategy} onChange={(v) => updateAnonField(idx, fi, { strategy: v })} options={ANONYMIZE_STRATEGIES} />
+                                  {af.strategy === 'hash' && (
+                                    <Field label="Salt key ref (optional)" value={af.keyRef} onChange={(v) => updateAnonField(idx, fi, { keyRef: v })} placeholder="secret:ANON_SALT" secretHint />
+                                  )}
+                                  {af.strategy === 'mask' && (
+                                    <>
+                                      <Field label="Visible chars" value={af.maskChars} onChange={(v) => updateAnonField(idx, fi, { maskChars: v })} placeholder="2" />
+                                      <Select label="Preserve" value={af.preserve} onChange={(v) => updateAnonField(idx, fi, { preserve: v })} options={['', 'domain']} />
+                                    </>
+                                  )}
+                                  {af.strategy === 'generalize' && (
+                                    <Select label="Bucket" value={af.bucket} onChange={(v) => updateAnonField(idx, fi, { bucket: v })} options={GENERALIZE_BUCKETS} />
+                                  )}
+                                  {af.strategy === 'suppress' && (
+                                    <div style={{ paddingTop: '22px' }}>
+                                      <CheckBox label="Drop column completely" checked={af.drop} onChange={(v) => updateAnonField(idx, fi, { drop: v })} />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              className="secondary btn-sm"
+                              onClick={() => updateStage(idx, {
+                                fields: [...st.fields, { name: '', strategy: 'mask', keyRef: '', maskChars: '2', preserve: '', bucket: 'year', drop: false }],
+                              })}
+                            >
+                              <Plus size={13} /><span>Add anonymize field</span>
+                            </button>
+                          </>
+                        )}
+
+                        {st.type === 'group' && (
+                          <>
+                            <Field
+                              label="Group by fields (comma separated)"
+                              value={st.by}
+                              onChange={(v) => updateStage(idx, { by: v })}
+                              placeholder="status"
+                            />
+                            {st.aggregates.map((ag, ai) => (
+                              <div className="wz-subcard" key={ai}>
+                                <div className="wz-subcard-head">
+                                  <span className="wz-subcard-title">Aggregate #{ai + 1}</span>
+                                  <button
+                                    type="button"
+                                    className="btn-ghost btn-icon btn-sm"
+                                    title="Remove aggregate"
+                                    onClick={() => updateStage(idx, { aggregates: st.aggregates.filter((_, j) => j !== ai) })}
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                                <div className="wz-grid">
+                                  <Field label="Output column" value={ag.name} onChange={(v) => updateAggregate(idx, ai, { name: v })} placeholder="total_balance" />
+                                  <Select label="Operation" value={ag.op} onChange={(v) => updateAggregate(idx, ai, { op: v })} options={AGGREGATE_OPS} />
+                                  {ag.op !== 'count' && (
+                                    <Field label="Source field" value={ag.field} onChange={(v) => updateAggregate(idx, ai, { field: v })} placeholder="balance" />
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              className="secondary btn-sm"
+                              onClick={() => updateStage(idx, {
+                                aggregates: [...st.aggregates, { name: '', op: 'sum', field: '' }],
+                              })}
+                            >
+                              <Plus size={13} /><span>Add aggregate</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
               </>
             )}
 
+            {/* ==================== STEP 3: SECURITY & POLICIES ==================== */}
             {step === 3 && (
               <>
-                <p className="muted">Describe the remote fields. Exactly one field should be the natural key.</p>
-                {m.schema.map((f, i) => (
-                  <div className="wz-row" key={i}>
-                    <Field label="Name" value={f.name} onChange={(v) => setSchema(i, { name: v })} />
-                    <Select label="Type" value={f.type} onChange={(v) => setSchema(i, { type: v })} options={FIELD_TYPES} />
-                    <Field label="Key" value={f.key} onChange={(v) => setSchema(i, { key: v })} placeholder="natural" />
-                    <Field label="Scale" value={f.scale} onChange={(v) => setSchema(i, { scale: v })} />
-                    <Field label="Values (enum, comma)" value={f.values} onChange={(v) => setSchema(i, { values: v })} />
-                    <Field label="Format" value={f.format} onChange={(v) => setSchema(i, { format: v })} placeholder="RFC3339" />
-                    <Check label="Required" checked={f.required} onChange={(v) => setSchema(i, { required: v })} />
-                    <button type="button" className="btn-icon" title="Remove field" onClick={() => setM((p) => ({ ...p, schema: p.schema.filter((_, idx) => idx !== i) }))}><Trash2 size={14} /></button>
+                <div className="banner info" style={{ marginBottom: 0 }}>
+                  <Shield size={15} />
+                  <div className="banner-body">
+                    Safe production defaults are already applied (audit identifier hashing is ON, exponential retries enabled). Adjust only if needed.
                   </div>
-                ))}
-                <button type="button" className="btn-sm" onClick={() => setM((p) => ({ ...p, schema: [...p.schema, { name: '', type: 'string', required: false, key: '', precision: '', scale: '', values: '', format: '' }] }))}>
-                  <Plus size={13} /><span>Add schema field</span>
-                </button>
+                </div>
+
+                <div className="policy-card">
+                  <div className="policy-card-head">
+                    <div className="row">
+                      <Lock size={15} className="muted" />
+                      <div>
+                        <strong>Column encryption at rest (AES-GCM)</strong>
+                        <p className="wz-step-desc">Encrypt sensitive landing columns before writing to the data plane.</p>
+                      </div>
+                    </div>
+                    <CheckBox label="Enabled" checked={m.encryptionOn} onChange={(v) => set({ encryptionOn: v })} />
+                  </div>
+                  {m.encryptionOn && (
+                    <div className="policy-card-body">
+                      <Field
+                        label="Encryption key ref"
+                        value={m.encryptionKeyRef}
+                        onChange={(v) => set({ encryptionKeyRef: v })}
+                        placeholder="secret:PIPE_FIELD_KEY"
+                        secretHint
+                      />
+                      {mappedColumns.length > 0 && (
+                        <div className="field">
+                          <span className="field-label">Select columns to encrypt</span>
+                          <div className="col-chip-list">
+                            {mappedColumns.map((col) => {
+                              const active = encryptedSet.has(col)
+                              return (
+                                <button
+                                  key={col}
+                                  type="button"
+                                  className={`col-chip ${active ? 'active' : ''}`}
+                                  onClick={() => toggleEncryptedColumn(col)}
+                                >
+                                  {active && <Check size={12} />}
+                                  <span>{col}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      <Field
+                        label="Encrypted columns (comma separated)"
+                        value={m.encryptionFields}
+                        onChange={(v) => set({ encryptionFields: v })}
+                        placeholder="holder_name, email"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="policy-card">
+                  <div className="policy-card-head">
+                    <div className="row">
+                      <Shield size={15} className="muted" />
+                      <div>
+                        <strong>Audit &amp; identifier privacy</strong>
+                        <p className="wz-step-desc">Control how entity identifiers and record outcomes are written to the audit ledger.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="policy-card-body">
+                    <div className="wz-grid">
+                      <Select
+                        label="Hash identifiers in audit log"
+                        value={m.hashIdentifiers}
+                        onChange={(v) => set({ hashIdentifiers: v as FormModel['hashIdentifiers'] })}
+                        options={['', 'true', 'false']}
+                        help="Unset defaults to ON. Set false only if plaintext IDs are required."
+                      />
+                      {m.hashIdentifiers !== 'false' && (
+                        <Field
+                          label="Hash key ref (optional)"
+                          value={m.hashKeyRef}
+                          onChange={(v) => set({ hashKeyRef: v })}
+                          placeholder="secret:PIPE_HASH_KEY"
+                          secretHint
+                        />
+                      )}
+                    </div>
+                    <CheckBox
+                      label="Log record-level successes (increases audit volume)"
+                      checked={m.recordLevelSuccess}
+                      onChange={(v) => set({ recordLevelSuccess: v })}
+                    />
+                  </div>
+                </div>
+
+                <div className="policy-card">
+                  <div className="policy-card-head">
+                    <div className="row">
+                      <RefreshCw size={15} className="muted" />
+                      <div>
+                        <strong>Transient failure retries</strong>
+                        <p className="wz-step-desc">Retry behavior when the upstream source returns temporary errors.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="policy-card-body">
+                    <div className="wz-grid">
+                      <Field label="Max attempts" value={m.retryMaxAttempts} onChange={(v) => set({ retryMaxAttempts: v })} placeholder="3" />
+                      <Select label="Backoff strategy" value={m.retryBackoff} onChange={(v) => set({ retryBackoff: v })} options={['exponential', 'linear', 'fixed']} />
+                    </div>
+                  </div>
+                </div>
               </>
             )}
 
+            {/* ==================== STEP 4: REVIEW & SAVE ==================== */}
             {step === 4 && (
               <>
-                <Field label="Landing table" value={m.targetTable} onChange={(v) => set({ targetTable: v })} placeholder="stg_customers" />
-                <div className="wz-grid">
-                  <Field label="Identity remote" value={m.identityRemote} onChange={(v) => set({ identityRemote: v })} />
-                  <Field label="Identity local" value={m.identityLocal} onChange={(v) => set({ identityLocal: v })} />
-                </div>
-                <Check label="Reject unmapped remote fields" checked={m.strictUnknownFields} onChange={(v) => set({ strictUnknownFields: v })} />
-                {m.mapping.map((f, i) => (
-                  <div className="wz-row" key={i}>
-                    <Field label="Remote" value={f.remote} onChange={(v) => setMap(i, { remote: v })} />
-                    <Field label="Local" value={f.local} onChange={(v) => setMap(i, { local: v })} />
-                    <Select label="Type" value={f.type} onChange={(v) => setMap(i, { type: v })} options={FIELD_TYPES} />
-                    <Select label="Transform" value={f.transform} onChange={(v) => setMap(i, { transform: v })} options={TRANSFORMS} />
-                    <button type="button" className="btn-icon" title="Remove mapping" onClick={() => setM((p) => ({ ...p, mapping: p.mapping.filter((_, idx) => idx !== i) }))}><Trash2 size={14} /></button>
+                <div className="review-flow">
+                  <div className="review-node">
+                    <span className="meta-label">Source</span>
+                    <div className="row" style={{ marginTop: '4px' }}>
+                      <span className="badge orange">{m.sourceType}</span>
+                      {m.sourceType === 'rest' && <span className="badge blue">{m.authType || 'no auth'}</span>}
+                    </div>
+                    <strong className="mono truncate" title={sourceSummary} style={{ marginTop: '6px', display: 'block', fontSize: '12.5px' }}>
+                      {sourceSummary}
+                    </strong>
                   </div>
-                ))}
-                <button type="button" className="btn-sm" onClick={() => setM((p) => ({ ...p, mapping: [...p.mapping, { remote: '', local: '', type: 'string', transform: '' }] }))}>
-                  <Plus size={13} /><span>Add field mapping</span>
-                </button>
-              </>
-            )}
 
-            {step === 5 && (
-              <>
-                <Check label="Encrypt fields at rest (AES-GCM)" checked={m.encryptionOn} onChange={(v) => set({ encryptionOn: v })} />
-                {m.encryptionOn && (
-                  <>
-                    <Field label="Encryption key ref" value={m.encryptionKeyRef} onChange={(v) => set({ encryptionKeyRef: v })} placeholder="secret:FIELD_KEY" />
-                    <Field label="Columns to encrypt (comma separated)" value={m.encryptionFields} onChange={(v) => set({ encryptionFields: v })} placeholder="balance_cents, name" />
-                  </>
-                )}
-                <Check label="Audit record-level successes" checked={m.recordLevelSuccess} onChange={(v) => set({ recordLevelSuccess: v })} />
-                <Select label="Hash identifiers" value={m.hashIdentifiers} onChange={(v) => set({ hashIdentifiers: v as FormModel['hashIdentifiers'] })}
-                  options={['', 'true', 'false']} help="Unset means ON (default). Explicit false stores plaintext ids." />
-                {m.hashIdentifiers !== 'false' && (
-                  <Field label="Hash key ref (optional)" value={m.hashKeyRef} onChange={(v) => set({ hashKeyRef: v })} placeholder="secret:HASH_KEY" />
-                )}
-                <div className="wz-grid">
-                  <Field label="Max attempts" value={m.retryMaxAttempts} onChange={(v) => set({ retryMaxAttempts: v })} />
-                  <Select label="Backoff" value={m.retryBackoff} onChange={(v) => set({ retryBackoff: v })} options={['exponential', 'linear', 'fixed']} />
+                  <span className="review-arrow" aria-hidden="true"><ArrowRight size={18} /></span>
+
+                  <div className="review-node">
+                    <span className="meta-label">Pipeline &amp; Mapping</span>
+                    <strong style={{ marginTop: '6px', display: 'block' }}>
+                      {m.schema.length} field{m.schema.length === 1 ? '' : 's'} → {m.mapping.length} column{m.mapping.length === 1 ? '' : 's'}
+                    </strong>
+                    <span className="muted" style={{ fontSize: '12px' }}>
+                      {m.stages.length > 0 ? `${m.stages.length} stage${m.stages.length === 1 ? '' : 's'} · ` : ''}Key: <code>{reviewKey || '—'}</code>{!m.identityRemote.trim() && reviewKey ? ' (from group)' : ''}
+                    </span>
+                  </div>
+
+                  <span className="review-arrow" aria-hidden="true"><ArrowRight size={18} /></span>
+
+                  <div className="review-node">
+                    <span className="meta-label">Landing Table</span>
+                    <strong className="mono" style={{ marginTop: '6px', display: 'block' }}>
+                      {m.targetTable || '—'}
+                    </strong>
+                    <span className="muted" style={{ fontSize: '12px' }}>
+                      {m.encryptionOn ? `${splitList(m.encryptionFields).length} encrypted` : 'Standard storage'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="review-checklist">
+                  <div className="wz-section-head">
+                    <h3>Pre-flight validation</h3>
+                    {issues.length === 0 ? (
+                      <span className="badge enabled"><CheckCircle2 size={12} /> Ready to save</span>
+                    ) : (
+                      <span className="badge failed">{issues.length} issue{issues.length === 1 ? '' : 's'} to fix</span>
+                    )}
+                  </div>
+                  {issues.length === 0 ? (
+                    <p className="wz-step-desc">
+                      All required fields are configured. The server will perform final strict validation on save.
+                    </p>
+                  ) : (
+                    <ul className="checklist-items">
+                      {issues.map((iss, i) => (
+                        <li key={i}>
+                          <AlertCircle size={14} />
+                          <span>{iss.message}</span>
+                          <button type="button" className="link" onClick={() => setStep(iss.step)}>
+                            Fix in {STEPS[iss.step].short} →
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => setShowReviewJson((s) => !s)}
+                  >
+                    <Code2 size={13} />
+                    <span>{showReviewJson ? 'Hide generated JSON' : 'Inspect generated JSON'}</span>
+                    {showReviewJson ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  </button>
+
+                  {showReviewJson && (
+                    <div className="code-panel" style={{ marginTop: '10px' }}>
+                      <div className="code-panel-header">
+                        <span>definition.json</span>
+                        <button type="button" className="btn-sm" onClick={copyPreview}>
+                          {copiedPreview ? <Check size={13} /> : <Copy size={13} />}
+                          <span>{copiedPreview ? 'Copied' : 'Copy JSON'}</span>
+                        </button>
+                      </div>
+                      <pre className="definition wz-preview">{preview}</pre>
+                    </div>
+                  )}
                 </div>
               </>
             )}
 
-            {step === 6 && (
-              <>
-                <p className="muted">Review the generated definition. The server validates strictly on save.</p>
-                <pre className="definition wz-preview">{preview}</pre>
-              </>
-            )}
-          </div>
+            <div className="wz-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={step === 0}
+                onClick={() => { setError(null); setStep((s) => s - 1) }}
+              >
+                <ChevronLeft size={14} /><span>Back</span>
+              </button>
 
-          <div className="wz-actions">
-            <button type="button" className="btn-sm" disabled={step === 0} onClick={() => { setError(null); setStep((s) => s - 1) }}>
-              <ChevronLeft size={13} /><span>Back</span>
-            </button>
-            {step < STEPS.length - 1 ? (
-              <button type="button" className="btn-lg" onClick={next}>
-                <span>Next: {STEPS[step + 1]}</span><ChevronRight size={14} />
-              </button>
-            ) : (
-              <button type="button" className="btn-lg primary" disabled={busy} onClick={save}>
-                {busy ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
-                <span>{busy ? 'Saving…' : mode === 'create' ? 'Create pipe' : 'Save changes'}</span>
-              </button>
-            )}
+              <span className="muted" style={{ fontSize: '12.5px' }}>
+                Step {step + 1} of {STEPS.length}
+              </span>
+
+              <div className="row">
+                {mode === 'edit' && step < STEPS.length - 1 && (
+                  <button type="button" className="secondary" disabled={busy || issues.length > 0} onClick={save}>
+                    {busy ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+                    <span>Save changes</span>
+                  </button>
+                )}
+
+                {step < STEPS.length - 1 ? (
+                  <button type="button" className="primary" onClick={nextStep}>
+                    <span>Next: {STEPS[step + 1].short}</span><ChevronRight size={14} />
+                  </button>
+                ) : (
+                  <button type="button" className="primary" disabled={busy || issues.length > 0} onClick={save}>
+                    {busy ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+                    <span>{busy ? 'Saving…' : mode === 'create' ? 'Create pipe' : 'Save changes'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </>
-      )}
-
-      {view === 'json' && (
-        <div className="wz-actions">
-          <button type="button" className="btn-lg primary" disabled={busy || !jsonText.trim()} onClick={save}>
-            {busy ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
-            <span>{busy ? 'Saving…' : mode === 'create' ? 'Create pipe' : 'Save changes'}</span>
-          </button>
-        </div>
       )}
     </section>
   )

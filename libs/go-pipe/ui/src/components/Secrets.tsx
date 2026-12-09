@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
-  AlertCircle, Check, CheckCircle2, Copy, Eye, EyeOff, KeyRound, Loader2, Plus, Trash2,
+  AlertCircle, Check, Copy, Eye, EyeOff, KeyRound, Loader2, Plus, Trash2, X,
 } from 'lucide-react'
 import { api, describeApiError } from '../api/client'
+import { useToast } from './Toast'
 
 interface Props {
   pipeId: string
 }
 
 export default function Secrets({ pipeId }: Props) {
+  const { notify } = useToast()
   const [keys, setKeys] = useState<string[]>([])
   const [keyName, setKeyName] = useState('')
   const [value, setValue] = useState('')
   const [showValue, setShowValue] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [deletingKey, setDeletingKey] = useState<string | null>(null)
@@ -28,7 +29,6 @@ export default function Secrets({ pipeId }: Props) {
 
   useEffect(() => {
     setConfirmDelete(null)
-    setSavedNotice(null)
     load()
   }, [load])
 
@@ -37,14 +37,13 @@ export default function Secrets({ pipeId }: Props) {
     if (!keyName.trim() || !value) return
     setBusy(true)
     setError(null)
-    setSavedNotice(null)
     const trimmed = keyName.trim()
     try {
       await api.setSecret(pipeId, trimmed, value)
       setKeyName('')
       setValue('')
       setShowValue(false)
-      setSavedNotice(`Saved secret:${trimmed}`)
+      notify(`Saved secret:${trimmed}`, 'success')
       load()
     } catch (err) {
       setError(describeApiError(err))
@@ -59,6 +58,7 @@ export default function Secrets({ pipeId }: Props) {
     try {
       await api.deleteSecret(pipeId, name)
       setConfirmDelete(null)
+      notify(`Deleted secret:${name}`, 'info')
       load()
     } catch (err) {
       setError(describeApiError(err))
@@ -71,35 +71,40 @@ export default function Secrets({ pipeId }: Props) {
     try {
       await navigator.clipboard.writeText(`secret:${name}`)
       setCopiedKey(name)
+      notify(`Copied secret:${name}`, 'success')
       window.setTimeout(() => setCopiedKey((prev) => (prev === name ? null : prev)), 1600)
     } catch {
-      // Clipboard API may be unavailable in insecure contexts.
+      notify('Clipboard unavailable', 'error')
     }
   }
 
   return (
     <section>
       <h2>Secrets</h2>
-      <p>
-        Stored encrypted in the durable control plane and scoped to this pipe. Definitions reference
-        them as <code>secret:NAME</code>; values are never shown again after saving.
+      <p className="card-desc">
+        Stored encrypted in the durable control plane and scoped to this pipe. Reference secrets in your
+        definition as <code>secret:NAME</code> — values are write-only and never displayed again.
       </p>
 
       {error && (
-        <div className="error" role="alert">
+        <div className="banner error" role="alert">
           <AlertCircle size={15} />
           <div className="banner-body">{error}</div>
-        </div>
-      )}
-
-      {savedNotice && (
-        <div className="success-banner" role="status">
-          <CheckCircle2 size={15} />
-          <div className="banner-body">{savedNotice}</div>
+          <button
+            type="button"
+            className="btn-ghost btn-icon btn-sm"
+            aria-label="Dismiss"
+            onClick={() => setError(null)}
+          >
+            <X size={13} />
+          </button>
         </div>
       )}
 
       <div className="card">
+        <div className="card-header">
+          <h3>Add or update secret</h3>
+        </div>
         <form className="secret-form" onSubmit={save}>
           <div className="field">
             <label htmlFor="secret-name">Secret name</label>
@@ -137,7 +142,6 @@ export default function Secrets({ pipeId }: Props) {
           <button
             type="submit"
             className="primary"
-            style={{ height: '34px' }}
             disabled={busy || !keyName.trim() || !value}
           >
             {busy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
@@ -153,7 +157,7 @@ export default function Secrets({ pipeId }: Props) {
             <KeyRound size={18} />
           </div>
           <h3>No secrets stored</h3>
-          <p className="muted">Add a secret above to reference it in your pipe definition.</p>
+          <p>Add a secret above to reference it in your pipe definition.</p>
         </div>
       ) : (
         <div className="table-wrap">
@@ -191,7 +195,7 @@ export default function Secrets({ pipeId }: Props) {
                           onClick={() => remove(name)}
                         >
                           {deletingKey === name && <Loader2 size={12} className="spin" />}
-                          <span>Confirm</span>
+                          <span>Confirm delete</span>
                         </button>
                         <button
                           type="button"

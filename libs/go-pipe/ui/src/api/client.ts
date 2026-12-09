@@ -59,6 +59,26 @@ interface Envelope<T> {
   status?: string
 }
 
+export interface TableInfo {
+  name: string
+  estimatedRows: number
+}
+
+export interface ColumnInfo {
+  name: string
+  type: string
+  nullable: boolean
+  primaryKey: boolean
+}
+
+export interface QueryResult {
+  columns: string[]
+  rows: any[][]
+  rowCount: number
+  truncated: boolean
+  duration: string
+}
+
 interface ApiErrorBody {
   error?: string
   code?: string
@@ -121,6 +141,11 @@ function apiBase(): string {
 function authBase(): string {
   const group = apiBase()
   return group.endsWith('/pipes') ? group.slice(0, -'/pipes'.length) : group
+}
+
+// The data explorer lives beside the pipe API, under the same group root.
+function dataBase(): string {
+  return authBase()
 }
 
 async function request<T>(suffix: string, init?: RequestInit, opts?: RequestOptions): Promise<T> {
@@ -198,4 +223,17 @@ export const api = {
     request<void>(`/${encodeURIComponent(id)}/secrets/${encodeURIComponent(key)}`, {
       method: 'DELETE',
     }),
+
+  listTables: () => request<{ tables: TableInfo[] }>('/data/tables', {}, { base: dataBase() }),
+  tableSchema: (table: string) =>
+    request<{ columns: ColumnInfo[] }>(`/data/tables/${encodeURIComponent(table)}/schema`, {}, { base: dataBase() }),
+  tableRows: (table: string, limit: number, offset: number, orderBy = '', order = '') =>
+    request<QueryResult>(
+      `/data/tables/${encodeURIComponent(table)}/rows?limit=${limit}&offset=${offset}&orderBy=${encodeURIComponent(orderBy)}&order=${encodeURIComponent(order)}`,
+      {}, { base: dataBase() },
+    ),
+  runQuery: (sql: string) =>
+    request<QueryResult>('/data/query', {
+      method: 'POST', body: JSON.stringify({ sql }),
+    }, { base: dataBase() }),
 }

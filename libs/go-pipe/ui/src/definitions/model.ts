@@ -1,5 +1,5 @@
 // Form model for the pipe-definition wizard. It mirrors PipeDefinition but keeps
-// every value as a string/boolean so uncontrolled inputs are simple; conversion
+// every value as a string/boolean so controlled inputs are simple; conversion
 // to/from the JSON shape happens at the edges.
 
 type Obj = Record<string, any>
@@ -10,6 +10,16 @@ const bool = (v: any): boolean => v === true
 const num = (v: any): number => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0)
 const arr = (v: any): any[] => (Array.isArray(v) ? v : [])
 const intStr = (v: any): string => (v == null || v === 0 ? '' : String(v))
+const refStr = (v: any): string => (Array.isArray(v) ? v.map(str).join(', ') : str(v))
+
+export const splitList = (v: string): string[] =>
+  v.split(',').map((s) => s.trim()).filter((s) => s.length > 0)
+
+function toFieldRef(v: string): string | string[] {
+  const parts = splitList(v)
+  if (parts.length <= 1) return parts[0] ?? ''
+  return parts
+}
 
 export interface SchemaRow {
   name: string
@@ -27,6 +37,36 @@ export interface MapRow {
   local: string
   type: string
   transform: string
+}
+
+export interface AnonymizeFieldRow {
+  name: string
+  strategy: string
+  keyRef: string
+  maskChars: string
+  preserve: string
+  bucket: string
+  drop: boolean
+}
+
+export interface AggregateRow {
+  name: string
+  op: string
+  field: string
+}
+
+export interface StageRow {
+  type: string
+  fields: AnonymizeFieldRow[]
+  where: string
+  key: string
+  keep: string
+  by: string
+  order: string
+  aggregates: AggregateRow[]
+  name: string
+  expression: string
+  select: string
 }
 
 export interface FormModel {
@@ -70,7 +110,10 @@ export interface FormModel {
   pageSize: string
   cursorHeader: string
   cursorField: string
+  recordsPath: string
+  totalField: string
   schema: SchemaRow[]
+  stages: StageRow[]
   targetTable: string
   identityRemote: string
   identityLocal: string
@@ -86,6 +129,11 @@ export interface FormModel {
   retryBackoff: string
 }
 
+export interface ValidationIssue {
+  step: 0 | 1 | 2 | 3
+  message: string
+}
+
 export const FIELD_TYPES = [
   'string', 'text', 'integer', 'decimal', 'float', 'boolean',
   'date', 'datetime', 'time', 'uuid', 'enum', 'json', 'binary',
@@ -95,6 +143,51 @@ export const TRANSFORMS = [
   '', 'identity', 'trim', 'upper', 'lower', 'default', 'coalesce',
   'enum-map', 'coerce', 'multiply', 'hash',
 ]
+
+export const TRANSFORM_SUGGESTIONS = [
+  'trim',
+  'upper',
+  'lower',
+  'multiply(100)',
+  'default(0)',
+  'hash',
+  'coerce',
+  'identity',
+]
+
+export const STAGE_TYPES = [
+  'filter', 'anonymize', 'dedupe', 'sort', 'derive', 'group', 'select',
+]
+
+export const ANONYMIZE_STRATEGIES = [
+  'hash', 'mask', 'generalize', 'tokenize', 'suppress',
+]
+
+export const GENERALIZE_BUCKETS = [
+  'year', 'month', 'decade', 'range', 'prefix',
+]
+
+export const AGGREGATE_OPS = [
+  'count', 'sum', 'avg', 'min', 'max', 'first', 'last', 'collect', 'count_distinct',
+]
+
+export function defaultStage(type = 'filter'): StageRow {
+  return {
+    type,
+    fields: type === 'anonymize'
+      ? [{ name: '', strategy: 'mask', keyRef: '', maskChars: '2', preserve: '', bucket: 'year', drop: false }]
+      : [],
+    where: '',
+    key: '',
+    keep: 'first',
+    by: '',
+    order: 'asc',
+    aggregates: type === 'group' ? [{ name: 'total', op: 'count', field: '' }] : [],
+    name: '',
+    expression: '',
+    select: '',
+  }
+}
 
 export function defaultModel(): FormModel {
   return {
@@ -138,7 +231,10 @@ export function defaultModel(): FormModel {
     pageSize: '500',
     cursorHeader: '',
     cursorField: '',
+    recordsPath: '',
+    totalField: '',
     schema: [],
+    stages: [],
     targetTable: '',
     identityRemote: '',
     identityLocal: '',
@@ -150,13 +246,212 @@ export function defaultModel(): FormModel {
     recordLevelSuccess: false,
     hashIdentifiers: '',
     hashKeyRef: '',
-    retryMaxAttempts: '1',
+    retryMaxAttempts: '3',
     retryBackoff: 'exponential',
   }
 }
 
-const splitList = (v: string): string[] =>
-  v.split(',').map((s) => s.trim()).filter((s) => s.length > 0)
+export function templateModel(kind: 'rest' | 'db' | 'csv'): FormModel {
+  const base = defaultModel()
+  if (kind === 'rest') {
+    return {
+      ...base,
+      name: 'external-accounts',
+      description: 'Read-only sync of customer accounts from REST API',
+      sourceType: 'rest',
+      authType: 'apikey',
+      authRef: 'secret:ACCOUNTS_API_KEY',
+      header: 'X-API-Key',
+      baseUrl: 'https://api.example.com',
+      resource: '/v1/accounts',
+      pagination: 'offset',
+      pageSize: '500',
+      targetTable: 'stg_accounts',
+      identityRemote: 'account_id',
+      identityLocal: 'account_id',
+      schema: [
+        { name: 'account_id', type: 'string', required: true, key: 'natural', precision: '', scale: '', values: '', format: '' },
+        { name: 'holder_name', type: 'string', required: true, key: '', precision: '', scale: '', values: '', format: '' },
+        { name: 'status', type: 'enum', required: true, key: '', precision: '', scale: '', values: 'active, frozen, closed', format: '' },
+        { name: 'balance', type: 'decimal', required: false, key: '', precision: '18', scale: '2', values: '', format: '' },
+      ],
+      mapping: [
+        { remote: 'account_id', local: 'account_id', type: 'string', transform: '' },
+        { remote: 'holder_name', local: 'holder_name', type: 'string', transform: 'trim' },
+        { remote: 'status', local: 'status', type: 'enum', transform: '' },
+        { remote: 'balance', local: 'balance_cents', type: 'integer', transform: 'multiply(100)' },
+      ],
+    }
+  }
+  if (kind === 'db') {
+    return {
+      ...base,
+      name: 'crm-customers',
+      description: 'Read-only snapshot of customers table from Postgres',
+      sourceType: 'db',
+      driver: 'postgres',
+      dsnRef: 'secret:CRM_DB_DSN',
+      table: 'customers',
+      pagination: 'offset',
+      pageSize: '500',
+      targetTable: 'stg_customers',
+      identityRemote: 'id',
+      identityLocal: 'id',
+      schema: [
+        { name: 'id', type: 'string', required: true, key: 'natural', precision: '', scale: '', values: '', format: '' },
+        { name: 'email', type: 'string', required: true, key: '', precision: '', scale: '', values: '', format: '' },
+        { name: 'full_name', type: 'string', required: false, key: '', precision: '', scale: '', values: '', format: '' },
+      ],
+      mapping: [
+        { remote: 'id', local: 'id', type: 'string', transform: '' },
+        { remote: 'email', local: 'email', type: 'string', transform: 'lower' },
+        { remote: 'full_name', local: 'full_name', type: 'string', transform: 'trim' },
+      ],
+    }
+  }
+  return {
+    ...base,
+    name: 'csv-products',
+    description: 'Read-only ingest of product catalog CSV',
+    sourceType: 'csv',
+    bucket: 'uploads',
+    objectKey: 'products.csv',
+    delimiter: ',',
+    hasHeader: true,
+    pagination: 'none',
+    pageSize: '',
+    targetTable: 'stg_products',
+    identityRemote: 'sku',
+    identityLocal: 'sku',
+    schema: [
+      { name: 'sku', type: 'string', required: true, key: 'natural', precision: '', scale: '', values: '', format: '' },
+      { name: 'title', type: 'string', required: true, key: '', precision: '', scale: '', values: '', format: '' },
+      { name: 'price', type: 'decimal', required: false, key: '', precision: '12', scale: '2', values: '', format: '' },
+    ],
+    mapping: [
+      { remote: 'sku', local: 'sku', type: 'string', transform: 'upper' },
+      { remote: 'title', local: 'title', type: 'string', transform: 'trim' },
+      { remote: 'price', local: 'price', type: 'decimal', transform: '' },
+    ],
+  }
+}
+
+export function validateModel(m: FormModel): ValidationIssue[] {
+  const issues: ValidationIssue[] = []
+
+  // Step 0: Source & Connection
+  if (!m.name.trim()) {
+    issues.push({ step: 0, message: 'Pipe name is required.' })
+  }
+  if (m.sourceType === 'rest') {
+    if (!m.baseUrl.trim()) issues.push({ step: 0, message: 'REST base URL is required.' })
+    if (!m.resource.trim()) issues.push({ step: 0, message: 'REST resource path is required.' })
+    if (!m.authType) {
+      issues.push({ step: 0, message: 'Choose a REST authentication type.' })
+    } else if (['basic', 'bearer', 'apikey', 'hmac'].includes(m.authType) && !m.authRef.trim()) {
+      issues.push({ step: 0, message: `Auth type "${m.authType}" requires a credential secret ref.` })
+    } else if (
+      m.authType === 'oauth2-client-credentials' &&
+      (!m.clientId.trim() || !m.clientSecretRef.trim() || !m.tokenUrl.trim())
+    ) {
+      issues.push({ step: 0, message: 'OAuth2 requires Client ID, Client Secret ref, and Token URL.' })
+    } else if (m.authType === 'mtls' && (!m.certRef.trim() || !m.keyRef.trim())) {
+      issues.push({ step: 0, message: 'mTLS requires both Cert ref and Key ref.' })
+    }
+  } else if (m.sourceType === 'db') {
+    if (!m.driver.trim()) issues.push({ step: 0, message: 'Database driver is required (e.g. postgres, sqlite3).' })
+    if (!m.dsnRef.trim() && !m.host.trim()) issues.push({ step: 0, message: 'Provide a DSN secret ref or host connection parameters.' })
+    if (!m.query.trim() && !m.table.trim()) issues.push({ step: 0, message: 'Provide a source table name or SQL query.' })
+  } else if (m.sourceType === 'csv') {
+    if (!m.path.trim() && (!m.bucket.trim() || !m.objectKey.trim())) {
+      issues.push({ step: 0, message: 'CSV requires an S3 bucket + object key, or a local file path.' })
+    }
+  }
+
+  // Step 1: Fields & Mapping
+  if (!m.targetTable.trim()) {
+    issues.push({ step: 1, message: 'Landing table name is required.' })
+  }
+  if (m.schema.length === 0) {
+    issues.push({ step: 1, message: 'Add at least one field to define the schema and mapping.' })
+  } else {
+    if (m.schema.some((f) => !f.name.trim())) {
+      issues.push({ step: 1, message: 'Every field must have a remote name.' })
+    }
+    const naturalCount = m.schema.filter((f) => f.key === 'natural').length
+    if (naturalCount !== 1) {
+      issues.push({ step: 1, message: 'Select exactly one field as the Natural Key.' })
+    }
+    const enumMissing = m.schema.find((f) => f.type === 'enum' && splitList(f.values).length === 0)
+    if (enumMissing) {
+      issues.push({ step: 1, message: `Enum field "${enumMissing.name || 'unnamed'}" requires allowed values.` })
+    }
+  }
+  const groupStage = m.stages.find((st) => st.type === 'group')
+  if (groupStage) {
+    // Grouped pipes derive their composite primary key from the group-by fields,
+    // so an explicit identity is optional (mirrors the backend's identityColumns).
+    const byFields = splitList(groupStage.by)
+    for (const key of byFields) {
+      const mapped = m.mapping.find((mp) => mp.remote === key && mp.local.trim())
+      if (!mapped) {
+        issues.push({ step: 1, message: `Group key "${key}" needs a mapped local column.` })
+      }
+    }
+    if (m.identityRemote.trim() || m.identityLocal.trim()) {
+      const explicit = splitList(m.identityRemote)
+      if (explicit.some((key) => !byFields.includes(key))) {
+        issues.push({ step: 1, message: 'Explicit identity must be a subset of the group keys.' })
+      }
+    }
+  } else if (!m.identityRemote.trim() || !m.identityLocal.trim()) {
+    issues.push({ step: 1, message: 'Identity key mapping (remote & local) is required.' })
+  }
+  if (m.mapping.length === 0) {
+    issues.push({ step: 1, message: 'Map at least one field to the landing table.' })
+  } else if (m.mapping.some((f) => !f.remote.trim() || !f.local.trim())) {
+    issues.push({ step: 1, message: 'Every mapped field requires both a remote name and local column.' })
+  }
+
+  // Step 2: Preprocessing (optional — validate any added stages)
+  m.stages.forEach((st, idx) => {
+    const label = `Stage #${idx + 1} (${st.type})`
+    if (st.type === 'filter' && !st.where.trim()) {
+      issues.push({ step: 2, message: `${label} requires a "where" filter expression.` })
+    } else if (st.type === 'anonymize') {
+      if (st.fields.length === 0 || st.fields.some((f) => !f.name.trim())) {
+        issues.push({ step: 2, message: `${label} requires at least one field with a name.` })
+      }
+    } else if (st.type === 'dedupe' && splitList(st.key).length === 0) {
+      issues.push({ step: 2, message: `${label} requires one or more key fields.` })
+    } else if (st.type === 'sort' && splitList(st.by).length === 0) {
+      issues.push({ step: 2, message: `${label} requires one or more "by" fields.` })
+    } else if (st.type === 'derive' && (!st.name.trim() || !st.expression.trim())) {
+      issues.push({ step: 2, message: `${label} requires both a derived field name and expression.` })
+    } else if (st.type === 'group') {
+      if (splitList(st.by).length === 0) {
+        issues.push({ step: 2, message: `${label} requires at least one "group by" field.` })
+      }
+      if (st.aggregates.length === 0 || st.aggregates.some((a) => !a.name.trim())) {
+        issues.push({ step: 2, message: `${label} requires at least one named aggregate.` })
+      }
+    } else if (st.type === 'select' && splitList(st.select).length === 0) {
+      issues.push({ step: 2, message: `${label} requires at least one field to keep.` })
+    }
+  })
+
+  // Step 3: Security & Policies (optional, validate only when enabled)
+  if (m.encryptionOn) {
+    if (!m.encryptionKeyRef.trim()) {
+      issues.push({ step: 3, message: 'Encryption is enabled — provide an encryption key secret ref.' })
+    }
+    if (splitList(m.encryptionFields).length === 0) {
+      issues.push({ step: 3, message: 'Encryption is enabled — select at least one column to encrypt.' })
+    }
+  }
+
+  return issues
+}
 
 export function fromDefinition(def: Obj): FormModel {
   const m = defaultModel()
@@ -165,6 +460,7 @@ export function fromDefinition(def: Obj): FormModel {
   const conn = obj(source.connection)
   const pull = obj(source.pull)
   const schema = obj(def.schema)
+  const pipeline = obj(def.pipeline)
   const mapping = obj(def.mapping)
   const policy = obj(def.policy)
   const encryption = obj(policy.encryption)
@@ -212,6 +508,8 @@ export function fromDefinition(def: Obj): FormModel {
   m.pageSize = intStr(pull.pageSize)
   m.cursorHeader = str(pull.cursorHeader)
   m.cursorField = str(pull.cursorField)
+  m.recordsPath = str(pull.recordsPath)
+  m.totalField = str(pull.totalField)
 
   m.schema = arr(schema.fields).map((f: any) => {
     const field = obj(f)
@@ -227,15 +525,52 @@ export function fromDefinition(def: Obj): FormModel {
     }
   })
 
+  m.stages = arr(pipeline.stages).map((s: any) => {
+    const st = obj(s)
+    return {
+      type: str(st.type) || 'filter',
+      fields: arr(st.fields).map((af: any) => {
+        const f = obj(af)
+        return {
+          name: str(f.name),
+          strategy: str(f.strategy) || 'mask',
+          keyRef: str(f.keyRef),
+          maskChars: intStr(f.maskChars),
+          preserve: str(f.preserve),
+          bucket: str(f.bucket),
+          drop: bool(f.drop),
+        }
+      }),
+      where: str(st.where),
+      key: refStr(st.key),
+      keep: str(st.keep) || 'first',
+      by: refStr(st.by),
+      order: str(st.order) || 'asc',
+      aggregates: arr(st.aggregates).map((ag: any) => {
+        const a = obj(ag)
+        return {
+          name: str(a.name),
+          op: str(a.op) || 'count',
+          field: str(a.field),
+        }
+      }),
+      name: str(st.name),
+      expression: str(st.expression),
+      select: refStr(st.select),
+    }
+  })
+
   m.targetTable = str(obj(mapping.target).table)
-  m.identityRemote = str(obj(mapping.identity).remote)
-  m.identityLocal = str(obj(mapping.identity).local)
+  m.identityRemote = refStr(obj(mapping.identity).remote)
+  m.identityLocal = refStr(obj(mapping.identity).local)
   m.strictUnknownFields = bool(mapping.strictUnknownFields)
   m.mapping = arr(mapping.fields).map((f: any) => {
     const field = obj(f)
     return {
-      remote: str(field.remote), local: str(field.local),
-      type: str(field.type) || 'string', transform: str(field.transform),
+      remote: refStr(field.remote),
+      local: str(field.local),
+      type: str(field.type) || 'string',
+      transform: str(field.transform),
     }
   })
 
@@ -248,6 +583,50 @@ export function fromDefinition(def: Obj): FormModel {
   m.retryMaxAttempts = intStr(retry.maxAttempts)
   m.retryBackoff = str(retry.backoff) || 'exponential'
   return m
+}
+
+function serializeStage(s: StageRow): Obj {
+  const out: Obj = { type: s.type }
+  switch (s.type) {
+    case 'anonymize':
+      out.fields = s.fields.map((f) => ({
+        name: f.name,
+        strategy: f.strategy,
+        keyRef: f.keyRef,
+        maskChars: Number(f.maskChars) || 0,
+        preserve: f.preserve,
+        bucket: f.bucket,
+        drop: f.drop,
+      }))
+      break
+    case 'filter':
+      out.where = s.where
+      break
+    case 'dedupe':
+      out.key = toFieldRef(s.key)
+      out.keep = s.keep || 'first'
+      break
+    case 'sort':
+      out.by = toFieldRef(s.by)
+      out.order = s.order || 'asc'
+      break
+    case 'derive':
+      out.name = s.name
+      out.expression = s.expression
+      break
+    case 'group':
+      out.by = toFieldRef(s.by)
+      out.aggregates = s.aggregates.map((a) => ({
+        name: a.name,
+        op: a.op,
+        field: a.field,
+      }))
+      break
+    case 'select':
+      out.select = toFieldRef(s.select)
+      break
+  }
+  return out
 }
 
 // toDefinition emits the exact JSON shape ParseDefinition accepts.
@@ -272,8 +651,9 @@ export function toDefinition(m: FormModel): Obj {
     resource: m.resource, query: m.query, table: m.table,
     pagination: m.pagination, pageSize: Number(m.pageSize) || 0,
     cursorHeader: m.cursorHeader, cursorField: m.cursorField,
+    recordsPath: m.recordsPath, totalField: m.totalField,
   }
-  return {
+  const def: Obj = {
     version: m.version,
     name: m.name,
     description: m.description,
@@ -287,10 +667,10 @@ export function toDefinition(m: FormModel): Obj {
     },
     mapping: {
       target: { table: m.targetTable },
-      identity: { remote: m.identityRemote, local: m.identityLocal },
+      identity: { remote: toFieldRef(m.identityRemote), local: toFieldRef(m.identityLocal) },
       strictUnknownFields: m.strictUnknownFields,
       fields: m.mapping.map((f) => ({
-        remote: f.remote, local: f.local, type: f.type, transform: f.transform,
+        remote: toFieldRef(f.remote), local: f.local, type: f.type, transform: f.transform,
       })),
     },
     policy: {
@@ -306,4 +686,8 @@ export function toDefinition(m: FormModel): Obj {
       retry: { maxAttempts: Number(m.retryMaxAttempts) || 0, backoff: m.retryBackoff },
     },
   }
+  if (m.stages.length > 0) {
+    def.pipeline = { stages: m.stages.map(serializeStage) }
+  }
+  return def
 }
