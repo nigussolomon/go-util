@@ -46,7 +46,11 @@ runnable.
 ```go
 type Options struct {
     DataDB    *gorm.DB        // required: throwaway landing database
-    ControlDB *gorm.DB        // required: durable definitions + runs
+    // Namespaces gives each pipe an isolated data-plane namespace (SQLite file /
+    // Postgres schema). Off by default for backward compatibility.
+    Namespaces   bool
+    NamespaceDir string          // per-pipe SQLite file directory
+    ControlDB    *gorm.DB        // required: durable definitions + runs
     AuditSink goaudit.Sink    // required: durable audit ledger
     Secrets   Secrets         // required: credential ref resolution
 
@@ -283,6 +287,34 @@ references the object by `bucket` + `key`.
   `SecretStoreKeyRef`. Values are never returned by the API or written to audit.
 
 **Audit plane (durable):** go-audit's own store; go-pipe writes `goaudit.Record`.
+
+## Multi-source pipes and namespaces
+
+A pipe may declare `streams` instead of a single `source`. Each stream is one
+ingress point (REST endpoint, DB query/table, or CSV file(s)) landing into its
+own table inside the pipe's namespace. Streams at the same dependency level run
+in parallel; streams referenced through `mapping.references` run after their
+parents. A legacy single-`source` definition is still valid and is treated as
+one implicit stream.
+
+- **Namespaces** are per-pipe data-plane containers. SQLite uses one file per
+  pipe (or a shared-cache in-memory DB); Postgres uses a schema. `drop` removes
+  only that pipe's tables and is the full-refresh seam.
+- **CSV streams** accept `connection.files` with `mode: union` (all files append
+  into one table) or `mode: split` (one table per file).
+- **Pseudonym domains** (`policy.pseudonym`) bind a `keyRef` to `stream.field`
+  entries across tables. The same input hashes to the same output everywhere, so
+  foreign-key joins keep working after anonymization. Columns in a
+  `mapping.references` link may only use deterministic `hash` anonymization with
+  a key; `mask`/`generalize`/`suppress` on a join key is rejected at validation.
+- **Orphan semantics** (`stream.orphans`): `tolerate` (default), `flag` (write
+  orphaned child rows to quarantine with reason `orphaned_reference`), or
+  `cascade` (delete orphaned child rows). `flag`/`cascade` require the FK graph.
+- The data explorer accepts `?pipeId=` to scope table listing, row reads, and
+  SQL to one pipe's namespace. Without it, the legacy shared data plane is used.
+
+The full design and phase plan live in
+[`go-pipe-multi-source.md`](./go-pipe-multi-source.md).
 
 ## Preprocessing (pipelines)
 

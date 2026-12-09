@@ -1,0 +1,154 @@
+package gopipe
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+// namespace is one pipe's isolated data-plane container. For SQLite it is a
+// dedicated database handle (a file, or a shared-cache in-memory DB); for
+// schema-based drivers it is a schema inside the root database.
+type namespace struct {
+	id      string
+	db      *gorm.DB
+	schema  string
+	dialect string
+}
+
+// table renders a validated table name qualified with the namespace for raw SQL.
+func (n *namespace) table(name string) string {
+	if n.schema == "" {
+		return quoteIdent(name)
+	}
+	return quoteIdent(n.schema) + "." + quoteIdent(name)
+}
+
+// gormTable renders a table name for GORM's Table() method, which applies its
+// own quoting and would double-quote an already-quoted identifier.
+func (n *namespace) gormTable(name string) string {
+	if n.schema == "" {
+		return name
+	}
+	return n.schema + "." + name
+}
+
+// rootNamespace is the legacy view: all tables live in the root data plane.
+func rootNamespace(db *gorm.DB) *namespace {
+	return &namespace{id: "", db: db, dialect: db.Dialector.Name()}
+}
+
+var nsSafe = regexp.MustCompile(`[^A-Za-z0-9_]`)
+
+func namespaceKey(id string) string {
+	key := nsSafe.ReplaceAllString(id, "_")
+	if key == "" {
+		key = "pipe"
+	}
+	return key
+}
+
+// namespaceManager owns one namespace per pipe. When Namespaces is disabled it
+// returns the legacy root namespace, so existing definitions and tests are
+// unaffected.
+type namespaceManager struct {
+	root    *gorm.DB
+	dialect string
+	dir     string
+	enabled bool
+
+	mu  sync.Mutex
+	dbs map[string]*gorm.DB
+}
+
+func newNamespaceManager(root *gorm.DB, dir string, enabled bool) *namespaceManager {
+	return &namespaceManager{
+		root: root, dialect: root.Dialector.Name(), dir: dir,
+		enabled: enabled, dbs: map[string]*gorm.DB{},
+	}
+}
+
+// For returns the pipe's namespace, creating it on first use.
+func (m *namespaceManager) For(ctx context.Context, pipeID string) (*namespace, error) {
+	if !m.enabled {
+		return rootNamespace(m.root), nil
+	}
+	key := namespaceKey(pipeID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if db, ok := m.dbs[key]; ok {
+		return &namespace{id: key, db: db, dialect: m.dialect}, nil
+	}
+
+	if m.dialect == "sqlite" {
+		dsn := ":memory:"
+		if m.dir != "" {
+			if err := os.MkdirAll(m.dir, 0o755); err != nil {
+				return nil, err
+			}
+			dsn = filepath.Join(m.dir, "pipe_"+key+".db")
+		} else {
+			dsn = fmt.Sprintf("file:pipe_%s?mode=memory&cache=shared", key)
+		}
+		db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+		if err != nil {
+			return nil, err
+		}
+		m.dbs[key] = db
+		return &namespace{id: key, db: db, dialect: m.dialect}, nil
+	}
+
+	// Schema-based drivers: create a schema in the root database and qualify
+	// every table with it.
+	schema := "pipe_" + key
+	if err := m.root.WithContext(ctx).Exec(fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", quoteIdent(schema))).Error; err != nil {
+		return nil, err
+	}
+	m.dbs[key] = m.root
+	return &namespace{id: key, db: m.root, schema: schema, dialect: m.dialect}, nil
+}
+
+// Drop removes a pipe's data plane. It is the full-refresh seam: every landing
+// table in the namespace disappears atomically.
+func (m *namespaceManager) Drop(ctx context.Context, pipeID string) error {
+	if !m.enabled {
+		return nil
+	}
+	key := namespaceKey(pipeID)
+	m.mu.Lock()
+	db, ok := m.dbs[key]
+	delete(m.dbs, key)
+	m.mu.Unlock()
+
+	if !ok {
+		return nil
+	}
+	if m.dialect == "sqlite" {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		if m.dir != "" {
+			return os.Remove(filepath.Join(m.dir, "pipe_"+key+".db"))
+		}
+		return nil
+	}
+	schema := "pipe_" + key
+	return m.root.WithContext(ctx).Exec(fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", quoteIdent(schema))).Error
+}
+
+// List returns the pipe ids that currently have a namespace.
+func (m *namespaceManager) List() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, 0, len(m.dbs))
+	for key := range m.dbs {
+		out = append(out, key)
+	}
+	return out
+}

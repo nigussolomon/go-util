@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	goaudit "github.com/nigussolomon/go-audit"
@@ -15,12 +16,13 @@ import (
 // Engine is the pipe runtime. It is constructed once with the two persistence
 // planes (data + control), the audit sink, and the secret resolver.
 type Engine struct {
-	opts      Options
-	control   *controlStore
-	auditSink goaudit.Sink
-	store     *secretStore
-	data      *dataExplorer
-	projects  *projectStore
+	opts       Options
+	control    *controlStore
+	auditSink  goaudit.Sink
+	store      *secretStore
+	data       *dataExplorer
+	projects   *projectStore
+	namespaces *namespaceManager
 }
 
 // New constructs an Engine, auto-migrates the durable control store, and wraps the
@@ -52,7 +54,11 @@ func New(opts Options) (*Engine, error) {
 		return nil, err
 	}
 	auditSink := goaudit.NewAsyncSink(opts.AuditSink, goaudit.AsyncSinkOptions{})
-	return &Engine{opts: opts, control: control, auditSink: auditSink, store: store, data: explorer, projects: newProjectStore(opts.ControlDB)}, nil
+	return &Engine{
+		opts: opts, control: control, auditSink: auditSink, store: store,
+		data: explorer, projects: newProjectStore(opts.ControlDB),
+		namespaces: newNamespaceManager(opts.DataDB, opts.NamespaceDir, opts.Namespaces),
+	}, nil
 }
 
 // Close flushes the async audit sink.
@@ -228,8 +234,10 @@ func (e *Engine) GetRun(ctx context.Context, runID string) (Run, error) {
 	return toRun(rm), nil
 }
 
-// Run is the manual trigger: it pulls the source, maps, lands, and audits. It never
-// returns the data that moved — only counts and status.
+const maxParallelStreams = 8
+
+// Run is the manual trigger: it pulls every stream, maps, lands, and audits. It
+// never returns the data that moved — only counts and status.
 func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	def, err := e.control.getPipe(ctx, pipeID)
 	if err != nil {
@@ -238,8 +246,7 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	if err := Validate(def); err != nil {
 		return Run{}, err
 	}
-	// A pipe must be explicitly enabled before it can run. A disabled pipe returns
-	// 409 rather than silently pulling.
+	// A pipe must be explicitly enabled before it can run.
 	pipeStatus, err := e.control.getPipeStatus(ctx, pipeID)
 	if err != nil {
 		return Run{}, err
@@ -248,115 +255,81 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 		return Run{}, keyed(http.StatusConflict, PipeDisabled, map[string]any{"pipeId": pipeID})
 	}
 
-	// Resolve any secret:NAME anywhere in the definition on a throwaway copy. The
-	// stored definition keeps only refs, so no plaintext is ever persisted or logged.
+	// Resolve secret:NAME anywhere on a throwaway copy; the stored definition
+	// keeps only refs, so no plaintext is persisted, logged, or audited.
 	scoped := e.secretsFor(pipeID)
 	runDef, err := resolveSecretRefs(ctx, def, scoped)
 	if err != nil {
 		return Run{}, err
 	}
-
 	hashKey := e.resolveHashKey(ctx, runDef.Policy.Audit, scoped)
 	aud := newAuditor(e.auditSink, runDef.Policy.Audit.ShouldHashIdentifiers(), hashKey)
 	run := e.control.createRun(ctx, pipeID)
+
+	pseudoKeys, err := resolvePseudonymKeys(ctx, runDef, scoped)
+	if err != nil {
+		e.failRun(ctx, run, aud, def, err)
+		return Run{}, err
+	}
+	ns, err := e.namespaces.For(ctx, pipeID)
+	if err != nil {
+		e.failRun(ctx, run, aud, def, err)
+		return Run{}, err
+	}
 	aud.Record(ctx, "pipe.run.started", "pipe:"+def.Name, pipeID, http.StatusOK)
 
-	// Build the connector once; release its handle (DB pool / file / connection)
-	// after the read loop drains. Deferring guarantees closure on every path.
-	connector, err := NewConnector(runDef, scoped)
-	if err != nil {
-		e.failRun(ctx, run, aud, def, err)
-		return Run{}, err
-	}
-	defer connector.Close(ctx)
-
-	// TestConnection is the one transient step worth retrying (source briefly down,
-	// token not yet refreshed). The pull itself is resilient per-record.
-	probe := func() error { return connector.TestConnection(ctx) }
-	if err := e.withRetry(ctx, runDef, probe); err != nil {
-		e.failRun(ctx, run, aud, def, err)
-		return Run{}, err
-	}
-
-	sk := newSink(e.opts.DataDB, runDef, scoped, pipeID)
-	if err := sk.EnsureTable(ctx); err != nil {
-		e.failRun(ctx, run, aud, def, err)
-		return Run{}, err
-	}
 	q := newQuarantine(e.opts.DataDB)
-
+	streams := runDef.ExpandedStreams()
 	stats := runStats{}
-	req := ReadRequest{PageSize: pageSizeOf(runDef)}
-	ch, err := connector.Read(ctx, req)
-	if err != nil {
-		e.failRun(ctx, run, aud, def, err)
-		return Run{}, err
+	var runErr error
+
+	for _, level := range streamLevels(streams) {
+		type result struct {
+			stats runStats
+			err   error
+		}
+		results := make([]result, len(level))
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, maxParallelStreams)
+		for i, stream := range level {
+			wg.Add(1)
+			go func(i int, stream StreamDef) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				results[i].stats, results[i].err = e.runStream(ctx, pipeID, run.ID, def.Name, runDef, stream, scoped, aud, ns, pseudoKeys, q)
+			}(i, stream)
+		}
+		wg.Wait()
+		for _, r := range results {
+			stats.Pulled += r.stats.Pulled
+			stats.Written += r.stats.Written
+			stats.Rejected += r.stats.Rejected
+			stats.Failed += r.stats.Failed
+			if r.err != nil && runErr == nil {
+				runErr = r.err
+			}
+		}
+		if runErr != nil {
+			break
+		}
 	}
 
-	for batch := range ch {
-		if batch.Err != nil {
-			status := "failed"
-			action := "pipe.run.failed"
-			if stats.Written > 0 {
-				status = "partial"
-				action = "pipe.run.partial"
-			}
-			_ = e.control.finishRun(ctx, run, status, stats, safeRunError(batch.Err))
-			aud.Record(ctx, action, "pipe:"+def.Name, pipeID, http.StatusBadGateway)
-			result := toRun(*run)
-			if status == "failed" {
-				return Run{}, batch.Err
-			}
-			return result, nil
-		}
+	if runErr == nil {
+		runErr = e.handleOrphans(ctx, ns, runDef, streams, q, pipeID, run.ID, aud)
+	}
 
-		coerced := make([]RawRecord, 0, len(batch.Records))
-		rawByIndex := make([]RawRecord, 0, len(batch.Records))
-		for _, raw := range batch.Records {
-			stats.Pulled++
-			record, err := coerceRecord(runDef, raw)
-			if err != nil {
-				stats.Rejected++
-				extID := identityFromRaw(runDef, raw)
-				_ = q.write(ctx, pipeID, run.ID, extID, err.Error(), raw)
-				aud.Record(ctx, "record.rejected", "pipe:"+def.Name, extID, http.StatusBadRequest)
-				continue
-			}
-			coerced = append(coerced, RawRecord(record))
-			rawByIndex = append(rawByIndex, raw)
+	if runErr != nil {
+		status, action, code := "failed", "pipe.run.failed", http.StatusInternalServerError
+		if stats.Written > 0 {
+			status, action = "partial", "pipe.run.partial"
 		}
-
-		processed, err := runPipeline(ctx, scoped, runDef.Pipeline, coerced)
-		if err != nil {
-			e.failRun(ctx, run, aud, def, err)
-			return Run{}, err
+		_ = e.control.finishRun(ctx, run, status, stats, safeRunError(runErr))
+		aud.Record(ctx, action, "pipe:"+def.Name, pipeID, code)
+		if status == "failed" {
+			return Run{}, runErr
 		}
-
-		for i, record := range processed {
-			row, idVal, err := projectMapping(runDef, map[string]any(record))
-			if err != nil {
-				extID := toString(idVal)
-				if extID == "" && i < len(rawByIndex) {
-					extID = identityFromRaw(runDef, rawByIndex[i])
-				}
-				stats.Rejected++
-				_ = q.write(ctx, pipeID, run.ID, extID, err.Error(), record)
-				aud.Record(ctx, "record.rejected", "pipe:"+def.Name, extID, http.StatusBadRequest)
-				continue
-			}
-			extID := toString(idVal)
-			if uerr := sk.Upsert(ctx, row, idVal); uerr != nil {
-				stats.Failed++
-				_ = q.write(ctx, pipeID, run.ID, extID, uerr.Error(), row)
-				aud.Record(ctx, "record.failed", "pipe:"+def.Name, extID, http.StatusInternalServerError)
-				continue
-			}
-			stats.Written++
-			if runDef.Policy.Audit.RecordLevelSuccess {
-				aud.Record(ctx, "record.written", "pipe:"+def.Name, extID, http.StatusOK)
-			}
-		}
-		req.Cursor = batch.NextCursor
+		return toRun(*run), nil
 	}
 
 	status := "succeeded"
@@ -368,6 +341,178 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	}
 	aud.Record(ctx, "pipe.run.completed", "pipe:"+def.Name, pipeID, http.StatusOK)
 	return toRun(*run), nil
+}
+
+// runStream pulls, coerces, transforms, and lands one stream. It is invoked in
+// parallel with sibling streams that have no FK dependency on it.
+func (e *Engine) runStream(ctx context.Context, pipeID, runID, pipeName string, def PipeDefinition, stream StreamDef,
+	scoped Secrets, aud *Auditor, ns *namespace, pseudoKeys map[string][]byte, q *quarantine) (runStats, error) {
+	stats := runStats{}
+	sd := def.StreamDefinition(stream)
+	connector, err := NewConnector(sd, scoped)
+	if err != nil {
+		return stats, err
+	}
+	defer connector.Close(ctx)
+
+	probe := func() error { return connector.TestConnection(ctx) }
+	if err := e.withRetry(ctx, sd, probe); err != nil {
+		return stats, err
+	}
+
+	sk := newSink(e.opts.DataDB, sd, scoped, pipeID, ns)
+	if err := sk.EnsureTable(ctx); err != nil {
+		return stats, err
+	}
+
+	req := ReadRequest{PageSize: pageSizeOf(sd)}
+	ch, err := connector.Read(ctx, req)
+	if err != nil {
+		return stats, err
+	}
+	for batch := range ch {
+		if batch.Err != nil {
+			return stats, batch.Err
+		}
+		coerced := make([]RawRecord, 0, len(batch.Records))
+		rawByIndex := make([]RawRecord, 0, len(batch.Records))
+		for _, raw := range batch.Records {
+			applyPseudonymDomains(def, stream, raw, pseudoKeys)
+			stats.Pulled++
+			record, err := coerceRecord(sd, raw)
+			if err != nil {
+				stats.Rejected++
+				extID := identityFromRaw(sd, raw)
+				_ = q.write(ctx, pipeID, runID, extID, err.Error(), raw)
+				aud.Record(ctx, "record.rejected", "pipe:"+pipeName, extID, http.StatusBadRequest)
+				continue
+			}
+			coerced = append(coerced, RawRecord(record))
+			rawByIndex = append(rawByIndex, raw)
+		}
+
+		processed, err := runPipeline(ctx, scoped, sd.Pipeline, coerced)
+		if err != nil {
+			return stats, err
+		}
+		for i, record := range processed {
+			row, idVal, err := projectMapping(sd, map[string]any(record))
+			if err != nil {
+				extID := toString(idVal)
+				if extID == "" && i < len(rawByIndex) {
+					extID = identityFromRaw(sd, rawByIndex[i])
+				}
+				stats.Rejected++
+				_ = q.write(ctx, pipeID, runID, extID, err.Error(), record)
+				aud.Record(ctx, "record.rejected", "pipe:"+pipeName, extID, http.StatusBadRequest)
+				continue
+			}
+			extID := toString(idVal)
+			if uerr := sk.Upsert(ctx, row, idVal); uerr != nil {
+				stats.Failed++
+				_ = q.write(ctx, pipeID, runID, extID, uerr.Error(), row)
+				aud.Record(ctx, "record.failed", "pipe:"+pipeName, extID, http.StatusInternalServerError)
+				continue
+			}
+			stats.Written++
+			if sd.Policy.Audit.RecordLevelSuccess {
+				aud.Record(ctx, "record.written", "pipe:"+pipeName, extID, http.StatusOK)
+			}
+		}
+		req.Cursor = batch.NextCursor
+	}
+	return stats, nil
+}
+
+// streamLevels orders streams so parents land before children. Streams at the
+// same level have no dependency on each other and can run in parallel.
+func streamLevels(streams []StreamDef) [][]StreamDef {
+	positions := map[string]int{}
+	for i, s := range streams {
+		positions[s.Mapping.Target.Table] = i
+	}
+	levels := make([]int, len(streams))
+	for iter := 0; iter < len(streams); iter++ {
+		changed := false
+		for i, s := range streams {
+			for _, ref := range s.Mapping.References {
+				if parent, ok := positions[ref.Table]; ok && parent != i && levels[i] < levels[parent]+1 {
+					levels[i] = levels[parent] + 1
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	max := 0
+	for _, l := range levels {
+		if l > max {
+			max = l
+		}
+	}
+	out := make([][]StreamDef, max+1)
+	for i, s := range streams {
+		out[levels[i]] = append(out[levels[i]], s)
+	}
+	return out
+}
+
+// handleOrphans applies the declared parent-filter semantics to each child
+// stream after all parents have landed.
+func (e *Engine) handleOrphans(ctx context.Context, ns *namespace, def PipeDefinition, streams []StreamDef,
+	q *quarantine, pipeID, runID string, aud *Auditor) error {
+	for _, s := range streams {
+		if s.Orphans == "" || s.Orphans == OrphansTolerate {
+			continue
+		}
+		for _, ref := range s.Mapping.References {
+			parent, ok := streamByTable(streams, ref.Table)
+			if !ok {
+				continue
+			}
+			_, parentCols := identityColumns(def.StreamDefinition(parent))
+			parentKey := ref.ParentKey
+			if parentKey == "" && len(parentCols) > 0 {
+				parentKey = parentCols[0]
+			}
+			if parentKey == "" {
+				continue
+			}
+			parentTable := ns.gormTable(parent.Mapping.Target.Table)
+			var valid []string
+			if err := ns.db.WithContext(ctx).Table(parentTable).Pluck(parentKey, &valid).Error; err != nil {
+				return err
+			}
+			childTable := ns.gormTable(s.Mapping.Target.Table)
+			key := ref.Key
+			var orphans []map[string]any
+			if len(valid) == 0 {
+				if err := ns.db.WithContext(ctx).Table(childTable).Find(&orphans).Error; err != nil {
+					return err
+				}
+			} else if err := ns.db.WithContext(ctx).Table(childTable).Where(key+" NOT IN ?", valid).Find(&orphans).Error; err != nil {
+				return err
+			}
+			if len(orphans) == 0 {
+				continue
+			}
+			switch s.Orphans {
+			case OrphansFlag:
+				for _, row := range orphans {
+					_ = q.write(ctx, pipeID, runID, toString(row[ref.Key]), "orphaned_reference", row)
+				}
+				aud.Record(ctx, "record.orphaned", "pipe:"+def.Name, pipeID, http.StatusBadRequest)
+			case OrphansCascade:
+				sqlText := fmt.Sprintf("DELETE FROM %s WHERE %s NOT IN ?", ns.table(s.Mapping.Target.Table), quoteIdent(ref.Key))
+				if err := ns.db.WithContext(ctx).Exec(sqlText, valid).Error; err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // failRun finalizes a run as failed and emits a single failure audit event. The

@@ -19,7 +19,8 @@ import (
 // (GORM), so remote data can never be interpolated into SQL; only validated,
 // config-supplied identifiers reach DDL.
 type sink struct {
-	db      *gorm.DB
+	db      *gorm.DB // root data plane (shared identity map / quarantine)
+	ns      *namespace
 	pipeID  string
 	def     PipeDefinition
 	secrets Secrets
@@ -27,17 +28,20 @@ type sink struct {
 	encCols map[string]bool
 }
 
-func newSink(db *gorm.DB, def PipeDefinition, secrets Secrets, pipeID string) *sink {
+func newSink(db *gorm.DB, def PipeDefinition, secrets Secrets, pipeID string, ns *namespace) *sink {
 	cols := map[string]bool{}
 	for _, c := range def.Policy.Encryption.Fields {
 		cols[c] = true
 	}
-	return &sink{db: db, pipeID: pipeID, def: def, secrets: secrets, encCols: cols}
+	if ns == nil {
+		ns = rootNamespace(db)
+	}
+	return &sink{db: db, ns: ns, pipeID: pipeID, def: def, secrets: secrets, encCols: cols}
 }
 
 // EnsureTable creates the landing table (idempotent) and the quarantine table.
 func (s *sink) EnsureTable(ctx context.Context) error {
-	if err := s.db.WithContext(ctx).Exec(landingTableDDL(s.def)).Error; err != nil {
+	if err := s.ns.db.WithContext(ctx).Exec(landingTableDDLIn(s.def, s.ns)).Error; err != nil {
 		return keyed(500, PipeSinkConflict, map[string]any{"reason": "operation failed"})
 	}
 	if err := newQuarantine(s.db).ensure(ctx); err != nil {
@@ -80,8 +84,8 @@ func (s *sink) Upsert(ctx context.Context, row map[string]any, idVal any) error 
 	for _, name := range idCols {
 		conflictCols = append(conflictCols, clause.Column{Name: name})
 	}
-	err := s.db.WithContext(ctx).
-		Table(s.def.Mapping.Target.Table).
+	err := s.ns.db.WithContext(ctx).
+		Table(s.ns.gormTable(s.def.Mapping.Target.Table)).
 		Clauses(clause.OnConflict{
 			Columns:   conflictCols,
 			DoUpdates: clause.AssignmentColumns(cols),

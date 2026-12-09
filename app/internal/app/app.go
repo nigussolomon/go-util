@@ -315,12 +315,14 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 			sqlDB.SetMaxOpenConns(1)
 		}
 		pipeEngine, err = gopipe.New(gopipe.Options{
-			DataDB:      pipeDataDB,
-			ControlDB:   db,
-			AuditSink:   auditSvc,
-			AuditReader: pipeAuditReader{svc: auditSvc},
-			Secrets:     gopipe.NewSecrets(),
-			Authorizer:  authService,
+			DataDB:       pipeDataDB,
+			Namespaces:   true,
+			NamespaceDir: os.TempDir() + "/gopipe-namespaces",
+			ControlDB:    db,
+			AuditSink:    auditSvc,
+			AuditReader:  pipeAuditReader{svc: auditSvc},
+			Secrets:      gopipe.NewSecrets(),
+			Authorizer:   authService,
 			Controller: &gopipe.ControllerOptions{
 				Path: "pipes",
 				Permissions: gopipe.PipePermissions{

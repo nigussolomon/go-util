@@ -1,5 +1,7 @@
 package gopipe
 
+import "fmt"
+
 // PipeDefinition is the uploadable description of a read-only data pipe. It is
 // authored in YAML (primary) or JSON and validated strictly before a run.
 type PipeDefinition struct {
@@ -11,6 +13,97 @@ type PipeDefinition struct {
 	Mapping     Mapping  `yaml:"mapping" json:"mapping"`
 	Policy      Policy   `yaml:"policy" json:"policy"`
 	Pipeline    Pipeline `yaml:"pipeline" json:"pipeline"`
+
+	// Streams is the multi-source form of a pipe. When empty, the legacy
+	// source/schema/mapping fields above describe one implicit stream.
+	Streams []StreamDef `yaml:"streams" json:"streams"`
+}
+
+// StreamDef is one ingress point of a pipe, landing into one table in the
+// pipe's namespace. A nil Policy inherits the pipe-level policy.
+type StreamDef struct {
+	Name     string   `yaml:"name" json:"name"`
+	Source   Source   `yaml:"source" json:"source"`
+	Schema   Schema   `yaml:"schema" json:"schema"`
+	Mapping  Mapping  `yaml:"mapping" json:"mapping"`
+	Policy   *Policy  `yaml:"policy" json:"policy"`
+	Pipeline Pipeline `yaml:"pipeline" json:"pipeline"`
+	// Orphans controls what happens when a parent filter/dedupe removes a row
+	// referenced by this stream: tolerate | flag | cascade (default tolerate).
+	Orphans string `yaml:"orphans" json:"orphans"`
+}
+
+// EffectiveStreams returns the streams to run. Legacy single-source definitions
+// are treated as one implicit stream so existing pipes run unchanged.
+func (def PipeDefinition) EffectiveStreams() []StreamDef {
+	if len(def.Streams) > 0 {
+		return def.Streams
+	}
+	return []StreamDef{{
+		Name: def.Name, Source: def.Source, Schema: def.Schema,
+		Mapping: def.Mapping, Policy: &def.Policy, Pipeline: def.Pipeline,
+	}}
+}
+
+// ExpandedStreams expands CSV streams in split mode into one stream per file.
+func (def PipeDefinition) ExpandedStreams() []StreamDef {
+	base := def.EffectiveStreams()
+	out := make([]StreamDef, 0, len(base))
+	for _, s := range base {
+		if s.Source.Type == SourceCSV && s.Source.Connection.Mode == CSVSplit && len(s.Source.Connection.Files) > 0 {
+			for i, file := range s.Source.Connection.Files {
+				child := s
+				child.Name = fmt.Sprintf("%s_%d", s.Name, i+1)
+				child.Source.Connection.Path = file
+				child.Source.Connection.Files = nil
+				child.Source.Connection.Mode = ""
+				child.Mapping.Target.Table = fmt.Sprintf("%s_%d", s.Mapping.Target.Table, i+1)
+				out = append(out, child)
+			}
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// EffectivePolicy resolves a stream's policy, inheriting pipe-level values when
+// the stream does not declare its own.
+func (def PipeDefinition) EffectivePolicy(s StreamDef) Policy {
+	if s.Policy != nil {
+		return *s.Policy
+	}
+	return def.Policy
+}
+
+// StreamDefinition builds a single-stream view used by validation and the run
+// loop, so all existing per-source logic is reused unchanged.
+func (def PipeDefinition) StreamDefinition(s StreamDef) PipeDefinition {
+	return PipeDefinition{
+		Version:  def.Version,
+		Name:     def.Name + "." + s.Name,
+		Source:   s.Source,
+		Schema:   s.Schema,
+		Mapping:  s.Mapping,
+		Policy:   def.EffectivePolicy(s),
+		Pipeline: s.Pipeline,
+	}
+}
+
+// Reference declares a foreign-key link from this stream's local column Key to
+// another stream's table. ParentKey defaults to the parent table's identity.
+type Reference struct {
+	Table     string `yaml:"table" json:"table"`
+	Key       string `yaml:"key" json:"key"`
+	ParentKey string `yaml:"parentKey" json:"parentKey"`
+}
+
+// PseudonymDomain binds one key to fields (stream.field) across tables. The same
+// value in any field of a domain hashes to the same output, preserving joins.
+type PseudonymDomain struct {
+	Name   string   `yaml:"name" json:"name"`
+	KeyRef string   `yaml:"keyRef" json:"keyRef"`
+	Fields []string `yaml:"fields" json:"fields"`
 }
 
 // Source describes where records come from and how to authenticate.
@@ -73,12 +166,16 @@ type ConnectionConfig struct {
 	SSLMode string `yaml:"sslMode" json:"sslMode"`
 
 	// csv
-	Bucket    string `yaml:"bucket" json:"bucket"`
-	Key       string `yaml:"key" json:"key"`
-	Path      string `yaml:"path" json:"path"`
-	Delimiter string `yaml:"delimiter" json:"delimiter"`
-	HasHeader bool   `yaml:"hasHeader" json:"hasHeader"`
-	Encoding  string `yaml:"encoding" json:"encoding"`
+	Bucket string `yaml:"bucket" json:"bucket"`
+	Key    string `yaml:"key" json:"key"`
+	Path   string `yaml:"path" json:"path"`
+	// Files lists multiple CSV paths/objects. Mode union concatenates them into
+	// one table; mode split expands them into one table per file.
+	Files     []string `yaml:"files" json:"files"`
+	Mode      string   `yaml:"mode" json:"mode"`
+	Delimiter string   `yaml:"delimiter" json:"delimiter"`
+	HasHeader bool     `yaml:"hasHeader" json:"hasHeader"`
+	Encoding  string   `yaml:"encoding" json:"encoding"`
 }
 
 // PullConfig controls how records are fetched.
@@ -128,6 +225,9 @@ type Mapping struct {
 	Identity            IdentityConfig `yaml:"identity" json:"identity"`
 	Fields              []FieldMap     `yaml:"fields" json:"fields"`
 	StrictUnknownFields bool           `yaml:"strictUnknownFields" json:"strictUnknownFields"`
+	// References declares this table's foreign keys, used for orphan handling
+	// and read-time joins.
+	References []Reference `yaml:"references" json:"references"`
 }
 
 // SinkTarget is the landing table.
@@ -154,9 +254,10 @@ type FieldMap struct {
 
 // Policy bundles security, audit, and retry behavior.
 type Policy struct {
-	Encryption EncryptionPolicy `yaml:"encryption" json:"encryption"`
-	Audit      AuditPolicy      `yaml:"audit" json:"audit"`
-	Retry      RetryPolicy      `yaml:"retry" json:"retry"`
+	Encryption EncryptionPolicy  `yaml:"encryption" json:"encryption"`
+	Audit      AuditPolicy       `yaml:"audit" json:"audit"`
+	Retry      RetryPolicy       `yaml:"retry" json:"retry"`
+	Pseudonym  []PseudonymDomain `yaml:"pseudonym" json:"pseudonym"`
 }
 
 // EncryptionPolicy selects columns encrypted at rest (AES-GCM).
@@ -195,4 +296,11 @@ const (
 	PaginationCursor = "cursor"
 	PaginationPage   = "page"
 	PaginationNone   = "none"
+
+	CSVUnion = "union"
+	CSVSplit = "split"
+
+	OrphansTolerate = "tolerate"
+	OrphansFlag     = "flag"
+	OrphansCascade  = "cascade"
 )

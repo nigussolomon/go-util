@@ -697,3 +697,128 @@ func TestProjectsGroupingE2E(t *testing.T) {
 		t.Fatalf("pipe after project delete: %+v %v", check, err)
 	}
 }
+
+// Multi-source pipes land normalized tables in one namespace; pseudonym domains
+// preserve joins across those tables, and the data explorer reads them read-only.
+func TestMultiSourceNamespaceE2E(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-Key") != "e2e-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/profiles":
+			fmt.Fprint(w, `[{"id":"p1","full_name":"Ada"}]`)
+		case "/orders":
+			fmt.Fprint(w, `[{"id":"o1","profile_id":"p1"},{"id":"o2","profile_id":"p1"}]`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	doc := fmt.Sprintf(`
+version: 1
+name: e2e-multi-source
+streams:
+  - name: profile
+    source:
+      type: rest
+      auth: {type: apikey, ref: secret:KEY, header: X-API-Key}
+      connection: {baseUrl: %s}
+      pull: {resource: /profiles, pagination: none}
+    schema:
+      fields: [{name: id, type: string, key: natural}, {name: full_name, type: string}]
+    mapping:
+      target: {table: profile}
+      identity: {remote: id, local: id}
+      fields: [{remote: id, local: id, type: string}, {remote: full_name, local: name, type: string}]
+  - name: order
+    source:
+      type: rest
+      auth: {type: apikey, ref: secret:KEY, header: X-API-Key}
+      connection: {baseUrl: %s}
+      pull: {resource: /orders, pagination: none}
+    schema:
+      fields: [{name: id, type: string, key: natural}, {name: profile_id, type: string}]
+    mapping:
+      target: {table: order}
+      identity: {remote: id, local: id}
+      fields: [{remote: id, local: id, type: string}, {remote: profile_id, local: profile_id, type: string}]
+      references: [{table: profile, key: profile_id}]
+policy:
+  pseudonym:
+    - name: profile_id
+      keyRef: secret:ANON_KEY
+      fields: [profile.id, order.profile_id]
+`, srv.URL, srv.URL)
+
+	controlDB := newGORMDB(t, "control")
+	sink, err := newDurableAuditSink(controlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, err := gopipe.New(gopipe.Options{
+		DataDB: newGORMDB(t, "data"), ControlDB: controlDB,
+		AuditSink: sink, AuditReader: sink,
+		Secrets: secretMap{
+			"secret:PIPE_SECRET_KEY": "bootstrap", "secret:KEY": "e2e-key", "secret:ANON_KEY": "anon",
+		},
+		Namespaces:   true,
+		NamespaceDir: filepath.Join(t.TempDir(), "ns"),
+		Controller:   &gopipe.ControllerOptions{Path: "pipes"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	router := gin.New()
+	eng.RegisterRoutes(router.Group("/"), gopipe.RouteOptions{})
+
+	request := func(method, path, body string, want int) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(method, path, bytes.NewBufferString(body))
+		router.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s: want %d, got %d: %s", method, path, want, w.Code, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+
+	created := request(http.MethodPost, "/pipes", doc, http.StatusCreated)
+	var pipe gopipe.Pipe
+	if err := json.Unmarshal(created, &pipe); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, "/pipes/"+pipe.ID+"/enable", "", http.StatusNoContent)
+	runBody := request(http.MethodPost, "/pipes/"+pipe.ID+"/run", "", http.StatusOK)
+	var run gopipe.Run
+	if err := json.Unmarshal(runBody, &run); err != nil {
+		t.Fatal(err)
+	}
+	if run.Counts.Written != 3 {
+		t.Fatalf("written=%d, want 3: %+v", run.Counts.Written, run)
+	}
+
+	// Table listing is scoped to the pipe's namespace.
+	tablesBody := request(http.MethodGet, "/data/tables?pipeId="+pipe.ID, "", http.StatusOK)
+	if !bytes.Contains(tablesBody, []byte(`"name":"profile"`)) || !bytes.Contains(tablesBody, []byte(`"name":"order"`)) {
+		t.Fatalf("tables: %s", tablesBody)
+	}
+
+	// A read-time join across the two pseudonymized tables works.
+	query := `SELECT p.name, COUNT(*) AS n FROM profile p JOIN "order" o ON o.profile_id = p.id GROUP BY p.name`
+	queryBody, _ := json.Marshal(map[string]string{"sql": query})
+	res := request(http.MethodPost, "/data/query?pipeId="+pipe.ID, string(queryBody), http.StatusOK)
+	if !bytes.Contains(res, []byte(`["Ada",2]`)) {
+		t.Fatalf("join result: %s", res)
+	}
+
+	// Writes remain rejected.
+	bad, _ := json.Marshal(map[string]string{"sql": "DELETE FROM profile"})
+	request(http.MethodPost, "/data/query?pipeId="+pipe.ID, string(bad), http.StatusBadRequest)
+}

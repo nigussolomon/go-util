@@ -31,7 +31,11 @@ func landingColumnType(t string) string {
 // landingTableDDL returns a deterministic CREATE TABLE statement for the landing
 // table. Columns are emitted in sorted (name) order for stable, diffable DDL. The
 // identity column is the PRIMARY KEY, which gives idempotent upserts for free.
-func landingTableDDL(def PipeDefinition) string {
+func landingTableDDL(def PipeDefinition) string { return landingTableDDLIn(def, nil) }
+
+// landingTableDDLIn renders DDL for a pipe's namespace. A nil namespace uses the
+// legacy unqualified table name.
+func landingTableDDLIn(def PipeDefinition, ns *namespace) string {
 	enc := map[string]bool{}
 	for _, c := range def.Policy.Encryption.Fields {
 		enc[c] = true
@@ -51,8 +55,12 @@ func landingTableDDL(def PipeDefinition) string {
 	}
 	sort.Strings(names)
 
+	tableName := def.Mapping.Target.Table
+	if ns != nil {
+		tableName = ns.table(tableName)
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "CREATE TABLE IF NOT EXISTS %q (\n", def.Mapping.Target.Table)
+	fmt.Fprintf(&b, "CREATE TABLE IF NOT EXISTS %s (\n", tableName)
 	cols := make([]string, 0, len(names))
 	for _, n := range names {
 		cols = append(cols, fmt.Sprintf("  %q %s", n, typeToName[n]))

@@ -213,9 +213,28 @@ func (e *Engine) hGetRun(c *gin.Context) {
 	c.JSON(http.StatusOK, rm)
 }
 
+// explorerFor scopes data reads to a pipe's namespace when ?pipeId is supplied.
+// Without it, the legacy shared data plane is used.
+func (e *Engine) explorerFor(c *gin.Context) (*dataExplorer, error) {
+	pipeID := c.Query("pipeId")
+	if pipeID == "" {
+		return e.data, nil
+	}
+	ns, err := e.namespaces.For(c.Request.Context(), pipeID)
+	if err != nil {
+		return nil, err
+	}
+	return e.data.forPipe(ns)
+}
+
 func (e *Engine) hDataTables(c *gin.Context) {
 	ctx := c.Request.Context()
-	tables, err := e.data.ListTables(ctx)
+	explorer, err := e.explorerFor(c)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	tables, err := explorer.ListTables(ctx)
 	if err != nil {
 		e.failHTTP(c, err)
 		return
@@ -226,7 +245,12 @@ func (e *Engine) hDataTables(c *gin.Context) {
 
 func (e *Engine) hDataSchema(c *gin.Context) {
 	ctx := c.Request.Context()
-	cols, err := e.data.TableSchema(ctx, c.Param("table"))
+	explorer, err := e.explorerFor(c)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	cols, err := explorer.TableSchema(ctx, c.Param("table"))
 	if err != nil {
 		e.failHTTP(c, err)
 		return
@@ -237,9 +261,14 @@ func (e *Engine) hDataSchema(c *gin.Context) {
 
 func (e *Engine) hDataRows(c *gin.Context) {
 	ctx := c.Request.Context()
+	explorer, err := e.explorerFor(c)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
 	limit := atoiSafe(c.Query("limit"))
 	offset := atoiSafe(c.Query("offset"))
-	result, err := e.data.Rows(ctx, c.Param("table"), limit, offset, c.Query("orderBy"), c.Query("order"))
+	result, err := explorer.Rows(ctx, c.Param("table"), limit, offset, c.Query("orderBy"), c.Query("order"))
 	if err != nil {
 		e.failHTTP(c, err)
 		return
@@ -268,7 +297,12 @@ func (e *Engine) hDataQuery(c *gin.Context) {
 		e.failHTTP(c, err)
 		return
 	}
-	result, err := e.data.RunQuery(ctx, statement)
+	explorer, err := e.explorerFor(c)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	result, err := explorer.RunQuery(ctx, statement)
 	if err != nil {
 		e.failHTTP(c, err)
 		return
@@ -508,6 +542,14 @@ func (e *Engine) failHTTP(c *gin.Context, err error) {
 	if appErr, ok := goerror.As(err); ok {
 		status = appErr.StatusCode
 		message = appErr.Error()
+		// Validation params are safe, server-authored reasons. Surface them so a
+		// rejected definition explains what to fix instead of just "Invalid input".
+		for _, key := range []string{"reason", "error"} {
+			if detail, ok := appErr.Params[key].(string); ok && detail != "" {
+				message += ": " + detail
+				break
+			}
+		}
 	}
 	c.JSON(status, gin.H{"error": message})
 }

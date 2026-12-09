@@ -94,6 +94,12 @@ type AuditQuery struct {
 type Options struct {
 	// DataDB is the throwaway landing database. Required.
 	DataDB *gorm.DB
+	// Namespaces enables one isolated data-plane namespace per pipe. With it off
+	// (the default) all landing tables live in DataDB exactly as before.
+	Namespaces bool
+	// NamespaceDir is where per-pipe SQLite files are stored when Namespaces is
+	// enabled. Empty means shared-cache in-memory databases.
+	NamespaceDir string
 	// ControlDB is the durable definitions/runs store. Required.
 	ControlDB *gorm.DB
 	// AuditSink is the durable audit ledger. Required.

@@ -59,6 +59,7 @@ type dataExplorer struct {
 	db      *sql.DB
 	dialect string
 	maxRows int
+	ns      *namespace // nil/root means the legacy shared data plane
 }
 
 func newDataExplorer(gdb *gorm.DB) (*dataExplorer, error) {
@@ -67,6 +68,19 @@ func newDataExplorer(gdb *gorm.DB) (*dataExplorer, error) {
 		return nil, err
 	}
 	return &dataExplorer{db: db, dialect: gdb.Dialector.Name(), maxRows: 10000}, nil
+}
+
+// forPipe scopes reads to one pipe's namespace. Each pipe's SQLite namespace is
+// a separate database handle, so unqualified names already resolve correctly.
+func (d *dataExplorer) forPipe(ns *namespace) (*dataExplorer, error) {
+	if ns == nil {
+		return d, nil
+	}
+	db, err := ns.db.DB()
+	if err != nil {
+		return nil, err
+	}
+	return &dataExplorer{db: db, dialect: ns.dialect, maxRows: d.maxRows, ns: ns}, nil
 }
 
 // query runs a statement in a read-only transaction where supported, falling back
@@ -174,6 +188,8 @@ func (d *dataExplorer) ListTables(ctx context.Context) ([]TableInfo, error) {
 		var countStatement string
 		if d.dialect == "sqlite" {
 			countStatement = fmt.Sprintf(`SELECT COUNT(*) FROM %s`, quoteIdent(name))
+		} else if d.ns != nil && d.ns.schema != "" {
+			countStatement = fmt.Sprintf(`SELECT COUNT(*) FROM %s`, d.ns.table(name))
 		} else {
 			countStatement = fmt.Sprintf(`SELECT COUNT(*) FROM public.%s`, quoteIdent(name))
 		}
@@ -202,7 +218,7 @@ func (d *dataExplorer) TableSchema(ctx context.Context, table string) ([]ColumnI
 		}
 		defer done()
 		defer rows.Close()
-		var out []ColumnInfo
+		out := make([]ColumnInfo, 0)
 		for rows.Next() {
 			var cid, notNull, pk int
 			var name, typ string
@@ -215,13 +231,13 @@ func (d *dataExplorer) TableSchema(ctx context.Context, table string) ([]ColumnI
 		return out, nil
 	}
 	rows, done, err := d.query(ctx,
-		`SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`, table)
+		`SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema=`+d.schemaLiteral()+` AND table_name=$1 ORDER BY ordinal_position`, table)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
 	defer rows.Close()
-	var out []ColumnInfo
+	out := make([]ColumnInfo, 0)
 	for rows.Next() {
 		var name, typ, nullable string
 		if err := rows.Scan(&name, &typ, &nullable); err != nil {
@@ -246,7 +262,11 @@ func (d *dataExplorer) Rows(ctx context.Context, table string, limit, offset int
 	if order != "DESC" {
 		order = "ASC"
 	}
-	statement := fmt.Sprintf(`SELECT * FROM %s`, quoteIdent(table))
+	target := quoteIdent(table)
+	if d.dialect != "sqlite" && d.ns != nil && d.ns.schema != "" {
+		target = d.ns.table(table)
+	}
+	statement := fmt.Sprintf(`SELECT * FROM %s`, target)
 	if identRE.MatchString(orderBy) {
 		statement += fmt.Sprintf(` ORDER BY %s %s`, quoteIdent(orderBy), order)
 	}
@@ -305,6 +325,18 @@ func sqlValue(v any) any {
 		return string(b)
 	}
 	return v
+}
+
+func (d *dataExplorer) schemaLiteral() string {
+	if d.ns != nil && d.ns.schema != "" {
+		return quoteLiteral(d.ns.schema)
+	}
+	return "'public'"
+}
+
+// quoteLiteral quotes a value for inclusion in a fixed, server-built SQL string.
+func quoteLiteral(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 // auditDataQuery records the action and a hash of the query, never the query text

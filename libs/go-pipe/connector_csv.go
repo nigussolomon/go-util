@@ -23,7 +23,7 @@ const maxCSVBytes = 256 << 20 // 256 MiB
 // optional fetcher). Headers (when present) become the record keys, which line up
 // with the schema field names used in the mapping.
 type csvConnector struct {
-	opener    func(ctx context.Context) (io.ReadCloser, error)
+	openers   []func(ctx context.Context) (io.ReadCloser, error)
 	delimiter rune
 	hasHeader bool
 	pageSize  int
@@ -39,96 +39,124 @@ func newCSVConnector(def PipeDefinition, _ Secrets) (*csvConnector, error) {
 	if conn.Delimiter != "" {
 		c.delimiter = []rune(conn.Delimiter)[0]
 	}
-	switch {
-	case conn.Path != "":
-		c.opener = func(context.Context) (io.ReadCloser, error) { return os.Open(conn.Path) }
-	case conn.Bucket != "" && conn.Key != "":
+	paths := conn.Files
+	if len(paths) == 0 && conn.Path != "" {
+		paths = []string{conn.Path}
+	}
+	for _, path := range paths {
+		p := path
+		c.openers = append(c.openers, func(context.Context) (io.ReadCloser, error) { return os.Open(p) })
+	}
+	if conn.Bucket != "" && conn.Key != "" {
 		if CSVObjectFetcher == nil {
 			return nil, keyed(400, PipeConfigInvalid, map[string]any{
 				"reason": "csv bucket/key requires CSVObjectFetcher to be wired (e.g. go-file)",
 			})
 		}
 		bucket, key := conn.Bucket, conn.Key
-		c.opener = func(ctx context.Context) (io.ReadCloser, error) { return CSVObjectFetcher(ctx, bucket, key) }
-	default:
-		return nil, keyed(400, PipeConfigInvalid, map[string]any{"reason": "csv requires path or bucket+key"})
+		c.openers = append(c.openers, func(ctx context.Context) (io.ReadCloser, error) { return CSVObjectFetcher(ctx, bucket, key) })
+	}
+	if len(c.openers) == 0 {
+		return nil, keyed(400, PipeConfigInvalid, map[string]any{"reason": "csv requires path, files, or bucket+key"})
 	}
 	return c, nil
 }
 
 func (c *csvConnector) TestConnection(ctx context.Context) error {
-	rc, err := c.opener(ctx)
-	if err != nil {
-		return keyed(502, PipeSourceUnreachable, map[string]any{"reason": "operation failed"})
+	for _, open := range c.openers {
+		rc, err := open(ctx)
+		if err != nil {
+			return keyed(502, PipeSourceUnreachable, map[string]any{"reason": "operation failed"})
+		}
+		rc.Close()
 	}
-	rc.Close()
 	return nil
 }
 
 func (c *csvConnector) Close(context.Context) error { return nil }
 
 func (c *csvConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch, error) {
-	rc, err := c.opener(ctx)
+	// Fail fast when the first source is unreachable.
+	probe, err := c.openers[0](ctx)
 	if err != nil {
 		return nil, keyed(502, PipeSourceUnreachable, map[string]any{"reason": "operation failed"})
 	}
-	// Enforce the size cap before handing bytes to the CSV parser.
-	rc = &limitedReadCloser{Reader: io.LimitReader(rc, maxCSVBytes), Closer: rc}
+	probe.Close()
+
 	ch := make(chan Batch)
 	go func() {
 		defer close(ch)
-		defer rc.Close()
-		reader := csv.NewReader(rc)
-		reader.Comma = c.delimiter
-		reader.FieldsPerRecord = -1
+		emitted := false
+		for idx, open := range c.openers {
+			rc, err := open(ctx)
+			if err != nil {
+				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "operation failed"})}
+				return
+			}
+			// Enforce the size cap before handing bytes to the CSV parser.
+			rc = &limitedReadCloser{Reader: io.LimitReader(rc, maxCSVBytes), Closer: rc}
+			last := idx == len(c.openers)-1
 
-		var header []string
-		if c.hasHeader {
-			h, err := reader.Read()
-			if err != nil {
-				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-					map[string]any{"reason": "cannot read csv header"})}
-				return
-			}
-			header = h
-		}
-		batch := make([]RawRecord, 0, req.PageSize)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-			record, err := reader.Read()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-					map[string]any{"reason": "cannot parse csv row"})}
-				return
-			}
-			m := make(RawRecord, len(record))
+			reader := csv.NewReader(rc)
+			reader.Comma = c.delimiter
+			reader.FieldsPerRecord = -1
+
+			var header []string
 			if c.hasHeader {
-				for i, h := range header {
-					if i < len(record) {
-						m[h] = record[i]
+				h, err := reader.Read()
+				if err != nil {
+					rc.Close()
+					ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+						map[string]any{"reason": "cannot read csv header"})}
+					return
+				}
+				header = h
+			}
+			batch := make([]RawRecord, 0, req.PageSize)
+			for {
+				select {
+				case <-ctx.Done():
+					rc.Close()
+					return
+				default:
+				}
+				record, err := reader.Read()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					rc.Close()
+					ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+						map[string]any{"reason": "cannot parse csv row"})}
+					return
+				}
+				m := make(RawRecord, len(record))
+				if c.hasHeader {
+					for i, h := range header {
+						if i < len(record) {
+							m[h] = record[i]
+						}
+					}
+				} else {
+					for i, v := range record {
+						m[fmt.Sprintf("col%d", i)] = v
 					}
 				}
-			} else {
-				for i, v := range record {
-					m[fmt.Sprintf("col%d", i)] = v
+				batch = append(batch, m)
+				if len(batch) >= req.PageSize {
+					ch <- Batch{Records: batch, Done: false}
+					emitted = true
+					batch = make([]RawRecord, 0, req.PageSize)
 				}
 			}
-			batch = append(batch, m)
-			if len(batch) >= req.PageSize {
-				ch <- Batch{Records: batch, Done: false}
-				batch = make([]RawRecord, 0, req.PageSize)
+			if len(batch) > 0 {
+				ch <- Batch{Records: batch, Done: last}
+				emitted = true
 			}
+			rc.Close()
 		}
-		if len(batch) > 0 {
-			ch <- Batch{Records: batch, Done: true}
-		} else {
+		if !emitted {
 			ch <- Batch{Done: true}
 		}
 	}()

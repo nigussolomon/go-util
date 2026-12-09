@@ -44,8 +44,200 @@ func ParseDefinition(data []byte) (PipeDefinition, error) {
 	return def, nil
 }
 
-// Validate enforces the frozen v1 contract on a decoded definition.
+// Validate enforces the frozen v1 contract on a decoded definition. Legacy
+// single-source definitions validate exactly as before; multi-stream definitions
+// validate every stream plus the cross-stream references and pseudonym domains.
 func Validate(def PipeDefinition) error {
+	if def.Version != 1 {
+		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "unsupported version", "version": def.Version})
+	}
+	if def.Name == "" {
+		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "name is required"})
+	}
+	streams := def.ExpandedStreams()
+	if len(def.Streams) > 0 && len(streams) == 0 {
+		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "streams is empty"})
+	}
+	if err := validateStreamShape(def, streams); err != nil {
+		return err
+	}
+	for _, s := range streams {
+		if err := validateOne(def.StreamDefinition(s)); err != nil {
+			return err
+		}
+	}
+	if err := validateReferences(def, streams); err != nil {
+		return err
+	}
+	if err := validatePseudonym(def, streams); err != nil {
+		return err
+	}
+	if err := validateOnePolicy(def.Policy); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateStreamShape checks stream and target-table uniqueness, CSV modes, and
+// orphan-mode values.
+func validateStreamShape(def PipeDefinition, streams []StreamDef) error {
+	names := map[string]bool{}
+	tables := map[string]bool{}
+	for _, s := range streams {
+		if s.Name == "" {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "stream name required"})
+		}
+		if names[s.Name] {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "duplicate stream name", "stream": s.Name})
+		}
+		names[s.Name] = true
+		if s.Mapping.Target.Table == "" || !isValidIdentifier(s.Mapping.Target.Table) {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid or missing stream target table", "stream": s.Name})
+		}
+		if tables[s.Mapping.Target.Table] {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "duplicate stream target table", "table": s.Mapping.Target.Table})
+		}
+		tables[s.Mapping.Target.Table] = true
+		switch s.Orphans {
+		case "", OrphansTolerate, OrphansFlag, OrphansCascade:
+		default:
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "unknown orphans mode", "stream": s.Name, "orphans": s.Orphans})
+		}
+		if s.Source.Type == SourceCSV {
+			switch s.Source.Connection.Mode {
+			case "", CSVUnion, CSVSplit:
+			default:
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "unknown csv mode", "stream": s.Name, "mode": s.Source.Connection.Mode})
+			}
+			if len(s.Source.Connection.Files) > 0 {
+				for _, f := range s.Source.Connection.Files {
+					if f == "" {
+						return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "empty csv file path", "stream": s.Name})
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// validateReferences requires every reference table to be a declared stream
+// table and every referenced local column to be mapped. flag/cascade modes
+// require the FK graph, so an empty reference set is rejected for them.
+func validateReferences(def PipeDefinition, streams []StreamDef) error {
+	tables := map[string]StreamDef{}
+	for _, s := range streams {
+		tables[s.Mapping.Target.Table] = s
+	}
+	for _, s := range streams {
+		if s.Orphans == OrphansFlag || s.Orphans == OrphansCascade {
+			if len(s.Mapping.References) == 0 {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "orphans flag/cascade requires references", "stream": s.Name})
+			}
+		}
+		for _, ref := range s.Mapping.References {
+			if _, ok := tables[ref.Table]; !ok {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "reference.table is not a stream table", "stream": s.Name, "table": ref.Table})
+			}
+			if !isValidIdentifier(ref.Key) {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid reference key", "stream": s.Name, "key": ref.Key})
+			}
+			mapped := false
+			for _, m := range s.Mapping.Fields {
+				if m.Local == ref.Key {
+					mapped = true
+				}
+			}
+			if !mapped {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "reference key is not a mapped column", "stream": s.Name, "key": ref.Key})
+			}
+		}
+	}
+	return nil
+}
+
+// validatePseudonym enforces the join-safety guardrails: fields must be
+// declared stream.field pairs, domains need a key, and join keys may only use
+// the deterministic hash strategy.
+func validatePseudonym(def PipeDefinition, streams []StreamDef) error {
+	fields := map[string]StreamDef{}
+	joinKeys := map[string]bool{}
+	for _, s := range streams {
+		for _, f := range s.Schema.Fields {
+			fields[s.Name+"."+f.Name] = s
+		}
+		for _, ref := range s.Mapping.References {
+			joinKeys[s.Name+"."+ref.Key] = true
+			// The referenced parent identity is a join key on the parent too.
+			if parent, ok := streamByTable(streams, ref.Table); ok {
+				_, local := identityColumns(def.StreamDefinition(parent))
+				for _, col := range local {
+					joinKeys[parent.Name+"."+col] = true
+				}
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, d := range def.Policy.Pseudonym {
+		if d.Name == "" || d.KeyRef == "" || len(d.Fields) == 0 {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "pseudonym domain requires name, keyRef and fields"})
+		}
+		if seen[d.Name] {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "duplicate pseudonym domain", "domain": d.Name})
+		}
+		seen[d.Name] = true
+		for _, f := range d.Fields {
+			if _, ok := fields[f]; !ok {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "pseudonym field is not a declared stream.field", "field": f})
+			}
+		}
+	}
+	for _, s := range streams {
+		for _, stage := range s.Pipeline.Stages {
+			if stage.Type != "anonymize" {
+				continue
+			}
+			for _, f := range stage.Fields {
+				if !joinKeys[s.Name+"."+f.Name] {
+					continue
+				}
+				if f.Strategy != "hash" || f.KeyRef == "" {
+					return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{
+						"reason": "join keys may only use deterministic hash anonymization with a keyRef",
+						"field":  s.Name + "." + f.Name,
+					})
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func streamByTable(streams []StreamDef, table string) (StreamDef, bool) {
+	for _, s := range streams {
+		if s.Mapping.Target.Table == table {
+			return s, true
+		}
+	}
+	return StreamDef{}, false
+}
+
+// validateOnePolicy checks pipe-level policy values that do not belong to a
+// single stream's validation view.
+func validateOnePolicy(p Policy) error {
+	switch p.Retry.Backoff {
+	case "", "exponential", "linear", "fixed":
+	default:
+		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "unknown retry.backoff", "backoff": p.Retry.Backoff})
+	}
+	if p.Retry.MaxAttempts < 0 {
+		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "retry.maxAttempts must be >= 0"})
+	}
+	return nil
+}
+
+// validateOne enforces the single-source contract on one stream view.
+func validateOne(def PipeDefinition) error {
 	if def.Version != 1 {
 		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "unsupported version", "version": def.Version})
 	}
@@ -83,8 +275,9 @@ func Validate(def PipeDefinition) error {
 			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "db requires pull.query or pull.table"})
 		}
 	case SourceCSV:
-		if (def.Source.Connection.Bucket == "" || def.Source.Connection.Key == "") && def.Source.Connection.Path == "" {
-			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "csv requires connection.bucket+key or connection.path"})
+		if (def.Source.Connection.Bucket == "" || def.Source.Connection.Key == "") &&
+			def.Source.Connection.Path == "" && len(def.Source.Connection.Files) == 0 {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "csv requires connection.bucket+key, path, or files"})
 		}
 	}
 
