@@ -37,7 +37,7 @@ func request(router http.Handler, method, path, body, token string) *httptest.Re
 func TestDemoAppWiresEverything(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := testConfig()
-	db, err := OpenDB(cfg)
+	db, err := config.OpenDB(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +94,11 @@ func TestDemoAppWiresEverything(t *testing.T) {
 
 func TestSeedIsIdempotent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db, err := OpenDB(testConfig())
+	db, err := config.OpenDB(testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Migrate(db); err != nil {
+	if err := config.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 	first, err := Seed(db)
@@ -117,7 +117,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 func TestSwaggerDocsServed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := testConfig()
-	db, err := OpenDB(cfg)
+	db, err := config.OpenDB(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

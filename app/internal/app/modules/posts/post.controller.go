@@ -1,8 +1,7 @@
-// Package api demonstrates how a consumer wires go-crud's generic, standalone
-// handlers (Service[E,C,U].HandleXxx) with concrete entity/DTO types and swag
-// annotations — the Go equivalent of nest-util's CreateNestedCrudController(...).
-// Copy this file as a template for your own entities (see docs/requirements/go-crud.md).
-package api
+// Package posts is the per-controller module for the Post entity. It owns the
+// go-crud service (post.service.go) and the swagger-annotated HTTP controller
+// (this file). Copy this folder as a template for new entities.
+package posts
 
 import (
 	"github.com/gin-gonic/gin"
@@ -11,14 +10,14 @@ import (
 	"github.com/nigussolomon/go-util-demo/internal/model"
 )
 
-// PostController is the canonical, swagger-annotated CRUD controller for Post.
-type PostController struct {
+// Controller is the swagger-annotated CRUD controller for Post.
+type Controller struct {
 	service *gocrud.Service[model.Post, model.CreatePostDTO, model.UpdatePostDTO]
 }
 
-// NewPostController builds a PostController over a go-crud service for Post.
-func NewPostController(service *gocrud.Service[model.Post, model.CreatePostDTO, model.UpdatePostDTO]) *PostController {
-	return &PostController{service: service}
+// NewController builds a Controller over a go-crud service for Post.
+func NewController(service *gocrud.Service[model.Post, model.CreatePostDTO, model.UpdatePostDTO]) *Controller {
+	return &Controller{service: service}
 }
 
 // List godoc
@@ -35,7 +34,7 @@ func NewPostController(service *gocrud.Service[model.Post, model.CreatePostDTO, 
 // @Success      200 {array} model.Post "Posts"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts [get]
-func (ctrl *PostController) List(c *gin.Context) { ctrl.service.HandleList(c) }
+func (ctrl *Controller) List(c *gin.Context) { ctrl.service.HandleList(c) }
 
 // Create godoc
 // @Summary      Create a post
@@ -49,7 +48,7 @@ func (ctrl *PostController) List(c *gin.Context) { ctrl.service.HandleList(c) }
 // @Failure      400 {object} goerror.AppError "Validation failed"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts [post]
-func (ctrl *PostController) Create(c *gin.Context) { ctrl.service.HandleCreate(c) }
+func (ctrl *Controller) Create(c *gin.Context) { ctrl.service.HandleCreate(c) }
 
 // ListMine godoc
 // @Summary      List my posts
@@ -64,7 +63,7 @@ func (ctrl *PostController) Create(c *gin.Context) { ctrl.service.HandleCreate(c
 // @Success      200 {array} model.Post "Caller's posts"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/mine [get]
-func (ctrl *PostController) ListMine(c *gin.Context) { ctrl.service.HandleListMine(c) }
+func (ctrl *Controller) ListMine(c *gin.Context) { ctrl.service.HandleListMine(c) }
 
 // AuditLogs godoc
 // @Summary      List post audit logs
@@ -78,7 +77,7 @@ func (ctrl *PostController) ListMine(c *gin.Context) { ctrl.service.HandleListMi
 // @Success      200 {array} gocrud.AuditLog "Audit logs"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/auditlogs [get]
-func (ctrl *PostController) AuditLogs(c *gin.Context) { ctrl.service.HandleAuditLogs(c) }
+func (ctrl *Controller) AuditLogs(c *gin.Context) { ctrl.service.HandleAuditLogs(c) }
 
 // ChangeStatus godoc
 // @Summary      Change post status
@@ -93,7 +92,7 @@ func (ctrl *PostController) AuditLogs(c *gin.Context) { ctrl.service.HandleAudit
 // @Failure      400 {object} goerror.AppError "Invalid transition"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id}/status [post]
-func (ctrl *PostController) ChangeStatus(c *gin.Context) { ctrl.service.HandleChangeStatus(c) }
+func (ctrl *Controller) ChangeStatus(c *gin.Context) { ctrl.service.HandleChangeStatus(c) }
 
 // GetApproval godoc
 // @Summary      Get post approval state
@@ -105,7 +104,7 @@ func (ctrl *PostController) ChangeStatus(c *gin.Context) { ctrl.service.HandleCh
 // @Success      200 {object} gocrud.ApprovalView "Approval state"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id}/approval [get]
-func (ctrl *PostController) GetApproval(c *gin.Context) { ctrl.service.HandleGetApproval(c) }
+func (ctrl *Controller) GetApproval(c *gin.Context) { ctrl.service.HandleGetApproval(c) }
 
 // SubmitApproval godoc
 // @Summary      Submit post for approval
@@ -116,7 +115,7 @@ func (ctrl *PostController) GetApproval(c *gin.Context) { ctrl.service.HandleGet
 // @Success      200 {object} gocrud.ApprovalStatus "Approval state"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id}/approval/submit [post]
-func (ctrl *PostController) SubmitApproval(c *gin.Context) { ctrl.service.HandleSubmitApproval(c) }
+func (ctrl *Controller) SubmitApproval(c *gin.Context) { ctrl.service.HandleSubmitApproval(c) }
 
 // ApproveApproval godoc
 // @Summary      Approve a post
@@ -127,7 +126,7 @@ func (ctrl *PostController) SubmitApproval(c *gin.Context) { ctrl.service.Handle
 // @Success      200 {object} gocrud.ApprovalStatus "Approval state"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id}/approval/approve [post]
-func (ctrl *PostController) ApproveApproval(c *gin.Context) { ctrl.service.HandleApproveApproval(c) }
+func (ctrl *Controller) ApproveApproval(c *gin.Context) { ctrl.service.HandleApproveApproval(c) }
 
 // RejectApproval godoc
 // @Summary      Reject a post
@@ -138,7 +137,7 @@ func (ctrl *PostController) ApproveApproval(c *gin.Context) { ctrl.service.Handl
 // @Success      200 {object} gocrud.ApprovalStatus "Approval state"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id}/approval/reject [post]
-func (ctrl *PostController) RejectApproval(c *gin.Context) { ctrl.service.HandleRejectApproval(c) }
+func (ctrl *Controller) RejectApproval(c *gin.Context) { ctrl.service.HandleRejectApproval(c) }
 
 // RequestModification godoc
 // @Summary      Request modifications to a post
@@ -151,7 +150,7 @@ func (ctrl *PostController) RejectApproval(c *gin.Context) { ctrl.service.Handle
 // @Success      200 {object} gocrud.ApprovalStatus "Approval state"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id}/approval/request-modification [post]
-func (ctrl *PostController) RequestModification(c *gin.Context) {
+func (ctrl *Controller) RequestModification(c *gin.Context) {
 	ctrl.service.HandleRequestModification(c)
 }
 
@@ -164,7 +163,7 @@ func (ctrl *PostController) RequestModification(c *gin.Context) {
 // @Success      200 {object} gocrud.ApprovalStatus "Approval state"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id}/approval/resubmit [post]
-func (ctrl *PostController) ResubmitApproval(c *gin.Context) { ctrl.service.HandleResubmitApproval(c) }
+func (ctrl *Controller) ResubmitApproval(c *gin.Context) { ctrl.service.HandleResubmitApproval(c) }
 
 // GetOne godoc
 // @Summary      Get a post
@@ -177,7 +176,7 @@ func (ctrl *PostController) ResubmitApproval(c *gin.Context) { ctrl.service.Hand
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Failure      404 {object} goerror.AppError "Post not found"
 // @Router       /posts/{id} [get]
-func (ctrl *PostController) GetOne(c *gin.Context) { ctrl.service.HandleFindOne(c) }
+func (ctrl *Controller) GetOne(c *gin.Context) { ctrl.service.HandleFindOne(c) }
 
 // Update godoc
 // @Summary      Update a post
@@ -192,7 +191,7 @@ func (ctrl *PostController) GetOne(c *gin.Context) { ctrl.service.HandleFindOne(
 // @Failure      400 {object} goerror.AppError "Validation failed"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id} [patch]
-func (ctrl *PostController) Update(c *gin.Context) { ctrl.service.HandleUpdate(c) }
+func (ctrl *Controller) Update(c *gin.Context) { ctrl.service.HandleUpdate(c) }
 
 // Delete godoc
 // @Summary      Delete a post
@@ -204,7 +203,7 @@ func (ctrl *PostController) Update(c *gin.Context) { ctrl.service.HandleUpdate(c
 // @Success      200 {object} model.Post "Deleted post"
 // @Failure      401 {object} goerror.AppError "Unauthorized"
 // @Router       /posts/{id} [delete]
-func (ctrl *PostController) Delete(c *gin.Context) { ctrl.service.HandleRemove(c) }
+func (ctrl *Controller) Delete(c *gin.Context) { ctrl.service.HandleRemove(c) }
 
 // ChangeStatusRequest is the request body for changing a post's status.
 type ChangeStatusRequest struct {

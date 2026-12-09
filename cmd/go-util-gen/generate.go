@@ -1,0 +1,105 @@
+package main
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"text/template"
+)
+
+//go:embed all:templates
+var templateFS embed.FS
+
+var funcs = template.FuncMap{
+	"upper":   strings.ToUpper,
+	"lower":   strings.ToLower,
+	"title":   strings.Title,
+	"replace": strings.ReplaceAll,
+}
+
+// skipped reports whether a template should be omitted for this project's
+// feature set. Templates are keyed by their path relative to templates/.
+func skipped(rel string, p Project) bool {
+	switch {
+	case !p.Feature.CRUD && strings.HasPrefix(rel, "internal/app/modules/posts/"):
+		return true
+	case !p.Feature.CRUD && rel == "internal/routes/posts.go.tmpl":
+		return true
+	case !p.Feature.Files && rel == "internal/app/util-config/config_files.go.tmpl":
+		return true
+	case !p.Feature.Files && rel == "internal/routes/files.go.tmpl":
+		return true
+	case !p.Feature.Pipes && rel == "internal/app/util-config/config_pipe.go.tmpl":
+		return true
+	case !p.Feature.Pipes && rel == "internal/routes/pipes.go.tmpl":
+		return true
+	case !p.Feature.Swagger && rel == "internal/routes/swagger.go.tmpl":
+		return true
+	case !p.Feature.Swagger && (rel == "docs.go.tmpl" || rel == "docs/docs.go.tmpl"):
+		return true
+	}
+	return false
+}
+
+// render parses and executes one template.
+func render(rel string, p Project) ([]byte, error) {
+	raw, err := templateFS.ReadFile("templates/" + rel)
+	if err != nil {
+		return nil, err
+	}
+	tmpl, err := template.New(rel).Delims("[[", "]]").Funcs(funcs).Parse(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", rel, err)
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, p); err != nil {
+		return nil, fmt.Errorf("render %s: %w", rel, err)
+	}
+	return buf.Bytes(), nil
+}
+
+// Generate writes the rendered project tree into outDir. dryRun only lists files.
+func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
+	if err := p.validate(); err != nil {
+		return nil, err
+	}
+	var files []string
+	err := fs.WalkDir(templateFS, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel := strings.TrimPrefix(path, "templates/")
+		target := strings.TrimSuffix(rel, ".tmpl")
+		if skipped(rel, p) {
+			return nil
+		}
+		files = append(files, target)
+		if dryRun {
+			return nil
+		}
+		content, err := render(rel, p)
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(outDir, target)
+		if !force {
+			if _, err := os.Stat(dest); err == nil {
+				return fmt.Errorf("refusing to overwrite %s (use --force)", dest)
+			}
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(dest, content, 0o644)
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	return files, nil
+}

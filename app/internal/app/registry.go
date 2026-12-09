@@ -1,0 +1,84 @@
+package app
+
+import (
+	goaudit "github.com/nigussolomon/go-audit"
+	goauth "github.com/nigussolomon/go-auth"
+	gocrud "github.com/nigussolomon/go-crud"
+	gofile "github.com/nigussolomon/go-file"
+	gopipe "github.com/nigussolomon/go-pipe"
+	"github.com/nigussolomon/go-util-demo/internal/app/modules/posts"
+	utilconfig "github.com/nigussolomon/go-util-demo/internal/app/util-config"
+	"github.com/nigussolomon/go-util-demo/internal/config"
+	"gorm.io/gorm"
+)
+
+// Registry holds every service, controller, and permission map the demo wires.
+// It is built once in app.New and handed to the route layer; adding a new
+// controller means adding its construction here and one route file under
+// internal/routes — app.go itself never grows.
+type Registry struct {
+	Config       config.Config
+	DB           *gorm.DB
+	AuditService *gocrud.AuditService
+	AuditSink    *goaudit.AsyncSink
+	Auth         *goauth.Service
+	Posts        *posts.Controller
+	Files        *gofile.Service
+	Pipe         *gopipe.Engine
+	Permissions  map[string]string
+}
+
+// NewRegistry registers all services and controllers in one place, mirroring
+// the wiring that used to live inline in app.New.
+func NewRegistry(
+	cfg config.Config,
+	db *gorm.DB,
+	userRoleID uint,
+	deliverOTP, deliverReset func(goauth.OTPDelivery) error,
+) (*Registry, error) {
+	permissionRegistry := utilconfig.AuthPermissionRegistry()
+
+	auditService := gocrud.NewAuditService(db)
+	auditSink := utilconfig.NewAuditSink(auditService)
+
+	auth, err := utilconfig.NewAuthService(cfg, db, userRoleID, permissionRegistry, auditSink, deliverOTP, deliverReset)
+	if err != nil {
+		return nil, err
+	}
+	postService := posts.NewService(db, auditService)
+	postController := posts.NewController(postService)
+	postPermissions := posts.BuildPermissions(permissionRegistry)
+	files, err := utilconfig.NewFileService(cfg, db, auth)
+	if err != nil {
+		return nil, err
+	}
+	var pipe *gopipe.Engine
+	if cfg.EnablePipe {
+		pipe, err = utilconfig.NewPipeEngine(cfg, db, auth, auditService)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &Registry{
+		Config:       cfg,
+		DB:           db,
+		AuditService: auditService,
+		AuditSink:    auditSink,
+		Auth:         auth,
+		Posts:        postController,
+		Files:        files,
+		Pipe:         pipe,
+		Permissions:  postPermissions,
+	}, nil
+}
+
+// Close drains the async audit sink and the go-pipe engine in the right order.
+func (r *Registry) Close() error {
+	if r.Pipe != nil {
+		if err := r.Pipe.Close(); err != nil {
+			return err
+		}
+	}
+	return utilconfig.CloseAuditSink(r.AuditSink)
+}

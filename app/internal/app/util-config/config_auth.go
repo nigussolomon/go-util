@@ -1,0 +1,83 @@
+package utilconfig
+
+import (
+	goaudit "github.com/nigussolomon/go-audit"
+	goauth "github.com/nigussolomon/go-auth"
+	"gorm.io/gorm"
+
+	"github.com/nigussolomon/go-util-demo/internal/config"
+	"github.com/nigussolomon/go-util-demo/internal/model"
+)
+
+// AuthPermissionRegistry declares the resource/permission catalog for the demo.
+func AuthPermissionRegistry() *goauth.PermissionRegistry {
+	return &goauth.PermissionRegistry{Resources: []goauth.PermissionResource{
+		{Resource: "posts", Permissions: []string{"read", "create", "update", "delete", "audit", "changeStatus", "submit", "approve", "reject"}},
+		{Resource: "files", Permissions: []string{"create", "read", "delete"}},
+	}}
+}
+
+// NewAuthService wires go-auth with the demo's user model and policies. The
+// register hook assigns the seeded "user" role when seeding is enabled.
+func NewAuthService(
+	cfg config.Config,
+	db *gorm.DB,
+	userRoleID uint,
+	registry *goauth.PermissionRegistry,
+	auditSink goaudit.Sink,
+	deliverOTP, deliverReset func(goauth.OTPDelivery) error,
+) (*goauth.Service, error) {
+	// Rate limiting and login lockout are security defaults kept ON in production.
+	var rateLimit *goauth.RateLimitOptions
+	var loginAttempts *goauth.LoginAttemptOptions
+	if !cfg.DisableRateLimit {
+		rateLimit = &goauth.RateLimitOptions{}
+		loginAttempts = &goauth.LoginAttemptOptions{}
+	}
+
+	var svc *goauth.Service
+	var err error
+	svc, err = goauth.New(goauth.Options{
+		DB:                 db,
+		UserEntity:         model.User{},
+		IdentifierField:    "email",
+		PasskeyField:       "password",
+		JWTSecret:          cfg.JWTSecret,
+		RefreshTokenSecret: cfg.RefreshSecret,
+		MeFields:           []string{"name", "email"},
+		RegisterHooks: goauth.RegisterHooks{
+			AfterRegister: func(ctx *goauth.RegisterHookContext) error {
+				if userRoleID == 0 {
+					return nil
+				}
+				return svc.AssignRoleToUser(ctx.UserID, userRoleID)
+			},
+		},
+		PermissionRegistry: registry,
+		RBAC:               &goauth.RBACOptions{SuperAdminPermission: "admin.access"},
+		OTP:                &goauth.OTPOptions{DeliverCode: deliverOTP},
+		Verification:       &goauth.VerificationOptions{DeliverCode: deliverOTP},
+		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
+		PasswordReset:      &goauth.PasswordResetOptions{DeliverToken: deliverReset},
+		RateLimit:          rateLimit,
+		LoginAttempts:      loginAttempts,
+		APIKey:             &goauth.APIKeyOptions{},
+		Session: &goauth.SessionOptions{
+			Multi:       cfg.SessionMulti,
+			MaxSessions: cfg.SessionMaxSessions,
+		},
+		UserManagement: &goauth.UserManagementOptions{
+			ListFields:    []string{"name", "isActive", "phone"},
+			CreateFields:  []string{"name"},
+			UpdateFields:  []string{"name"},
+			ProfileFields: []string{"name", "phone"},
+			AllowPassword: true,
+			MaxLimit:      100,
+		},
+		AuditSink: auditSink,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return svc, nil
+}

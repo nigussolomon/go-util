@@ -2899,7 +2899,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/api.ChangeStatusRequest"
+                            "$ref": "#/definitions/posts.ChangeStatusRequest"
                         }
                     }
                 ],
@@ -2927,15 +2927,6 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "api.ChangeStatusRequest": {
-            "type": "object",
-            "properties": {
-                "status": {
-                    "type": "string",
-                    "example": "pending"
-                }
-            }
-        },
         "goaudit.Details": {
             "type": "object",
             "properties": {
@@ -3840,6 +3831,15 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "posts.ChangeStatusRequest": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "example": "pending"
+                }
+            }
         }
     },
     "securityDefinitions": {
@@ -3887,8 +3887,8 @@ var SwaggerInfo = &swag.Spec{
 	Host:             "localhost:3000",
 	BasePath:         "/api",
 	Schemes:          []string{"http", "https"},
-	Title:            "go-util Demo API",
-	Description:      "Demo API wiring go-error, go-auth, go-crud, and go-file.",
+	Title:            "go-util demo API",
+	Description:      "go-util-demo API service.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

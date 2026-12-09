@@ -5,8 +5,8 @@
     ],
     "swagger": "2.0",
     "info": {
-        "description": "Demo API wiring go-error, go-auth, go-crud, and go-file.",
-        "title": "go-util Demo API",
+        "description": "go-util-demo API service.",
+        "title": "go-util demo API",
         "contact": {},
         "version": "1.0"
     },
@@ -2897,7 +2897,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/api.ChangeStatusRequest"
+                            "$ref": "#/definitions/posts.ChangeStatusRequest"
                         }
                     }
                 ],
@@ -2925,15 +2925,6 @@
         }
     },
     "definitions": {
-        "api.ChangeStatusRequest": {
-            "type": "object",
-            "properties": {
-                "status": {
-                    "type": "string",
-                    "example": "pending"
-                }
-            }
-        },
         "goaudit.Details": {
             "type": "object",
             "properties": {
@@ -3836,6 +3827,15 @@
                 },
                 "phone": {
                     "type": "string"
+                }
+            }
+        },
+        "posts.ChangeStatusRequest": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "example": "pending"
                 }
             }
         }

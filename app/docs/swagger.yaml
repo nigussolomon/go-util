@@ -1,11 +1,5 @@
 basePath: /api
 definitions:
-  api.ChangeStatusRequest:
-    properties:
-      status:
-        example: pending
-        type: string
-    type: object
   goaudit.Details:
     properties:
       after: {}
@@ -639,11 +633,17 @@ definitions:
       phone:
         type: string
     type: object
+  posts.ChangeStatusRequest:
+    properties:
+      status:
+        example: pending
+        type: string
+    type: object
 host: localhost:3000
 info:
   contact: {}
-  description: Demo API wiring go-error, go-auth, go-crud, and go-file.
-  title: go-util Demo API
+  description: go-util-demo API service.
+  title: go-util demo API
   version: "1.0"
 paths:
   /auth/api-keys:
@@ -2425,7 +2425,7 @@ paths:
         name: payload
         required: true
         schema:
-          $ref: '#/definitions/api.ChangeStatusRequest'
+          $ref: '#/definitions/posts.ChangeStatusRequest'
       produces:
       - application/json
       responses:

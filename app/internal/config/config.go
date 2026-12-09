@@ -14,15 +14,18 @@ type Config struct {
 	EnableSwagger bool
 	SeedDemoData  bool
 	EnablePipe    bool
-	DatabaseDSN   string
-	JWTSecret     string
-	RefreshSecret string
-	S3Endpoint    string
-	S3Region      string
-	S3Bucket      string
-	S3AccessKey   string
-	S3SecretKey   string
-	S3PublicURL   string
+	// PipeNamespaceDir is where per-pipe SQLite namespaces are stored. Empty
+	// means the OS temp directory (the disposable default).
+	PipeNamespaceDir string
+	DatabaseDSN      string
+	JWTSecret        string
+	RefreshSecret    string
+	S3Endpoint       string
+	S3Region         string
+	S3Bucket         string
+	S3AccessKey      string
+	S3SecretKey      string
+	S3PublicURL      string
 
 	// DisableRateLimit and CodeCaptureFile are populated ONLY in builds compiled
 	// with `-tags e2e` (see config_e2e.go). Production builds always keep them
@@ -51,6 +54,7 @@ func Load() (Config, error) {
 		EnableSwagger:      os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
 		SeedDemoData:       os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
 		EnablePipe:         os.Getenv("ENABLE_PIPE") != "false",
+		PipeNamespaceDir:   os.Getenv("PIPE_NAMESPACE_DIR"),
 		DatabaseDSN:        os.Getenv("DATABASE_DSN"),
 		JWTSecret:          os.Getenv("JWT_SECRET"),
 		RefreshSecret:      os.Getenv("REFRESH_TOKEN_SECRET"),

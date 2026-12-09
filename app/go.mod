@@ -4,11 +4,12 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.11.0
-	github.com/nigussolomon/go-audit v0.0.0
-	github.com/nigussolomon/go-auth v0.0.0
-	github.com/nigussolomon/go-crud v0.0.0
-	github.com/nigussolomon/go-error v0.0.0
-	github.com/nigussolomon/go-file v0.0.0
+	github.com/nigussolomon/go-audit v0.1.0
+	github.com/nigussolomon/go-auth v0.1.0
+	github.com/nigussolomon/go-crud v0.1.0
+	github.com/nigussolomon/go-error v0.1.0
+	github.com/nigussolomon/go-file v0.1.0
+	github.com/nigussolomon/go-pipe v0.1.0
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
 	github.com/swaggo/swag v1.16.6
@@ -85,6 +86,7 @@ require (
 	golang.org/x/tools v0.49.0 // indirect
 	google.golang.org/protobuf v1.36.10 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
 replace github.com/nigussolomon/go-audit => ../libs/go-audit

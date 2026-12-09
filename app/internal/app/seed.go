@@ -55,7 +55,10 @@ func Seed(db *gorm.DB) (SeedResult, error) {
 	}
 	admin := model.User{Email: "admin@example.com", Name: "Demo Admin"}
 	if err := db.Where(model.User{Email: admin.Email}).
-		Attrs(model.User{Password: string(hash), IsActive: true, IsVerified: true}).
+		Attrs(model.User{
+			Password:   string(hash),
+			UserFields: goauth.UserFields{IsActive: true, IsVerified: true},
+		}).
 		FirstOrCreate(&admin).Error; err != nil {
 		return SeedResult{}, err
 	}

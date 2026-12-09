@@ -1,0 +1,60 @@
+// Package routes groups the demo API's route registration by controller, so
+// app.New only wires services and delegates all HTTP surface here.
+package routes
+
+import (
+	"github.com/gin-gonic/gin"
+	goauth "github.com/nigussolomon/go-auth"
+	gocrud "github.com/nigussolomon/go-crud"
+[[- if .Feature.Files ]]
+	gofile "github.com/nigussolomon/go-file"
+[[- end ]]
+[[- if .Feature.Pipes ]]
+	gopipe "github.com/nigussolomon/go-pipe"
+[[- end ]]
+[[- if .Feature.CRUD ]]
+	"[[ .Module ]]/internal/app/modules/posts"
+[[- end ]]
+	"[[ .Module ]]/internal/config"
+	"gorm.io/gorm"
+)
+
+// Deps carries the wired services each route file needs.
+type Deps struct {
+	Config      config.Config
+	DB          *gorm.DB
+	Auth        *goauth.Service
+	Audit       *gocrud.AuditService
+[[- if .Feature.CRUD ]]
+	Posts       *posts.Controller
+[[- end ]]
+[[- if .Feature.Files ]]
+	Files       *gofile.Service
+[[- end ]]
+[[- if .Feature.Pipes ]]
+	Pipe        *gopipe.Engine
+[[- end ]]
+[[- if .Feature.CRUD ]]
+	Permissions map[string]string
+[[- end ]]
+}
+
+// Register attaches every route group to the given router under /api.
+func Register(router *gin.Engine, d Deps) {
+	api := router.Group("/api")
+	registerBase(api, d)
+	registerAuth(api, d)
+[[- if .Feature.CRUD ]]
+	registerPosts(api, d)
+[[- end ]]
+[[- if .Feature.Files ]]
+	registerFiles(api, d)
+[[- end ]]
+[[- if .Feature.Pipes ]]
+	registerPipes(router, api, d)
+[[- end ]]
+	registerAudit(api, d)
+[[- if .Feature.Swagger ]]
+	registerSwagger(router, d)
+[[- end ]]
+}

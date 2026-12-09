@@ -21,7 +21,7 @@ func main() {
 		slog.Error("configuration error", "error", err)
 		os.Exit(1)
 	}
-	db, err := app.OpenDB(cfg)
+	db, err := config.OpenDB(cfg)
 	if err != nil {
 		slog.Error("database error", "error", err)
 		os.Exit(1)

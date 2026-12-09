@@ -1,0 +1,40 @@
+package utilconfig
+
+import (
+	"github.com/gin-gonic/gin"
+	goauth "github.com/nigussolomon/go-auth"
+	gofile "github.com/nigussolomon/go-file"
+	"gorm.io/gorm"
+
+	"[[ .Module ]]/internal/config"
+)
+
+// NewFileService wires go-file with S3/MinIO settings, JWT gating, and RBAC.
+func NewFileService(cfg config.Config, db *gorm.DB, authService *goauth.Service) (*gofile.Service, error) {
+	return gofile.New(gofile.Options{
+		DB: db,
+		S3: gofile.S3Options{
+			Endpoint:        cfg.S3Endpoint,
+			Region:          cfg.S3Region,
+			Bucket:          cfg.S3Bucket,
+			AccessKeyID:     cfg.S3AccessKey,
+			SecretAccessKey: cfg.S3SecretKey,
+			PublicURL:       cfg.S3PublicURL,
+			ForcePathStyle:  cfg.S3Endpoint != "",
+		},
+		Upload: &gofile.UploadOptions{
+			AllowedMimeTypes: []string{"image/*", "application/pdf"},
+		},
+		Controller: &gofile.ControllerOptions{
+			Path:       "files",
+			Middleware: []gin.HandlerFunc{authService.JWTMiddleware()},
+			Permissions: gofile.FilePermissions{
+				Upload: "files.create", Download: "files.read",
+				List: "files.read", Remove: "files.delete",
+			},
+		},
+		Authorizer:                 authService,
+		OwnershipBypassPermissions: []string{"admin.access"},
+		SuperAdminPermission:       "admin.access",
+	})
+}

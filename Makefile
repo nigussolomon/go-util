@@ -1,4 +1,4 @@
-MODULES := ./libs/go-error ./libs/go-audit ./libs/go-auth ./libs/go-crud ./libs/go-file ./libs/go-pipe ./app
+MODULES := ./libs/go-error ./libs/go-audit ./libs/go-auth ./libs/go-crud ./libs/go-file ./libs/go-pipe ./app ./cmd/go-util-gen
 
 # e2e harness connection defaults (override to match your local/CI infra).
 POSTGRES_USER      ?= postgres
@@ -11,7 +11,7 @@ MINIO_PORT         ?= 9000
 S3_BUCKET          ?= go-util
 E2E_S3_ENDPOINT   ?= http://localhost:$(MINIO_PORT)
 
-.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe ui-build ui-check
+.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe ui-build ui-check gen gen-check
 
 # Run a go command once per workspace module. `./...` is not resolvable from the
 # workspace root (no module there), so each module is entered explicitly.
@@ -99,3 +99,27 @@ ui-check:
 	cp -R libs/go-pipe/webui/. "$$tmp/"; \
 	$(MAKE) ui-build; \
 	diff -r "$$tmp" libs/go-pipe/webui || { echo "webui is stale - run 'make ui-build'"; exit 1; }
+
+# Regenerate the demo app from the go-util-gen templates (single source of truth).
+# go.mod/go.sum and docs/docs.go are tool output and are normalized afterwards.
+gen:
+	cd cmd/go-util-gen && go run . new \
+	  --module github.com/nigussolomon/go-util-demo \
+	  --title 'go-util demo API' \
+	  --preset full \
+	  --local-libs-dir ../libs \
+	  --force --out ../../app go-util-demo
+	cd app && go mod tidy
+	$(MAKE) swagger
+
+# Fail if app/ has drifted from the generator templates (source files only).
+gen-check:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	(cd cmd/go-util-gen && go run . new \
+	  --module github.com/nigussolomon/go-util-demo \
+	  --title 'go-util demo API' \
+	  --preset full \
+	  --local-libs-dir ../libs \
+	  --out "$$tmp/app" go-util-demo >/dev/null); \
+	diff -r -x go.sum -x go.mod -x docs.go -x swagger.json -x swagger.yaml "$$tmp/app" app \
+	  || { echo "app/ is stale - run 'make gen'"; exit 1; }
