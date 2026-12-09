@@ -25,7 +25,7 @@ func run(args []string) error {
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
 	fs.StringVar(&title, "title", "", "Swagger/README title (default derived from NAME)")
-	fs.StringVar(&libsVersion, "libs-version", "v0.1.0", "version for go-util library requirements")
+	fs.StringVar(&libsVersion, "libs-version", "v0.1.1", "version for go-util library requirements")
 	fs.StringVar(&localLibsDir, "local-libs-dir", "", "emit replace directives to this directory instead of versions")
 	fs.StringVar(&db, "db", "postgres", "postgres|sqlite")
 	fs.StringVar(&preset, "preset", "", "full|minimal feature preset")

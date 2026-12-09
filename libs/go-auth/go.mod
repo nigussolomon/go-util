@@ -6,8 +6,8 @@ require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/go-playground/validator/v10 v10.30.1
 	github.com/golang-jwt/jwt/v5 v5.3.0
-	github.com/nigussolomon/go-util/libs/go-audit v0.1.0
-	github.com/nigussolomon/go-util/libs/go-error v0.1.0
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.1
+	github.com/nigussolomon/go-util/libs/go-error v0.1.1
 	golang.org/x/crypto v0.57.0
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2

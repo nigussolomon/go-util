@@ -4,12 +4,12 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.11.0
-	github.com/nigussolomon/go-util/libs/go-audit v0.1.0
-	github.com/nigussolomon/go-util/libs/go-auth v0.1.0
-	github.com/nigussolomon/go-util/libs/go-crud v0.1.0
-	github.com/nigussolomon/go-util/libs/go-error v0.1.0
-	github.com/nigussolomon/go-util/libs/go-file v0.1.0
-	github.com/nigussolomon/go-util/libs/go-pipe v0.1.0
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.1
+	github.com/nigussolomon/go-util/libs/go-auth v0.1.1
+	github.com/nigussolomon/go-util/libs/go-crud v0.1.1
+	github.com/nigussolomon/go-util/libs/go-error v0.1.1
+	github.com/nigussolomon/go-util/libs/go-file v0.1.1
+	github.com/nigussolomon/go-util/libs/go-pipe v0.1.1
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
 	github.com/swaggo/swag v1.16.6
