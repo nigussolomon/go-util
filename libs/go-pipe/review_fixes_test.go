@@ -320,7 +320,7 @@ func TestVersionStampingMonotonic(t *testing.T) {
 }
 
 func TestDecodePageNullDataIsEmpty(t *testing.T) {
-	records, cursor, err := decodePage(
+	page, err := decodePage(
 		strings.NewReader(`{"data": null, "next_cursor": null}`),
 		http.Header{},
 		PullConfig{Pagination: PaginationCursor},
@@ -328,6 +328,7 @@ func TestDecodePageNullDataIsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("null data should be an empty page, got: %v", err)
 	}
+	records, cursor := page.Records, page.Cursor
 	if len(records) != 0 || cursor != "" {
 		t.Fatalf("records=%v cursor=%q", records, cursor)
 	}

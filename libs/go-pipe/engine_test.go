@@ -29,6 +29,12 @@ func (c *captureSink) Write(_ context.Context, r goaudit.Record) error {
 	return nil
 }
 
+func (c *captureSink) records() []goaudit.Record {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]goaudit.Record(nil), c.recs...)
+}
+
 func (c *captureSink) find(action string) (goaudit.Record, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

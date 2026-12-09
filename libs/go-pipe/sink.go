@@ -75,10 +75,15 @@ func (s *sink) Upsert(ctx context.Context, row map[string]any, idVal any) error 
 	for c := range row {
 		cols = append(cols, c)
 	}
+	_, idCols := identityColumns(s.def)
+	conflictCols := make([]clause.Column, 0, len(idCols))
+	for _, name := range idCols {
+		conflictCols = append(conflictCols, clause.Column{Name: name})
+	}
 	err := s.db.WithContext(ctx).
 		Table(s.def.Mapping.Target.Table).
 		Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: s.def.Mapping.Identity.Local}},
+			Columns:   conflictCols,
 			DoUpdates: clause.AssignmentColumns(cols),
 		}).
 		Create(out).Error

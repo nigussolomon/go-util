@@ -35,6 +35,7 @@ type PipePermissions struct {
 	ReadAudit string
 	Secrets   string
 	Update    string
+	Data      string
 }
 
 // Default go-auth permission strings for the admin endpoints (spec taxonomy).
@@ -47,6 +48,7 @@ const (
 	PermAuditRead    = "audit.read"
 	PermPipesSecrets = "pipes.secrets"
 	PermPipesUpdate  = "pipes.update"
+	PermDataRead     = "data.read"
 )
 
 // ControllerOptions configures the optional admin HTTP API.

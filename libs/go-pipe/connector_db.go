@@ -90,7 +90,8 @@ func (c *dbConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch, 
 		defer rows.Close()
 		cols, err := rows.Columns()
 		if err != nil {
-			ch <- Batch{Done: true}
+			ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+				map[string]any{"reason": "cannot read source columns"})}
 			return
 		}
 		batch := make([]RawRecord, 0, req.PageSize)
@@ -106,7 +107,8 @@ func (c *dbConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch, 
 				ptrs[i] = &vals[i]
 			}
 			if err := rows.Scan(ptrs...); err != nil {
-				ch <- Batch{Done: true}
+				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "cannot scan source row"})}
 				return
 			}
 			m := make(RawRecord, len(cols))
@@ -118,6 +120,11 @@ func (c *dbConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch, 
 				ch <- Batch{Records: batch, Done: false}
 				batch = make([]RawRecord, 0, req.PageSize)
 			}
+		}
+		if err := rows.Err(); err != nil {
+			ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+				map[string]any{"reason": "source read failed"})}
+			return
 		}
 		if len(batch) > 0 {
 			ch <- Batch{Records: batch, Done: true}

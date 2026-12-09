@@ -2,6 +2,7 @@ package gopipe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -40,6 +41,13 @@ func (e *Engine) RegisterRoutes(r *gin.RouterGroup, _ RouteOptions) {
 	grp.PUT("/:id/secrets/:key", e.guard(p.Secrets), e.hSetSecret)
 	grp.DELETE("/:id/secrets/:key", e.guard(p.Secrets), e.hDeleteSecret)
 	grp.GET("/:id/secrets", e.guard(p.Secrets), e.hListSecrets)
+
+	// Read-only data explorer. Separate permission from pipe management.
+	dataGrp := r.Group("data")
+	dataGrp.GET("/tables", e.guard(p.Data), e.hDataTables)
+	dataGrp.GET("/tables/:table/schema", e.guard(p.Data), e.hDataSchema)
+	dataGrp.GET("/tables/:table/rows", e.guard(p.Data), e.hDataRows)
+	dataGrp.POST("/query", e.guard(p.Data), e.hDataQuery)
 }
 
 // guard returns a middleware that enforces permission perm, or a pass-through when
@@ -185,6 +193,70 @@ func (e *Engine) hGetRun(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, rm)
+}
+
+func (e *Engine) hDataTables(c *gin.Context) {
+	ctx := c.Request.Context()
+	tables, err := e.data.ListTables(ctx)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	e.auditDataQuery(ctx, "data.tables.listed", queryFingerprint("tables"))
+	c.JSON(http.StatusOK, gin.H{"tables": tables})
+}
+
+func (e *Engine) hDataSchema(c *gin.Context) {
+	ctx := c.Request.Context()
+	cols, err := e.data.TableSchema(ctx, c.Param("table"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	e.auditDataQuery(ctx, "data.schema.read", queryFingerprint(c.Param("table")))
+	c.JSON(http.StatusOK, gin.H{"columns": cols})
+}
+
+func (e *Engine) hDataRows(c *gin.Context) {
+	ctx := c.Request.Context()
+	limit := atoiSafe(c.Query("limit"))
+	offset := atoiSafe(c.Query("offset"))
+	result, err := e.data.Rows(ctx, c.Param("table"), limit, offset, c.Query("orderBy"), c.Query("order"))
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	e.auditDataQuery(ctx, "data.rows.read", queryFingerprint(c.Param("table")))
+	c.JSON(http.StatusOK, result)
+}
+
+func (e *Engine) hDataQuery(c *gin.Context) {
+	body, err := readCappedBody(c, defaultMaxUploadBytes)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "unreadable body"})
+		return
+	}
+	var payload struct {
+		SQL string `json:"sql"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	ctx := c.Request.Context()
+	statement, err := checkReadOnlySQL(payload.SQL)
+	if err != nil {
+		e.auditDataQuery(ctx, "data.query.denied", queryFingerprint(payload.SQL))
+		e.failHTTP(c, err)
+		return
+	}
+	result, err := e.data.RunQuery(ctx, statement)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	e.auditDataQuery(ctx, "data.query.ran", queryFingerprint(statement))
+	c.JSON(http.StatusOK, result)
 }
 
 // secretStoreUnavailable keeps the store a strict opt-in: without the KEK, no
@@ -382,6 +454,9 @@ func effectivePermissions(p PipePermissions) PipePermissions {
 	}
 	if p.Update == "" {
 		p.Update = PermPipesUpdate
+	}
+	if p.Data == "" {
+		p.Data = PermDataRead
 	}
 	return p
 }

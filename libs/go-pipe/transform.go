@@ -44,7 +44,7 @@ func parseTransform(spec string) (name string, args []string, err error) {
 
 func knownTransform(name string) bool {
 	switch name {
-	case "trim", "upper", "lower", "default", "coalesce", "enum-map", "coerce", "multiply", "hash":
+	case "trim", "upper", "lower", "default", "coalesce", "enum-map", "coerce", "multiply", "hash", "concat", "format":
 		return true
 	}
 	return false
@@ -218,4 +218,102 @@ func isEmpty(v any) bool {
 	default:
 		return false
 	}
+}
+
+// multiValueTransform reports whether a transform consumes all values of an N:1
+// field map instead of just the first one.
+func multiValueTransform(name string) bool {
+	switch name {
+	case "concat", "format", "coalesce":
+		return true
+	}
+	return false
+}
+
+// applyFieldMapTransform applies a mapping transform over all values of an N:1
+// field reference. Single-value transforms use the first value.
+func applyFieldMapTransform(values []any, spec string, record map[string]any) (any, error) {
+	if spec == "" {
+		if len(values) == 1 {
+			return values[0], nil
+		}
+		return nil, fmt.Errorf("multiple remote fields require a transform")
+	}
+	name, args, err := parseTransform(spec)
+	if err != nil {
+		return nil, err
+	}
+	switch name {
+	case "concat":
+		sep := " "
+		if len(args) > 0 {
+			sep = unquoteTransformArg(args[0])
+		}
+		parts := make([]string, 0, len(values))
+		for _, v := range values {
+			if v == nil {
+				continue
+			}
+			if s, ok := toStringValue(v); ok {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, sep), nil
+	case "format":
+		if len(args) == 0 {
+			return "", fmt.Errorf("format requires a template")
+		}
+		template := unquoteTransformArg(args[0])
+		for i, v := range values {
+			s, _ := toStringValue(v)
+			template = strings.ReplaceAll(template, fmt.Sprintf("{%d}", i), s)
+		}
+		return template, nil
+	case "coalesce":
+		for _, v := range values {
+			if !isEmptyTransformValue(v) {
+				return v, nil
+			}
+		}
+		return nil, nil
+	default:
+		if len(values) == 0 {
+			return nil, nil
+		}
+		return applyTransform(values[0], spec, record)
+	}
+}
+
+func unquoteTransformArg(s string) string {
+	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+func toStringValue(v any) (string, bool) {
+	switch t := v.(type) {
+	case string:
+		return t, true
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64), true
+	case int:
+		return strconv.Itoa(t), true
+	case int64:
+		return strconv.FormatInt(t, 10), true
+	case bool:
+		return strconv.FormatBool(t), true
+	default:
+		return "", false
+	}
+}
+
+func isEmptyTransformValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	if s, ok := toStringValue(v); ok {
+		return strings.TrimSpace(s) == ""
+	}
+	return false
 }

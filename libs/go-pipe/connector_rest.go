@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -109,8 +110,7 @@ func (c *restConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch
 			}
 			records, next, done, err := c.fetchPage(ctx, cursor, req.PageSize)
 			if err != nil {
-				// Surface the error as a terminal batch with zero records, and stop.
-				ch <- Batch{Done: true}
+				ch <- Batch{Done: true, Err: err}
 				return
 			}
 			ch <- Batch{Records: records, NextCursor: next, Done: done}
@@ -120,14 +120,15 @@ func (c *restConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch
 			// Hard guard: a cursor that does not advance terminates the pull. This
 			// prevents an infinite loop with a misconfigured/looping source.
 			if next == "" || next == cursor {
-				ch <- Batch{Done: true}
+				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "pagination cursor did not advance"})}
 				return
 			}
 			cursor = next
 		}
-		// The page cap was reached: close the stream explicitly rather than
-		// silently truncating a run.
-		ch <- Batch{Done: true}
+		// The page cap was reached: report truncation instead of silently ending.
+		ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeTruncated,
+			map[string]any{"reason": "page limit reached", "pages": maxPages})}
 	}()
 	return ch, nil
 }
@@ -182,10 +183,12 @@ func (c *restConnector) fetchPage(ctx context.Context, cursor string, pageSize i
 		return nil, "", true, keyed(http.StatusBadGateway, PipeSourceUnreachable, map[string]any{"status": resp.StatusCode})
 	}
 
-	records, extracted, err := decodePage(resp.Body, resp.Header, c.pull)
+	page, err := decodePage(resp.Body, resp.Header, c.pull)
 	if err != nil {
 		return nil, "", true, err
 	}
+	records := page.Records
+	extracted := page.Cursor
 
 	done := false
 	switch c.pull.Pagination {
@@ -205,6 +208,26 @@ func (c *restConnector) fetchPage(ctx context.Context, cursor string, pageSize i
 		}
 	case PaginationOffset, PaginationPage:
 		done = len(records) < pageSize
+		if !done && page.Total != nil {
+			total := int(numberExpr(page.Total))
+			if c.pull.Pagination == PaginationOffset {
+				off := 0
+				if cursor != "" {
+					fmt.Sscanf(cursor, "%d", &off)
+				}
+				if off+len(records) >= total {
+					done = true
+				}
+			} else {
+				current := 1
+				if cursor != "" {
+					fmt.Sscanf(cursor, "%d", &current)
+				}
+				if current*pageSize >= total {
+					done = true
+				}
+			}
+		}
 		if done {
 			nextCursor = ""
 		}
@@ -220,7 +243,17 @@ func (c *restConnector) fetchPage(ctx context.Context, cursor string, pageSize i
 // ("data"/"results"/"items"/"records"). The cursor is taken first from the response
 // header (default X-Next-Cursor), then from the object's cursor field (default
 // next_cursor, also nextCursor/cursor). Both are configurable on PullConfig.
-func decodePage(r io.Reader, hdr http.Header, p PullConfig) ([]RawRecord, string, error) {
+type decodedPage struct {
+	Records []RawRecord
+	Cursor  string
+	Total   any // envelope total count, or nil when the response omits it
+}
+
+// decodePage decodes one REST page into records, an optional next-cursor token,
+// and an optional total count. It accepts a bare array or an object envelope;
+// records can be found via RecordsPath (e.g. "data.items") or by searching the
+// known data/results/items/records keys recursively.
+func decodePage(r io.Reader, hdr http.Header, p PullConfig) (decodedPage, error) {
 	headerName := p.CursorHeader
 	if headerName == "" {
 		headerName = "X-Next-Cursor"
@@ -230,7 +263,7 @@ func decodePage(r io.Reader, hdr http.Header, p PullConfig) ([]RawRecord, string
 	dec := json.NewDecoder(io.LimitReader(r, maxPageBytes))
 	tok, err := dec.Token()
 	if err != nil {
-		return nil, "", err
+		return decodedPage{}, err
 	}
 	switch d := tok.(type) {
 	case json.Delim:
@@ -239,42 +272,119 @@ func decodePage(r io.Reader, hdr http.Header, p PullConfig) ([]RawRecord, string
 			for dec.More() {
 				var m RawRecord
 				if err := dec.Decode(&m); err != nil {
-					return nil, "", err
+					return decodedPage{}, err
 				}
 				records = append(records, m)
 			}
 			_, _ = dec.Token() // ']'
-			return records, headerCursor, nil
+			return decodedPage{Records: records, Cursor: headerCursor}, nil
 		}
 		if d == '{' {
 			obj := map[string]any{}
 			for dec.More() {
 				keyTok, err := dec.Token()
 				if err != nil {
-					return nil, "", err
+					return decodedPage{}, err
 				}
 				key, ok := keyTok.(string)
 				if !ok {
-					return nil, "", fmt.Errorf("expected string key in response object")
+					return decodedPage{}, fmt.Errorf("expected string key in response object")
 				}
 				var val any
 				if err := dec.Decode(&val); err != nil {
-					return nil, "", err
+					return decodedPage{}, err
 				}
 				obj[key] = val
 			}
 			_, _ = dec.Token() // '}'
-			records, err := recordsFromObject(obj)
-			if err != nil {
-				return nil, "", err
+
+			var records []RawRecord
+			if p.RecordsPath != "" {
+				raw, ok := nestedValue(obj, p.RecordsPath)
+				if !ok {
+					return decodedPage{}, fmt.Errorf("recordsPath %q not found in response", p.RecordsPath)
+				}
+				list, ok := raw.([]any)
+				if !ok {
+					return decodedPage{}, fmt.Errorf("recordsPath %q is not an array", p.RecordsPath)
+				}
+				records, err = rawListToRecords(list, p.RecordsPath)
+				if err != nil {
+					return decodedPage{}, err
+				}
+			} else {
+				records, err = recordsFromObject(obj)
+				if err != nil {
+					return decodedPage{}, err
+				}
 			}
-			if headerCursor != "" {
-				return records, headerCursor, nil
+
+			cursor := headerCursor
+			if cursor == "" {
+				cursor = nestedCursor(obj, p)
 			}
-			return records, cursorFromObject(obj, p), nil
+			total := envelopeTotal(obj, p)
+			return decodedPage{Records: records, Cursor: cursor, Total: total}, nil
 		}
 	}
-	return nil, "", fmt.Errorf("expected top-level JSON array or object")
+	return decodedPage{}, fmt.Errorf("expected top-level JSON array or object")
+}
+
+// nestedValue walks a dotted path through decoded JSON objects.
+func nestedValue(obj map[string]any, path string) (any, bool) {
+	parts := strings.Split(path, ".")
+	var current any = obj
+	for _, part := range parts {
+		m, ok := current.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		current, ok = m[part]
+		if !ok {
+			return nil, false
+		}
+	}
+	return current, true
+}
+
+func nestedCursor(obj map[string]any, p PullConfig) string {
+	keys := []string{"next_cursor", "nextCursor", "cursor"}
+	if p.CursorField != "" {
+		keys = append([]string{p.CursorField}, keys...)
+	}
+	for _, key := range keys {
+		if v, ok := obj[key]; ok && v != nil {
+			if s := toString(v); s != "" {
+				return s
+			}
+		}
+	}
+	for _, parent := range []string{"data", "result", "meta"} {
+		if nested, ok := obj[parent].(map[string]any); ok {
+			for _, key := range keys {
+				if v, ok := nested[key]; ok && v != nil {
+					if s := toString(v); s != "" {
+						return s
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func envelopeTotal(obj map[string]any, p PullConfig) any {
+	paths := []string{}
+	if p.TotalField != "" {
+		paths = append(paths, p.TotalField)
+	}
+	paths = append(paths, "data.total", "total")
+	for _, path := range paths {
+		if v, ok := nestedValue(obj, path); ok {
+			return v
+		}
+	}
+	return nil
 }
 
 func recordsFromObject(obj map[string]any) ([]RawRecord, error) {
@@ -286,21 +396,31 @@ func recordsFromObject(obj map[string]any) ([]RawRecord, error) {
 		if raw == nil {
 			return []RawRecord{}, nil // "data": null means an empty page
 		}
-		list, ok := raw.([]any)
-		if !ok {
-			return nil, fmt.Errorf("response field %q is not an array", key)
+		if list, ok := raw.([]any); ok {
+			return rawListToRecords(list, key)
 		}
-		out := make([]RawRecord, 0, len(list))
-		for _, item := range list {
-			m, ok := item.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("response field %q contains a non-object element", key)
+		// Envelope: recurse into nested objects (e.g. data.items) instead of
+		// failing just because this key holds another object.
+		if nested, ok := raw.(map[string]any); ok {
+			if records, err := recordsFromObject(nested); err == nil {
+				return records, nil
 			}
-			out = append(out, RawRecord(m))
 		}
-		return out, nil
+		// Not a candidate — keep looking at the remaining keys.
 	}
 	return nil, fmt.Errorf("response object has no data/results/items/records array")
+}
+
+func rawListToRecords(list []any, field string) ([]RawRecord, error) {
+	out := make([]RawRecord, 0, len(list))
+	for _, item := range list {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("response field %q contains a non-object element", field)
+		}
+		out = append(out, RawRecord(m))
+	}
+	return out, nil
 }
 
 func cursorFromObject(obj map[string]any, p PullConfig) string {

@@ -78,7 +78,7 @@ type ControllerOptions struct {
 }
 
 type PipePermissions struct {
-    List, Upload, Enable, Disable, Run, GetRun, ReadAudit, Secrets, Update string
+    List, Upload, Enable, Disable, Run, GetRun, ReadAudit, Secrets, Update, Data string
 }
 ```
 
@@ -215,6 +215,10 @@ type Trigger interface {
 | `GET` | `/pipes/:id/secrets` | `pipes.secrets` | list secret key names only |
 | `PUT` | `/pipes/:id/secrets/:key` | `pipes.secrets` | store a per-pipe secret (encrypted at rest) |
 | `DELETE` | `/pipes/:id/secrets/:key` | `pipes.secrets` | remove a per-pipe secret |
+| `GET` | `/data/tables` | `data.read` | list landing tables + row estimates |
+| `GET` | `/data/tables/:table/schema` | `data.read` | table columns/types |
+| `GET` | `/data/tables/:table/rows` | `data.read` | paginated read-only rows |
+| `POST` | `/data/query` | `data.read` | run a read-only SELECT |
 
 CSV upload is the standard go-file presigned-PUT flow; the pipe definition then
 references the object by `bucket` + `key`.
@@ -270,6 +274,36 @@ references the object by `bucket` + `key`.
 
 **Audit plane (durable):** go-audit's own store; go-pipe writes `goaudit.Record`.
 
+## Preprocessing (pipelines)
+
+An optional `pipeline.stages` list runs on coerced, schema-named records between
+pull and mapping. Stage types: `anonymize` (hash/mask/generalize/tokenize/suppress),
+`filter`, `dedupe`, `sort`, `derive`, `select`, and `group` (with `by` + `aggregates`).
+A field map's `remote` may be a list, and a multi-value transform (`concat(sep)`,
+`format(template)`, `coalesce`) combines them into one local column — for example
+`remote: [first_name, last_name], transform: concat(" ")` → `full_name`.
+
+`hash` anonymization uses HMAC-SHA256 with a `keyRef` salt resolved from the pipe's
+secret store; it is deterministic when the same salt is shared. `group` derives the
+landing primary key from `by` (composite), so re-runs upsert the same groups.
+Stages are validated at parse time: unknown types, unknown field references, bad
+expressions, and non-key identities are rejected with `PipeConfigInvalid`.
+
+## Read-only data explorer
+
+A separate `data.read` permission gates read access to the disposable data plane.
+Four endpoints list tables, describe schemas, page rows, and run a single SELECT
+(optionally with `WITH` CTEs). The SQL guard rejects multi-statement input, comments
+that hide statements, and all write/DDL keywords; statements additionally run in a
+read-only transaction. Results are capped (10,000 rows, truncated flag), timed out,
+and never audited — audit records contain only the action and a SHA-256 fingerprint
+of the query.
+
+The explorer reflects whatever is currently landed; discarding the data plane drops
+the tables. A long-running query can contend with a pipe run when the data DB is a
+single-connection SQLite (as in the demo); production deployments should use a
+separate read pool or replica.
+
 ## Per-pipe secret store
 
 Secrets are declared in definitions only as refs (`secret:NAME`) — never as values.
@@ -285,7 +319,8 @@ and Vault/KMS backends are deferred.
 
 `PipeConfigInvalid`, `PipeAuthFailed`, `PipeSourceUnreachable`, `PipeRecordRejected`,
 `PipeSinkConflict`, `PipeRateLimited`, `PipeRunFailed`, `PipeQuarantined`,
-`PipeNotFound`, `PipeDisabled` (running a not-yet-enabled pipe). A record-level
+`PipeNotFound`, `PipeDisabled` (running a not-yet-enabled pipe),
+`PipeQueryRejected` (non-SELECT / multi-statement query), `PipeQueryFailed`. A record-level
 rejection never fails the run.
 
 ## Testing

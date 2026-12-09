@@ -30,6 +30,10 @@ type Batch struct {
 	Records    []RawRecord
 	NextCursor string
 	Done       bool
+	// Err carries a source read failure to the engine. Done is always true when
+	// Err is set; the engine uses it to fail (or partially fail) the run instead
+	// of silently treating a broken source as an empty successful pull.
+	Err error
 }
 
 // RawRecord is a single untrusted source row keyed by schema field name.

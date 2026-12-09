@@ -127,24 +127,55 @@ func Validate(def PipeDefinition) error {
 	if !isValidIdentifier(def.Mapping.Target.Table) {
 		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid table name", "table": def.Mapping.Target.Table})
 	}
-	idField, ok := schemaByName[def.Mapping.Identity.Remote]
-	if !ok {
-		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.remote not in schema", "remote": def.Mapping.Identity.Remote})
+
+	remoteCols := def.Mapping.Identity.RemoteColumns()
+	localCols := def.Mapping.Identity.LocalColumns()
+	grouped := hasGroupStage(def.Pipeline)
+	if !grouped {
+		if len(remoteCols) == 0 || len(localCols) == 0 {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.remote and identity.local required"})
+		}
+		if len(remoteCols) != len(localCols) {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.remote and local must have the same length"})
+		}
+		for i, name := range remoteCols {
+			idField, ok := schemaByName[name]
+			if !ok {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.remote not in schema", "remote": name})
+			}
+			if idField.Key != "natural" {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.remote must be key: natural", "remote": name})
+			}
+			if !isValidIdentifier(localCols[i]) {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid identity.local", "local": localCols[i]})
+			}
+		}
 	}
-	if idField.Key != "natural" {
-		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.remote must be key: natural", "remote": def.Mapping.Identity.Remote})
+
+	// Stage-produced fields (derive names, aggregate names) join the schema
+	// namespace so mapping can reference them.
+	mappingFields := map[string]Field{}
+	for name, field := range schemaByName {
+		mappingFields[name] = field
 	}
-	if def.Mapping.Identity.Local == "" {
-		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.local required"})
+	for _, stage := range def.Pipeline.Stages {
+		for _, agg := range stage.Aggregates {
+			mappingFields[agg.Name] = Field{Name: agg.Name, Type: "float"}
+		}
+		if stage.Type == "derive" {
+			mappingFields[stage.Name] = Field{Name: stage.Name, Type: "string"}
+		}
 	}
 
 	localNames := map[string]bool{}
 	for _, m := range def.Mapping.Fields {
-		if m.Remote == "" || m.Local == "" {
+		if len(m.Remote) == 0 || m.Local == "" {
 			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "field map requires remote and local"})
 		}
-		if _, ok := schemaByName[m.Remote]; !ok {
-			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "field map remote not in schema", "remote": m.Remote})
+		for _, name := range m.Remote {
+			if _, ok := mappingFields[name]; !ok {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "field map remote not in schema", "remote": name})
+			}
 		}
 		if !isValidIdentifier(m.Local) {
 			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid local column name", "local": m.Local})
@@ -157,13 +188,27 @@ func Validate(def PipeDefinition) error {
 			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "unknown mapping type", "local": m.Local, "type": m.Type})
 		}
 		if m.Transform != "" {
-			if _, _, err := parseTransform(m.Transform); err != nil {
+			name, _, err := parseTransform(m.Transform)
+			if err != nil {
 				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid transform", "local": m.Local, "transform": m.Transform})
+			}
+			if len(m.Remote) > 1 && !multiValueTransform(name) {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "transform does not accept multiple fields", "local": m.Local, "transform": m.Transform})
+			}
+		} else if len(m.Remote) > 1 {
+			return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "multiple remote fields require a transform", "local": m.Local})
+		}
+	}
+	if !grouped {
+		for _, name := range localCols {
+			if !localNames[name] {
+				return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.local must be one of the mapped fields", "local": name})
 			}
 		}
 	}
-	if !localNames[def.Mapping.Identity.Local] {
-		return keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "identity.local must be one of the mapped fields", "local": def.Mapping.Identity.Local})
+
+	if err := validatePipeline(def, schemaByName, localNames); err != nil {
+		return err
 	}
 
 	// Policy

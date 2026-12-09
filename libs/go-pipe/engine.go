@@ -9,6 +9,7 @@ import (
 	"time"
 
 	goaudit "github.com/nigussolomon/go-audit"
+	goerror "github.com/nigussolomon/go-error"
 )
 
 // Engine is the pipe runtime. It is constructed once with the two persistence
@@ -18,6 +19,7 @@ type Engine struct {
 	control   *controlStore
 	auditSink goaudit.Sink
 	store     *secretStore
+	data      *dataExplorer
 }
 
 // New constructs an Engine, auto-migrates the durable control store, and wraps the
@@ -44,8 +46,12 @@ func New(opts Options) (*Engine, error) {
 			return nil, err
 		}
 	}
+	explorer, err := newDataExplorer(opts.DataDB)
+	if err != nil {
+		return nil, err
+	}
 	auditSink := goaudit.NewAsyncSink(opts.AuditSink, goaudit.AsyncSinkOptions{})
-	return &Engine{opts: opts, control: control, auditSink: auditSink, store: store}, nil
+	return &Engine{opts: opts, control: control, auditSink: auditSink, store: store, data: explorer}, nil
 }
 
 // Close flushes the async audit sink.
@@ -196,19 +202,20 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 
 	// Resolve any secret:NAME anywhere in the definition on a throwaway copy. The
 	// stored definition keeps only refs, so no plaintext is ever persisted or logged.
-	runDef, err := resolveSecretRefs(ctx, def, e.secretsFor(pipeID))
+	scoped := e.secretsFor(pipeID)
+	runDef, err := resolveSecretRefs(ctx, def, scoped)
 	if err != nil {
 		return Run{}, err
 	}
 
-	hashKey := e.resolveHashKey(ctx, runDef.Policy.Audit, e.secretsFor(pipeID))
+	hashKey := e.resolveHashKey(ctx, runDef.Policy.Audit, scoped)
 	aud := newAuditor(e.auditSink, runDef.Policy.Audit.ShouldHashIdentifiers(), hashKey)
 	run := e.control.createRun(ctx, pipeID)
 	aud.Record(ctx, "pipe.run.started", "pipe:"+def.Name, pipeID, http.StatusOK)
 
 	// Build the connector once; release its handle (DB pool / file / connection)
 	// after the read loop drains. Deferring guarantees closure on every path.
-	connector, err := NewConnector(runDef, e.secretsFor(pipeID))
+	connector, err := NewConnector(runDef, scoped)
 	if err != nil {
 		e.failRun(ctx, run, aud, def, err)
 		return Run{}, err
@@ -223,7 +230,7 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 		return Run{}, err
 	}
 
-	sk := newSink(e.opts.DataDB, runDef, e.secretsFor(pipeID), pipeID)
+	sk := newSink(e.opts.DataDB, runDef, scoped, pipeID)
 	if err := sk.EnsureTable(ctx); err != nil {
 		e.failRun(ctx, run, aud, def, err)
 		return Run{}, err
@@ -239,13 +246,53 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	}
 
 	for batch := range ch {
+		if batch.Err != nil {
+			status := "failed"
+			action := "pipe.run.failed"
+			if stats.Written > 0 {
+				status = "partial"
+				action = "pipe.run.partial"
+			}
+			_ = e.control.finishRun(ctx, run, status, stats, safeRunError(batch.Err))
+			aud.Record(ctx, action, "pipe:"+def.Name, pipeID, http.StatusBadGateway)
+			result := toRun(*run)
+			if status == "failed" {
+				return Run{}, batch.Err
+			}
+			return result, nil
+		}
+
+		coerced := make([]RawRecord, 0, len(batch.Records))
+		rawByIndex := make([]RawRecord, 0, len(batch.Records))
 		for _, raw := range batch.Records {
 			stats.Pulled++
-			row, idVal, merr := mapRecord(runDef, raw)
-			if merr != nil {
+			record, err := coerceRecord(runDef, raw)
+			if err != nil {
 				stats.Rejected++
 				extID := identityFromRaw(runDef, raw)
-				_ = q.write(ctx, pipeID, run.ID, extID, merr.Error(), raw)
+				_ = q.write(ctx, pipeID, run.ID, extID, err.Error(), raw)
+				aud.Record(ctx, "record.rejected", "pipe:"+def.Name, extID, http.StatusBadRequest)
+				continue
+			}
+			coerced = append(coerced, RawRecord(record))
+			rawByIndex = append(rawByIndex, raw)
+		}
+
+		processed, err := runPipeline(ctx, scoped, runDef.Pipeline, coerced)
+		if err != nil {
+			e.failRun(ctx, run, aud, def, err)
+			return Run{}, err
+		}
+
+		for i, record := range processed {
+			row, idVal, err := projectMapping(runDef, map[string]any(record))
+			if err != nil {
+				extID := toString(idVal)
+				if extID == "" && i < len(rawByIndex) {
+					extID = identityFromRaw(runDef, rawByIndex[i])
+				}
+				stats.Rejected++
+				_ = q.write(ctx, pipeID, run.ID, extID, err.Error(), record)
 				aud.Record(ctx, "record.rejected", "pipe:"+def.Name, extID, http.StatusBadRequest)
 				continue
 			}
@@ -340,19 +387,14 @@ func (e *Engine) resolveHashKey(ctx context.Context, policy AuditPolicy, secrets
 
 // mapRecord coerces a raw record to schema types, validates required/strict-unknown,
 // applies field transforms, and produces the landing row plus its identity value.
-func mapRecord(def PipeDefinition, raw RawRecord) (map[string]any, any, error) {
+func coerceRecord(def PipeDefinition, raw RawRecord) (map[string]any, error) {
 	schemaSet := def.schemaFieldSet()
 	if def.Mapping.StrictUnknownFields {
 		for k := range raw {
 			if !schemaSet[k] {
-				return nil, nil, fmt.Errorf("unmapped remote field %q", k)
+				return nil, fmt.Errorf("unmapped remote field %q", k)
 			}
 		}
-	}
-
-	schemaByRemote := map[string]Field{}
-	for _, f := range def.Schema.Fields {
-		schemaByRemote[f.Name] = f
 	}
 
 	coerced := map[string]any{}
@@ -360,34 +402,53 @@ func mapRecord(def PipeDefinition, raw RawRecord) (map[string]any, any, error) {
 		v, ok := raw[f.Name]
 		if !ok || v == nil || isEmptyStringValue(v) {
 			if f.Required {
-				return nil, nil, fmt.Errorf("missing required field %q", f.Name)
+				return nil, fmt.Errorf("missing required field %q", f.Name)
 			}
 			coerced[f.Name] = nil
 			continue
 		}
 		cv, err := coerceValue(v, f)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		coerced[f.Name] = cv
+	}
+	return coerced, nil
+}
+
+func projectMapping(def PipeDefinition, coerced map[string]any) (map[string]any, any, error) {
+	schemaByRemote := map[string]Field{}
+	for _, f := range def.Schema.Fields {
+		schemaByRemote[f.Name] = f
+	}
+	// Aggregated fields become part of the schema namespace for mapping.
+	for _, stage := range def.Pipeline.Stages {
+		for _, agg := range stage.Aggregates {
+			schemaByRemote[agg.Name] = Field{Name: agg.Name, Type: "float"}
+		}
+		if stage.Type == "derive" {
+			schemaByRemote[stage.Name] = Field{Name: stage.Name, Type: "string"}
+		}
 	}
 
 	row := make(map[string]any, len(def.Mapping.Fields))
 	for _, m := range def.Mapping.Fields {
-		val := coerced[m.Remote]
-		if m.Transform != "" {
-			tv, err := applyTransform(val, m.Transform, coerced)
-			if err != nil {
-				return nil, nil, fmt.Errorf("field %q: %w", m.Local, err)
+		values := make([]any, 0, len(m.Remote))
+		scale, precision := 0, 0
+		sourceType := ""
+		for _, name := range m.Remote {
+			values = append(values, coerced[name])
+			if sf, ok := schemaByRemote[name]; ok {
+				scale, precision = sf.Scale, sf.Precision
+				sourceType = sf.Type
 			}
-			val = tv
 		}
-		// Re-coerce to the landing column type only when a transform ran or the
-		// target type differs from the schema type; otherwise keep the already
-		// correctly-scaled schema value (preserves decimal scale/precision).
-		sf := schemaByRemote[m.Remote]
-		if m.Transform != "" || m.Type != sf.Type {
-			cv, err := coerceValue(val, Field{Type: m.Type, Scale: sf.Scale, Precision: sf.Precision})
+		val, err := applyFieldMapTransform(values, m.Transform, coerced)
+		if err != nil {
+			return nil, nil, fmt.Errorf("field %q: %w", m.Local, err)
+		}
+		if m.Transform != "" || m.Type != sourceType {
+			cv, err := coerceValue(val, Field{Type: m.Type, Scale: scale, Precision: precision})
 			if err != nil {
 				return nil, nil, fmt.Errorf("field %q: %w", m.Local, err)
 			}
@@ -403,10 +464,28 @@ func mapRecord(def PipeDefinition, raw RawRecord) (map[string]any, any, error) {
 	return row, idVal, nil
 }
 
-// isEmptyStringValue reports whether v is a string that is empty/whitespace-only.
-// Such a value is treated as missing for required fields (e.g. a CSV column with no
-// value), so it fails required-field validation instead of landing as empty.
+// mapRecord is kept as the single-record convenience wrapper used by tests and
+// by callers that do not need pipeline stages.
+func mapRecord(def PipeDefinition, raw RawRecord) (map[string]any, any, error) {
+	coerced, err := coerceRecord(def, raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return projectMapping(def, coerced)
+}
+
+// isEmptyStringValue reports whether v is a blank string — treated as missing for
+// required fields (e.g. a CSV column with no value).
 func isEmptyStringValue(v any) bool {
 	s, ok := v.(string)
 	return ok && strings.TrimSpace(s) == ""
+}
+
+// safeRunError redacts a connector failure for persistence: keyed errors render
+// their stable key, everything else becomes a generic reason.
+func safeRunError(err error) string {
+	if app, ok := goerror.As(err); ok {
+		return app.Error()
+	}
+	return "source read failed"
 }

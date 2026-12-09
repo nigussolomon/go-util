@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 )
 
@@ -85,7 +86,8 @@ func (c *csvConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch,
 		if c.hasHeader {
 			h, err := reader.Read()
 			if err != nil {
-				ch <- Batch{Done: true}
+				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "cannot read csv header"})}
 				return
 			}
 			header = h
@@ -102,7 +104,8 @@ func (c *csvConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch,
 				break
 			}
 			if err != nil {
-				ch <- Batch{Done: true}
+				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "cannot parse csv row"})}
 				return
 			}
 			m := make(RawRecord, len(record))

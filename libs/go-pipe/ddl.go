@@ -58,6 +58,11 @@ func landingTableDDL(def PipeDefinition) string {
 		cols = append(cols, fmt.Sprintf("  %q %s", n, typeToName[n]))
 	}
 	b.WriteString(strings.Join(cols, ",\n"))
-	fmt.Fprintf(&b, ",\n  PRIMARY KEY (%q)\n);", def.Mapping.Identity.Local)
+	_, idCols := identityColumns(def)
+	pk := make([]string, 0, len(idCols))
+	for _, name := range idCols {
+		pk = append(pk, fmt.Sprintf("%q", name))
+	}
+	fmt.Fprintf(&b, ",\n  PRIMARY KEY (%s)\n);", strings.Join(pk, ", "))
 	return b.String()
 }

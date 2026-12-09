@@ -3,13 +3,14 @@ package gopipe
 // PipeDefinition is the uploadable description of a read-only data pipe. It is
 // authored in YAML (primary) or JSON and validated strictly before a run.
 type PipeDefinition struct {
-	Version     int     `yaml:"version" json:"version"`
-	Name        string  `yaml:"name" json:"name"`
-	Description string  `yaml:"description" json:"description"`
-	Source      Source  `yaml:"source" json:"source"`
-	Schema      Schema  `yaml:"schema" json:"schema"`
-	Mapping     Mapping `yaml:"mapping" json:"mapping"`
-	Policy      Policy  `yaml:"policy" json:"policy"`
+	Version     int      `yaml:"version" json:"version"`
+	Name        string   `yaml:"name" json:"name"`
+	Description string   `yaml:"description" json:"description"`
+	Source      Source   `yaml:"source" json:"source"`
+	Schema      Schema   `yaml:"schema" json:"schema"`
+	Mapping     Mapping  `yaml:"mapping" json:"mapping"`
+	Policy      Policy   `yaml:"policy" json:"policy"`
+	Pipeline    Pipeline `yaml:"pipeline" json:"pipeline"`
 }
 
 // Source describes where records come from and how to authenticate.
@@ -90,9 +91,13 @@ type PullConfig struct {
 	// CursorHeader / CursorField tell the REST connector where to read the
 	// next-page token for pagination: cursor. Header wins; defaults are
 	// X-Next-Cursor and next_cursor (also nextCursor/cursor).
-	CursorHeader string             `yaml:"cursorHeader" json:"cursorHeader"`
-	CursorField  string             `yaml:"cursorField" json:"cursorField"`
-	Incremental  *IncrementalConfig `yaml:"incremental" json:"incremental"` // reserved; ignored in v1
+	CursorHeader string `yaml:"cursorHeader" json:"cursorHeader"`
+	CursorField  string `yaml:"cursorField" json:"cursorField"`
+	// RecordsPath / TotalField use dotted paths (e.g. "data.items", "data.total")
+	// for enveloped REST responses. Empty values use the default candidates.
+	RecordsPath string             `yaml:"recordsPath" json:"recordsPath"`
+	TotalField  string             `yaml:"totalField" json:"totalField"`
+	Incremental *IncrementalConfig `yaml:"incremental" json:"incremental"` // reserved; ignored in v1
 }
 
 // IncrementalConfig is the (currently reserved) delta-read config.
@@ -130,18 +135,21 @@ type SinkTarget struct {
 	Table string `yaml:"table" json:"table"`
 }
 
-// IdentityConfig links the remote natural key to the local identity column.
+// IdentityConfig links the remote natural key to the local identity column(s).
 type IdentityConfig struct {
-	Remote string `yaml:"remote" json:"remote"`
-	Local  string `yaml:"local" json:"local"`
+	Remote FieldRef `yaml:"remote" json:"remote"`
+	Local  FieldRef `yaml:"local" json:"local"`
 }
+
+func (c IdentityConfig) LocalColumns() []string  { return []string(c.Local) }
+func (c IdentityConfig) RemoteColumns() []string { return []string(c.Remote) }
 
 // FieldMap is one remote→local field mapping plus an optional transform.
 type FieldMap struct {
-	Remote    string `yaml:"remote" json:"remote"`
-	Local     string `yaml:"local" json:"local"`
-	Type      string `yaml:"type" json:"type"` // target column type
-	Transform string `yaml:"transform" json:"transform"`
+	Remote    FieldRef `yaml:"remote" json:"remote"` // one remote field, or several combined by the transform
+	Local     string   `yaml:"local" json:"local"`
+	Type      string   `yaml:"type" json:"type"` // target column type
+	Transform string   `yaml:"transform" json:"transform"`
 }
 
 // Policy bundles security, audit, and retry behavior.

@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -498,5 +500,139 @@ func TestHTTPAdminFlow(t *testing.T) {
 	denyRouter.ServeHTTP(w, req)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("RBAC: expected 403, got %d", w.Code)
+	}
+}
+
+// Phase: preprocessing — N:1 mapping, anonymize + group, landed in the data plane.
+func TestPreprocessingPipeline(t *testing.T) {
+	dir := t.TempDir()
+	csv := filepath.Join(dir, "people.csv")
+	content := "id,first_name,last_name,dept,balance\n" +
+		"1,Alice,Smith,eng,\"12.50\"\n" +
+		"2,Bob,Jones,eng,\"5.00\"\n" +
+		"3,Cara,Lee,sales,\"3.00\"\n"
+	if err := os.WriteFile(csv, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc := fmt.Sprintf(`
+version: 1
+name: e2e-preprocess
+source: {type: csv, connection: {path: %s, hasHeader: true, delimiter: ","}}
+schema:
+  fields:
+    - {name: id, type: string, key: natural}
+    - {name: first_name, type: string}
+    - {name: last_name, type: string}
+    - {name: dept, type: string}
+    - {name: balance, type: decimal, scale: 2}
+pipeline:
+  stages:
+    - type: anonymize
+      fields:
+        - {name: first_name, strategy: hash, keyRef: secret:ANON_SALT}
+    - type: group
+      by: [dept]
+      aggregates:
+        - {name: total, op: sum, field: balance}
+        - {name: n, op: count}
+mapping:
+  target: {table: stg_preprocess}
+  fields:
+    - {remote: dept, local: dept, type: string}
+    - {remote: total, local: total, type: float}
+    - {remote: n, local: n, type: integer}
+    - {remote: [first_name, last_name], local: sample, type: string, transform: "concat(\" \")"}
+`, csv)
+	eng, err := gopipe.New(gopipe.Options{
+		DataDB: newGORMDB(t, "data"), ControlDB: newGORMDB(t, "control"),
+		AuditSink: &durableAuditSink{}, Secrets: secretMap{"secret:PIPE_SECRET_KEY": "bootstrap", "secret:ANON_SALT": "salt"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	info, err := eng.Register(context.Background(), mustParseE2E(t, doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Enable(context.Background(), info.ID); err != nil {
+		t.Fatal(err)
+	}
+	run, err := eng.Run(context.Background(), info.ID)
+	if err != nil || run.Counts.Written != 2 {
+		t.Fatalf("preprocess run: %+v %v", run, err)
+	}
+}
+
+func mustParseE2E(t *testing.T, doc string) gopipe.PipeDefinition {
+	t.Helper()
+	def, err := gopipe.ParseDefinition([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return def
+}
+
+// Enveloped JSON responses: data.items + data.total, parsed via explicit paths.
+func TestEnvelopedRESTResponseE2E(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-Key") != "env-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"message":"Resource Request successful successfully","data":{"items":[{"id":"1","full_name":"  Ada Lovelace  ","status":"ACTIVE","balance":"10.00","last_seen":"2026-01-01T00:00:00Z"}],"total":1,"page":1,"limit":2},"status":"success"}`)
+	}))
+	defer srv.Close()
+
+	doc := fmt.Sprintf(`
+version: 1
+name: e2e-envelope
+source:
+  type: rest
+  auth: {type: apikey, ref: secret:KEY, header: X-API-Key}
+  connection: {baseUrl: %s}
+  pull:
+    resource: /items
+    pagination: offset
+    pageSize: 2
+    recordsPath: data.items
+    totalField: data.total
+schema:
+  fields:
+    - {name: id, type: string, key: natural}
+    - {name: full_name, type: string, required: true}
+    - {name: status, type: string}
+    - {name: balance, type: decimal, scale: 2}
+    - {name: last_seen, type: datetime}
+mapping:
+  target: {table: stg_envelope}
+  identity: {remote: id, local: id}
+  fields:
+    - {remote: id, local: id, type: string}
+    - {remote: full_name, local: name, type: string, transform: trim}
+    - {remote: balance, local: cents, type: integer, transform: multiply(100)}
+    - {remote: status, local: status, type: string, transform: lower}
+    - {remote: last_seen, local: updated_at, type: datetime}
+`, srv.URL)
+
+	eng, err := gopipe.New(gopipe.Options{
+		DataDB: newGORMDB(t, "data"), ControlDB: newGORMDB(t, "control"),
+		AuditSink: &durableAuditSink{}, Secrets: secretMap{"secret:PIPE_SECRET_KEY": "bootstrap", "secret:KEY": "env-key"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	info, err := eng.Register(context.Background(), mustParseE2E(t, doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Enable(context.Background(), info.ID); err != nil {
+		t.Fatal(err)
+	}
+	run, err := eng.Run(context.Background(), info.ID)
+	if err != nil || run.Counts.Written != 1 {
+		t.Fatalf("envelope e2e: %+v %v", run, err)
 	}
 }

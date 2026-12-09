@@ -21,6 +21,9 @@ const (
 	PipeRunFailed         ErrorKey = "PipeRunFailed"
 	PipeQuarantined       ErrorKey = "PipeQuarantined"
 	PipeDisabled          ErrorKey = "PipeDisabled"
+	PipeQueryRejected     ErrorKey = "PipeQueryRejected"
+	PipeQueryFailed       ErrorKey = "PipeQueryFailed"
+	PipeTruncated         ErrorKey = "PipeTruncated"
 )
 
 func keyed(status int, key ErrorKey, params map[string]any) error {
