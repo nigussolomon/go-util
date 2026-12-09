@@ -64,7 +64,7 @@ func NewRegistry(
 [[- range .Modules ]]
 	permissionRegistry.Resources = append(permissionRegistry.Resources, goauth.PermissionResource{
 		Resource: "[[ .Resource ]]",
-		Permissions: []string{"read", "create", "update", "delete", "audit"},
+		Permissions: []string{"read", "create", "update", "delete", "audit", "changeStatus", "submit", "approve", "reject"},
 	})
 [[- end ]]
 

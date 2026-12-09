@@ -365,6 +365,29 @@ type Order struct {
 	}
 }
 
+func TestModulePermissionsDeclared(t *testing.T) {
+	p := fullProject()
+	p.Module = "github.com/acme/shop"
+	p.Modules = []Module{{
+		Name: "Order", Package: "orders", Resource: "orders", Table: "orders",
+		ModelPath: "./models/order.go", ModelImport: "github.com/acme/shop/models",
+		ModelAlias: "ordermodel", Entity: "ordermodel.Order",
+	}}
+	dir := t.TempDir()
+	if _, err := Generate(p, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := os.ReadFile(filepath.Join(dir, "internal/app/registry.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"changeStatus", "submit", "approve", "reject"} {
+		if !strings.Contains(string(registry), `"`+want+`"`) {
+			t.Errorf("registry missing permission %q", want)
+		}
+	}
+}
+
 func TestModuleShorthand(t *testing.T) {
 	dir := t.TempDir()
 	p := fullProject()
