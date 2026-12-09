@@ -1,18 +1,6 @@
 package routes
 
-import (
-	"github.com/gin-gonic/gin"
-)
-
-// requireOrPass applies a permission check when one was resolved; otherwise it
-// leaves the request to the group-level JWT middleware (mirrors go-crud's
-// permissionFor behavior for endpoints with no configured permission).
-func requireOrPass(d Deps, permission string) gin.HandlerFunc {
-	if permission == "" {
-		return func(c *gin.Context) { c.Next() }
-	}
-	return d.Auth.Require(permission)
-}
+import "github.com/gin-gonic/gin"
 
 // registerPosts wires the swagger-annotated PostController to go-crud's handlers.
 func registerPosts(api *gin.RouterGroup, d Deps) {

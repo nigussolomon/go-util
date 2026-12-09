@@ -1,0 +1,18 @@
+package routes
+
+import "github.com/gin-gonic/gin"
+
+// register[[ .Module.Name ]] wires the generated [[ .Module.Resource ]] group.
+func register[[ .Module.Name ]](api *gin.RouterGroup, d Deps) {
+	perms := d.ModulePermissions["[[ .Module.Resource ]]"]
+	group := api.Group("/[[ .Module.Resource ]]", d.Auth.JWTMiddleware())
+	ctl := d.[[ .Module.Name ]]
+
+	group.GET("", requireOrPass(d, perms["findAll"]), ctl.List)
+	group.POST("", requireOrPass(d, perms["create"]), ctl.Create)
+	group.GET("/mine", requireOrPass(d, perms["findMine"]), ctl.ListMine)
+	group.GET("/auditlogs", requireOrPass(d, perms["findAuditLogs"]), ctl.AuditLogs)
+	group.GET("/:id", requireOrPass(d, perms["findOne"]), ctl.GetOne)
+	group.PATCH("/:id", requireOrPass(d, perms["update"]), ctl.Update)
+	group.DELETE("/:id", requireOrPass(d, perms["remove"]), ctl.Delete)
+}

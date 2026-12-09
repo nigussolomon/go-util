@@ -1,0 +1,39 @@
+package [[ .Module.Package ]]
+
+import (
+	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+	"gorm.io/gorm"
+
+	[[ .Module.ModelAlias ]] "[[ .Module.ModelImport ]]"
+)
+
+// Service is the go-crud service for [[ .Module.Name ]].
+type Service = gocrud.Service[ [[ .Module.ModelAlias ]].[[ .Module.Name ]], Create[[ .Module.Name ]]DTO, Update[[ .Module.Name ]]DTO]
+
+// NewService wires ownership, filters, and sorting from the model annotations.
+func NewService(db *gorm.DB, auditSvc *gocrud.AuditService) *Service {
+	service := gocrud.New[ [[ .Module.ModelAlias ]].[[ .Module.Name ]], Create[[ .Module.Name ]]DTO, Update[[ .Module.Name ]]DTO](db, gocrud.Options[ [[ .Module.ModelAlias ]].[[ .Module.Name ]]]{
+[[- if .Module.Filters ]]
+		AllowedFilters: []string{[[ range $i, $f := .Module.Filters ]][[ if $i ]], [[ end ]]"[[ $f ]]"[[ end ]]},
+[[- end ]]
+[[- if .Module.Sorts ]]
+		AllowedSortFields: []string{[[ range $i, $f := .Module.Sorts ]][[ if $i ]], [[ end ]]"[[ $f ]]"[[ end ]]},
+[[- end ]]
+[[- if .Module.Owner ]]
+		UserOwnershipField: "[[ .Module.Owner ]]",
+		EnforceOwnership:   true,
+[[- end ]]
+		OwnershipBypassPermissions: []string{"admin.access"},
+		SuperAdminPermission:       "admin.access",
+		AuditService:               auditSvc,
+	})
+	service.RegisterAuditHandler(gocrud.ConsoleHandler{})
+	service.SetDisplayNames("[[ lower .Module.Name ]]", "[[ .Module.Package ]]", "")
+	return service
+}
+
+// BuildPermissions returns endpoint -> permission for this module.
+func BuildPermissions(registry *goauth.PermissionRegistry) map[string]string {
+	return goauth.BuildCRUDPermissions(registry, "[[ .Module.Resource ]]", nil, true)
+}

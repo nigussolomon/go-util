@@ -1,0 +1,91 @@
+// Package [[ .Module.Package ]] is generated from [[ .Module.ModelPath ]].
+package [[ .Module.Package ]]
+
+import (
+	"github.com/gin-gonic/gin"
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+
+	[[ .Module.ModelAlias ]] "[[ .Module.ModelImport ]]"
+)
+
+// Controller is the swagger-annotated CRUD controller for [[ .Module.Name ]].
+type Controller struct {
+	service *gocrud.Service[ [[ .Module.ModelAlias ]].[[ .Module.Name ]], Create[[ .Module.Name ]]DTO, Update[[ .Module.Name ]]DTO]
+}
+
+// NewController builds a Controller over the generated service.
+func NewController(service *gocrud.Service[ [[ .Module.ModelAlias ]].[[ .Module.Name ]], Create[[ .Module.Name ]]DTO, Update[[ .Module.Name ]]DTO]) *Controller {
+	return &Controller{service: service}
+}
+
+// List godoc
+// @Summary      List [[ lower .Module.Name ]]s
+// @Tags         [[ .Module.Resource ]]
+// @Produce      json
+// @Security     Bearer
+// @Success      200 {array} [[ .Module.ModelAlias ]].[[ .Module.Name ]] "[[ .Module.Name ]] list"
+// @Failure      401 {object} goerror.AppError "Unauthorized"
+// @Router       /[[ .Module.Resource ]] [get]
+func (ctrl *Controller) List(c *gin.Context) { ctrl.service.HandleList(c) }
+
+// Create godoc
+// @Summary      Create [[ lower .Module.Name ]]
+// @Tags         [[ .Module.Resource ]]
+// @Accept       json
+// @Produce      json
+// @Security     Bearer
+// @Param        payload body Create[[ .Module.Name ]]DTO true "Payload"
+// @Success      201 {object} [[ .Module.ModelAlias ]].[[ .Module.Name ]] "Created"
+// @Failure      400 {object} goerror.AppError "Validation failed"
+// @Router       /[[ .Module.Resource ]] [post]
+func (ctrl *Controller) Create(c *gin.Context) { ctrl.service.HandleCreate(c) }
+
+// ListMine godoc
+// @Summary      List my [[ lower .Module.Name ]]s
+// @Tags         [[ .Module.Resource ]]
+// @Produce      json
+// @Security     Bearer
+// @Success      200 {array} [[ .Module.ModelAlias ]].[[ .Module.Name ]] "Caller's records"
+// @Router       /[[ .Module.Resource ]]/mine [get]
+func (ctrl *Controller) ListMine(c *gin.Context) { ctrl.service.HandleListMine(c) }
+
+// AuditLogs godoc
+// @Summary      [[ .Module.Name ]] audit logs
+// @Tags         [[ .Module.Resource ]]
+// @Produce      json
+// @Security     Bearer
+// @Success      200 {array} gocrud.AuditLog "Audit logs"
+// @Router       /[[ .Module.Resource ]]/auditlogs [get]
+func (ctrl *Controller) AuditLogs(c *gin.Context) { ctrl.service.HandleAuditLogs(c) }
+
+// GetOne godoc
+// @Summary      Get [[ lower .Module.Name ]]
+// @Tags         [[ .Module.Resource ]]
+// @Produce      json
+// @Security     Bearer
+// @Param        id path string true "Record ID"
+// @Success      200 {object} [[ .Module.ModelAlias ]].[[ .Module.Name ]] "Record"
+// @Router       /[[ .Module.Resource ]]/{id} [get]
+func (ctrl *Controller) GetOne(c *gin.Context) { ctrl.service.HandleFindOne(c) }
+
+// Update godoc
+// @Summary      Update [[ lower .Module.Name ]]
+// @Tags         [[ .Module.Resource ]]
+// @Accept       json
+// @Produce      json
+// @Security     Bearer
+// @Param        id path string true "Record ID"
+// @Param        payload body Update[[ .Module.Name ]]DTO true "Fields to update"
+// @Success      200 {object} [[ .Module.ModelAlias ]].[[ .Module.Name ]] "Updated"
+// @Router       /[[ .Module.Resource ]]/{id} [patch]
+func (ctrl *Controller) Update(c *gin.Context) { ctrl.service.HandleUpdate(c) }
+
+// Delete godoc
+// @Summary      Delete [[ lower .Module.Name ]]
+// @Tags         [[ .Module.Resource ]]
+// @Produce      json
+// @Security     Bearer
+// @Param        id path string true "Record ID"
+// @Success      200 {object} [[ .Module.ModelAlias ]].[[ .Module.Name ]] "Deleted"
+// @Router       /[[ .Module.Resource ]]/{id} [delete]
+func (ctrl *Controller) Delete(c *gin.Context) { ctrl.service.HandleRemove(c) }

@@ -7,13 +7,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func main() {
 	var err error
-	if len(os.Args) > 1 && os.Args[1] == "zod" {
+	switch {
+	case len(os.Args) > 1 && os.Args[1] == "zod":
 		err = runZod(os.Args[2:])
-	} else {
+	case len(os.Args) > 1 && os.Args[1] == "module":
+		err = runModule(os.Args[2:])
+	case len(os.Args) > 1 && strings.HasSuffix(os.Args[1], ".go"):
+		// Shorthand: go-util-gen ./models/order.go
+		err = runModule(os.Args[1:])
+	default:
 		err = run(os.Args[1:])
 	}
 	if err != nil {
@@ -25,18 +32,19 @@ func main() {
 func run(args []string) error {
 	fs := flag.NewFlagSet("go-util-gen", flag.ContinueOnError)
 	var (
-		module, title, libsVersion, genVersion, localLibsDir, db, preset, out string
-		withAuth, withFiles, withPipes, withSwagger                           bool
-		force, dryRun, demo                                                   bool
+		module, title, libsVersion, genVersion, localLibsDir, db, preset, out, manifest string
+		withAuth, withFiles, withPipes, withSwagger                                     bool
+		force, dryRun, demo                                                             bool
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
 	fs.StringVar(&title, "title", "", "Swagger/README title (default derived from NAME)")
 	fs.StringVar(&libsVersion, "libs-version", "v0.1.1", "version for go-util library requirements")
-	fs.StringVar(&genVersion, "gen-version", "v0.1.0", "generator version pinned in the generated project wrapper")
+	fs.StringVar(&genVersion, "gen-version", "v0.1.1", "generator version pinned in the generated project wrapper")
 	fs.StringVar(&localLibsDir, "local-libs-dir", "", "emit replace directives to this directory instead of versions")
 	fs.StringVar(&db, "db", "postgres", "postgres|sqlite")
 	fs.StringVar(&preset, "preset", "", "full|minimal feature preset")
 	fs.StringVar(&out, "out", "", "output directory (default NAME)")
+	fs.StringVar(&manifest, "manifest", "", "regenerate from an existing go-util-gen.yaml (NAME is optional)")
 	fs.BoolVar(&withAuth, "with-auth", true, "include go-auth (default true)")
 	fs.BoolVar(&withFiles, "with-files", false, "include go-file")
 	fs.BoolVar(&withPipes, "with-pipes", false, "include go-pipe")
@@ -50,6 +58,28 @@ func run(args []string) error {
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if manifest != "" {
+		loaded, err := loadManifest(manifest)
+		if err != nil {
+			return err
+		}
+		if fs.NArg() > 0 {
+			loaded.Name = fs.Arg(0)
+		}
+		target := out
+		if target == "" {
+			target = loaded.Name
+		}
+		if err := refreshModules(&loaded, target); err != nil {
+			return err
+		}
+		files, err := Generate(loaded, target, force, dryRun)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("regenerated %d files in %s\n", len(files), target)
+		return nil
 	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: go-util-gen new [flags] NAME")

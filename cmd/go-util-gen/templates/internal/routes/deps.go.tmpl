@@ -6,6 +6,9 @@ import (
 [[- if .Feature.CRUD ]]
 	"[[ .Module ]]/internal/app/modules/posts"
 [[- end ]]
+[[- range .Modules ]]
+	[[ .Package ]] "[[ $.Module ]]/internal/app/modules/[[ .Package ]]"
+[[- end ]]
 	"[[ .Module ]]/internal/config"
 
 	"github.com/gin-gonic/gin"
@@ -38,7 +41,24 @@ type Deps struct {
 [[- if .Feature.CRUD ]]
 	Permissions map[string]string
 [[- end ]]
+[[- if .Modules ]]
+	ModulePermissions map[string]map[string]string
+[[- end ]]
+[[- range .Modules ]]
+	[[ .Name ]] *[[ .Package ]].Controller
+[[- end ]]
 }
+
+// requireOrPass applies a permission check when one was resolved; otherwise it
+// leaves the request to the group-level JWT middleware.
+func requireOrPass(d Deps, permission string) gin.HandlerFunc {
+	if permission == "" {
+		return func(c *gin.Context) { c.Next() }
+	}
+	return d.Auth.Require(permission)
+}
+
+// DepsEnd keeps the struct above readable; no-op marker for generated docs.
 
 // Register attaches every route group to the given router under /api.
 func Register(router *gin.Engine, d Deps) {
@@ -47,6 +67,9 @@ func Register(router *gin.Engine, d Deps) {
 	registerAuth(api, d)
 [[- if .Feature.CRUD ]]
 	registerPosts(api, d)
+[[- end ]]
+[[- range .Modules ]]
+	register[[ .Name ]](api, d)
 [[- end ]]
 [[- if .Feature.Files ]]
 	registerFiles(api, d)

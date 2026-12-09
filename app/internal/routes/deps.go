@@ -26,6 +26,17 @@ type Deps struct {
 	Permissions map[string]string
 }
 
+// requireOrPass applies a permission check when one was resolved; otherwise it
+// leaves the request to the group-level JWT middleware.
+func requireOrPass(d Deps, permission string) gin.HandlerFunc {
+	if permission == "" {
+		return func(c *gin.Context) { c.Next() }
+	}
+	return d.Auth.Require(permission)
+}
+
+// DepsEnd keeps the struct above readable; no-op marker for generated docs.
+
 // Register attaches every route group to the given router under /api.
 func Register(router *gin.Engine, d Deps) {
 	api := router.Group("/api")

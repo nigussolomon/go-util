@@ -70,6 +70,12 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		Posts:       registry.Posts,
 		Permissions: registry.Permissions,
 [[- end ]]
+[[- if .Modules ]]
+		ModulePermissions: registry.ModulePermissions,
+[[- end ]]
+[[- range .Modules ]]
+		[[ .Name ]]: registry.[[ .Name ]],
+[[- end ]]
 [[- if .Feature.Files ]]
 		Files: registry.Files,
 [[- end ]]

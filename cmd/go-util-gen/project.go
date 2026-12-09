@@ -8,23 +8,51 @@ import (
 
 // Feature toggles optional modules and their wiring.
 type Feature struct {
-	Auth    bool
-	CRUD    bool
-	Files   bool
-	Pipes   bool
-	Swagger bool
+	Auth    bool `yaml:"auth"`
+	CRUD    bool `yaml:"crud"`
+	Files   bool `yaml:"files"`
+	Pipes   bool `yaml:"pipes"`
+	Swagger bool `yaml:"swagger"`
+}
+
+// Module describes a project module generated from a hand-written Go model.
+// Computed fields are stored in the manifest so regeneration needs no AST pass
+// over the model file.
+type DTOField struct {
+	GoName   string `yaml:"goName"`
+	Type     string `yaml:"type"`
+	JSON     string `yaml:"json"`
+	Required bool   `yaml:"required,omitempty"`
+}
+
+type Module struct {
+	Name         string     `yaml:"name"`
+	Package      string     `yaml:"package"`
+	Resource     string     `yaml:"resource"`
+	Table        string     `yaml:"table"`
+	ModelPath    string     `yaml:"modelPath"`
+	ModelImport  string     `yaml:"modelImport"`
+	ModelAlias   string     `yaml:"modelAlias"`
+	Entity       string     `yaml:"entity"`
+	Owner        string     `yaml:"owner,omitempty"`
+	Filters      []string   `yaml:"filters,omitempty"`
+	Sorts        []string   `yaml:"sorts,omitempty"`
+	NeedsTime    bool       `yaml:"needsTime,omitempty"`
+	CreateFields []DTOField `yaml:"createFields,omitempty"`
+	UpdateFields []DTOField `yaml:"updateFields,omitempty"`
 }
 
 // Project is the data model every template renders from.
 type Project struct {
-	Name         string
-	Module       string
-	Title        string
-	LibsVersion  string
-	GenVersion   string
-	LocalLibsDir string
-	DB           string
-	Feature      Feature
+	Name         string   `yaml:"name"`
+	Module       string   `yaml:"module"`
+	Title        string   `yaml:"title"`
+	LibsVersion  string   `yaml:"libsVersion"`
+	GenVersion   string   `yaml:"genVersion"`
+	LocalLibsDir string   `yaml:"localLibsDir,omitempty"`
+	DB           string   `yaml:"db"`
+	Feature      Feature  `yaml:"features"`
+	Modules      []Module `yaml:"modules"`
 }
 
 func (p Project) validate() error {
@@ -41,13 +69,16 @@ func (p Project) validate() error {
 		return fmt.Errorf("--module is required")
 	}
 	if p.LibsVersion == "" {
-		p.LibsVersion = "v0.1.0"
+		p.LibsVersion = "v0.1.1"
 	}
 	if p.DB == "" {
 		p.DB = "postgres"
 	}
 	if p.DB != "postgres" && p.DB != "sqlite" {
 		return fmt.Errorf("unknown --db %q", p.DB)
+	}
+	if p.GenVersion == "" {
+		p.GenVersion = "v0.1.0"
 	}
 	return nil
 }
@@ -78,4 +109,20 @@ func titleFromName(name string) string {
 		words[i] = string(runes)
 	}
 	return strings.Join(words, " ") + " API"
+}
+
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	runes := []rune(s)
+	runes[0] = unicode.ToLower(runes[0])
+	return string(runes)
+}
+
+func pluralize(s string) string {
+	if strings.HasSuffix(s, "s") || strings.HasSuffix(s, "x") {
+		return s + "es"
+	}
+	return s + "s"
 }

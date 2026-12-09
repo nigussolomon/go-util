@@ -293,3 +293,102 @@ func TestSwaggerPersistsAuthorizationInDev(t *testing.T) {
 		t.Error("swagger route still ties persistence only to Debug")
 	}
 }
+
+func TestModuleGenerationFromModel(t *testing.T) {
+	dir := t.TempDir()
+	p := fullProject()
+	p.Name = "shop"
+	p.Module = "github.com/acme/shop"
+	p.Feature.CRUD = false
+	if _, err := Generate(p, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+	modelDir := filepath.Join(dir, "models")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := `package models
+
+// @gen:resource orders
+// @gen:owner authorId
+// @gen:filters title,status
+// @gen:sorts createdAt,title
+
+type Order struct {
+	ID        uint   ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Title     string ` + "`json:\"title\"`" + `
+	Status    string ` + "`json:\"status,omitempty\"`" + `
+	AuthorID  uint   ` + "`gorm:\"index\" json:\"authorId\"`" + `
+	Secret    string ` + "`json:\"-\"`" + `
+}
+`
+	if err := os.WriteFile(filepath.Join(modelDir, "order.go"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runModule([]string{"--project", dir, "./models/order.go"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"internal/app/modules/orders/orders.dto.go",
+		"internal/app/modules/orders/order.service.go",
+		"internal/app/modules/orders/order.controller.go",
+		"internal/routes/orders.go",
+		"web/schemas/orders.ts",
+		"go-util-gen.yaml",
+	} {
+		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
+			t.Errorf("missing generated %s: %v", want, err)
+		}
+	}
+	for _, rel := range []string{"internal/app/registry.go", "internal/routes/deps.go", "internal/app/app.go", "internal/config/database.go"} {
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "Order") {
+			t.Errorf("%s is not wired for Order", rel)
+		}
+	}
+	dto, err := os.ReadFile(filepath.Join(dir, "internal/app/modules/orders/orders.dto.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dto), "Title") || strings.Contains(string(dto), "Secret") {
+		t.Errorf("DTO fields wrong: %s", dto)
+	}
+	manifest, err := os.ReadFile(filepath.Join(dir, "go-util-gen.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), "resource: orders") || !strings.Contains(string(manifest), `owner: "authorId"`) {
+		t.Errorf("manifest missing module metadata: %s", manifest)
+	}
+}
+
+func TestModuleShorthand(t *testing.T) {
+	dir := t.TempDir()
+	p := fullProject()
+	p.Module = "github.com/acme/shop"
+	if _, err := Generate(p, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := `package models
+
+type Widget struct {
+	ID uint ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Name string ` + "`json:\"name\"`" + `
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "models/widget.go"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runModule([]string{"--project", dir, "./models/widget.go"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "internal/app/modules/widgets/widgets.dto.go")); err != nil {
+		t.Fatal(err)
+	}
+}

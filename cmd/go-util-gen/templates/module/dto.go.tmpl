@@ -1,0 +1,18 @@
+package [[ .Module.Package ]]
+
+[[- if .Module.NeedsTime ]]
+import "time"
+[[- end ]]
+
+// DTOs for [[ .Module.Name ]]. Generated from [[ .Module.ModelPath ]].
+type Create[[ .Module.Name ]]DTO struct {
+[[- range .Module.CreateFields ]]
+	[[ .GoName ]] [[ .Type ]] `json:"[[ .JSON ]][[ if not .Required ]],omitempty[[ end ]]"`
+[[- end ]]
+}
+
+type Update[[ .Module.Name ]]DTO struct {
+[[- range .Module.UpdateFields ]]
+	[[ .GoName ]] [[ .Type ]] `json:"[[ .JSON ]],omitempty"`
+[[- end ]]
+}

@@ -4,6 +4,9 @@ import (
 [[- if .Feature.CRUD ]]
 	"[[ .Module ]]/internal/app/modules/posts"
 [[- end ]]
+[[- range .Modules ]]
+	[[ .Package ]] "[[ $.Module ]]/internal/app/modules/[[ .Package ]]"
+[[- end ]]
 	utilconfig "[[ .Module ]]/internal/app/util-config"
 	"[[ .Module ]]/internal/config"
 
@@ -41,6 +44,12 @@ type Registry struct {
 [[- if .Feature.CRUD ]]
 	Permissions  map[string]string
 [[- end ]]
+[[- if .Modules ]]
+	ModulePermissions map[string]map[string]string
+[[- end ]]
+[[- range .Modules ]]
+	[[ .Name ]] *[[ .Package ]].Controller
+[[- end ]]
 }
 
 // NewRegistry registers all services and controllers in one place, mirroring
@@ -52,6 +61,12 @@ func NewRegistry(
 	deliverOTP, deliverReset func(goauth.OTPDelivery) error,
 ) (*Registry, error) {
 	permissionRegistry := utilconfig.AuthPermissionRegistry()
+[[- range .Modules ]]
+	permissionRegistry.Resources = append(permissionRegistry.Resources, goauth.PermissionResource{
+		Resource: "[[ .Resource ]]",
+		Permissions: []string{"read", "create", "update", "delete", "audit"},
+	})
+[[- end ]]
 
 	auditService := gocrud.NewAuditService(db)
 	auditSink := utilconfig.NewAuditSink(auditService)
@@ -65,6 +80,14 @@ func NewRegistry(
 	postService := posts.NewService(db, auditService)
 	postController := posts.NewController(postService)
 	postPermissions := posts.BuildPermissions(permissionRegistry)
+[[- end ]]
+[[- if .Modules ]]
+	modulePermissions := map[string]map[string]string{}
+[[- end ]]
+[[- range .Modules ]]
+	[[ lower .Name ]]Service := [[ .Package ]].NewService(db, auditService)
+	[[ lower .Name ]]Controller := [[ .Package ]].NewController([[ lower .Name ]]Service)
+	modulePermissions["[[ .Resource ]]"] = [[ .Package ]].BuildPermissions(permissionRegistry)
 [[- end ]]
 
 [[- if .Feature.Files ]]
@@ -101,6 +124,12 @@ func NewRegistry(
 [[- end ]]
 [[- if .Feature.CRUD ]]
 		Permissions:  postPermissions,
+[[- end ]]
+[[- if .Modules ]]
+		ModulePermissions: modulePermissions,
+[[- end ]]
+[[- range .Modules ]]
+		[[ .Name ]]: [[ lower .Name ]]Controller,
 [[- end ]]
 	}, nil
 }

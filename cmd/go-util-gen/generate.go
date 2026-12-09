@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"text/template"
 )
@@ -21,6 +22,8 @@ var funcs = template.FuncMap{
 	"lower":   strings.ToLower,
 	"title":   strings.Title,
 	"replace": strings.ReplaceAll,
+	"join":    strings.Join,
+	"quote":   strconv.Quote,
 }
 
 // skipped reports whether a template should be omitted for this project's
@@ -47,12 +50,24 @@ func skipped(rel string, p Project) bool {
 		return true
 	case rel == "docker-compose.yml.tmpl" && p.DB != "postgres" && !p.Feature.Files:
 		return true
+	case strings.HasPrefix(rel, "module/"):
+		return true
 	}
 	return false
 }
 
-// render parses and executes one template.
+// render parses and executes one template with a Project.
 func render(rel string, p Project) ([]byte, error) {
+	return renderWith(rel, p)
+}
+
+type moduleData struct {
+	Project Project
+	Module  Module
+}
+
+// renderWith parses and executes one template with arbitrary template data.
+func renderWith(rel string, data any) ([]byte, error) {
 	raw, err := templateFS.ReadFile("templates/" + rel)
 	if err != nil {
 		return nil, err
@@ -62,7 +77,7 @@ func render(rel string, p Project) ([]byte, error) {
 		return nil, fmt.Errorf("parse %s: %w", rel, err)
 	}
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, p); err != nil {
+	if err := tmpl.Execute(&buf, data); err != nil {
 		return nil, fmt.Errorf("render %s: %w", rel, err)
 	}
 	out := buf.Bytes()
@@ -82,6 +97,12 @@ func render(rel string, p Project) ([]byte, error) {
 func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 	if err := p.validate(); err != nil {
 		return nil, err
+	}
+	if p.LibsVersion == "" {
+		p.LibsVersion = "v0.1.1"
+	}
+	if p.DB == "" {
+		p.DB = "postgres"
 	}
 	var files []string
 	err := fs.WalkDir(templateFS, "templates", func(path string, d fs.DirEntry, err error) error {
@@ -119,6 +140,39 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// Render one module folder per generated module.
+	for _, mod := range p.Modules {
+		targets := map[string]string{
+			"module/dto.go.tmpl":        filepath.Join("internal/app/modules", mod.Package, mod.Package+".dto.go"),
+			"module/service.go.tmpl":    filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".service.go"),
+			"module/controller.go.tmpl": filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".controller.go"),
+			"module/routes.go.tmpl":     filepath.Join("internal/routes", mod.Package+".go"),
+		}
+		for rel, target := range targets {
+			files = append(files, target)
+			if dryRun {
+				continue
+			}
+			content, err := renderWith(rel, moduleData{Project: p, Module: mod})
+			if err != nil {
+				return nil, err
+			}
+			dest := filepath.Join(outDir, target)
+			if !force {
+				if _, err := os.Stat(dest); err == nil {
+					return nil, fmt.Errorf("refusing to overwrite %s (use --force)", dest)
+				}
+			}
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(dest, content, 0o644); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	sort.Strings(files)
 	return files, nil
 }

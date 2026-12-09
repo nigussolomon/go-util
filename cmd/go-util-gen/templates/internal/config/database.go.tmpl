@@ -13,6 +13,9 @@ import (
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
 
 	"[[ .Module ]]/internal/model"
+[[- range .Modules ]]
+	[[ .ModelAlias ]] "[[ .ModelImport ]]"
+[[- end ]]
 )
 
 // OpenDB opens PostgreSQL by default; pass "file:<path>" or ":memory:" for SQLite.
@@ -55,6 +58,11 @@ func Migrate(db *gorm.DB) error {
 	}
 [[- if .Feature.CRUD ]]
 	if err := db.AutoMigrate(&model.Post{}); err != nil {
+		return err
+	}
+[[- end ]]
+[[- range .Modules ]]
+	if err := db.AutoMigrate(&[[ .ModelAlias ]].[[ .Name ]]{}); err != nil {
 		return err
 	}
 [[- end ]]

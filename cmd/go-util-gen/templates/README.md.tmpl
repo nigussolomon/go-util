@@ -65,3 +65,22 @@ make zod          # writes web/schemas/*.ts
 ```
 
 `tools/gen` is pinned to the generator version this project was scaffolded with.
+
+## Adding a module
+
+Write the model by hand, then generate everything else:
+
+```bash
+# models/order.go
+# @gen:resource orders
+# @gen:owner authorId
+# @gen:filters title,status
+# @gen:sorts createdAt,title
+
+type Order struct { ... }
+
+./tools/gen module ./models/order.go
+```
+
+The command generates the DTOs, service, controller, route group, and Zod
+schemas, and updates `go-util-gen.yaml` plus the registry/deps/app wiring.
