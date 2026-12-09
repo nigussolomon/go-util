@@ -120,6 +120,6 @@ gen-check:
 	  --title 'go-util demo API' \
 	  --preset full \
 	  --local-libs-dir ../libs \
-	  --demo --out "$$tmp/app" go-util-demo >/dev/null); \
+	  --demo --no-git --out "$$tmp/app" go-util-demo >/dev/null); \
 	diff -r -x go.sum -x go.mod -x docs.go -x swagger.json -x swagger.yaml "$$tmp/app" app \
 	  || { echo "app/ is stale - run 'make gen'"; exit 1; }

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -34,12 +35,12 @@ func run(args []string) error {
 	var (
 		module, title, libsVersion, genVersion, localLibsDir, db, preset, out, manifest string
 		withAuth, withFiles, withPipes, withSwagger                                     bool
-		force, dryRun, demo                                                             bool
+		force, dryRun, demo, noGit                                                      bool
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
 	fs.StringVar(&title, "title", "", "Swagger/README title (default derived from NAME)")
 	fs.StringVar(&libsVersion, "libs-version", "v0.1.1", "version for go-util library requirements")
-	fs.StringVar(&genVersion, "gen-version", "v0.1.2", "generator version pinned in the generated project wrapper")
+	fs.StringVar(&genVersion, "gen-version", "v0.1.4", "generator version pinned in the generated project wrapper")
 	fs.StringVar(&localLibsDir, "local-libs-dir", "", "emit replace directives to this directory instead of versions")
 	fs.StringVar(&db, "db", "postgres", "postgres|sqlite")
 	fs.StringVar(&preset, "preset", "", "full|minimal feature preset")
@@ -52,6 +53,7 @@ func run(args []string) error {
 	fs.BoolVar(&force, "force", false, "overwrite existing files")
 	fs.BoolVar(&dryRun, "dry-run", false, "list files without writing")
 	fs.BoolVar(&demo, "demo", false, "internal: include the demo app's example posts module")
+	fs.BoolVar(&noGit, "no-git", false, "skip git init and initial commit for a standalone project")
 	// Accept the documented `new` subcommand; without it, flags + NAME work too.
 	if len(args) > 0 && args[0] == "new" {
 		args = args[1:]
@@ -59,6 +61,8 @@ func run(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	changed := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { changed[f.Name] = true })
 	if manifest != "" {
 		loaded, err := loadManifest(manifest)
 		if err != nil {
@@ -66,6 +70,18 @@ func run(args []string) error {
 		}
 		if fs.NArg() > 0 {
 			loaded.Name = fs.Arg(0)
+		}
+		if changed["gen-version"] {
+			loaded.GenVersion = genVersion
+		}
+		if changed["libs-version"] {
+			loaded.LibsVersion = libsVersion
+		}
+		if changed["db"] {
+			loaded.DB = db
+		}
+		if changed["local-libs-dir"] {
+			loaded.LocalLibsDir = localLibsDir
 		}
 		target := out
 		if target == "" {
@@ -101,8 +117,6 @@ func run(args []string) error {
 	if err := project.applyPreset(preset); err != nil {
 		return err
 	}
-	changed := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { changed[f.Name] = true })
 	if changed["with-auth"] {
 		project.Feature.Auth = withAuth
 	}
@@ -145,5 +159,51 @@ func run(args []string) error {
 	for _, file := range files {
 		fmt.Println("  " + file)
 	}
+	if !noGit {
+		if err := initStandaloneRepo(outDir); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// initStandaloneRepo gives a freshly generated, self-contained project a basic
+// git repository and initial commit. Projects generated inside an existing repo
+// (the demo app, or a re-generated project) are left alone.
+func initStandaloneRepo(dir string) error {
+	toplevel, err := execCommand(dir, "git", "rev-parse", "--show-toplevel")
+	if err == nil {
+		root := strings.TrimSpace(toplevel)
+		abs, absErr := filepath.Abs(dir)
+		if absErr != nil {
+			return absErr
+		}
+		if root != abs {
+			return nil // inside a larger repo (e.g. the go-util monorepo)
+		}
+		if _, err := execCommand(dir, "git", "rev-parse", "--verify", "HEAD"); err == nil {
+			return nil // already has history
+		}
+	} else {
+		if _, err := execCommand(dir, "git", "init"); err != nil {
+			return fmt.Errorf("git init: %w", err)
+		}
+	}
+	if _, err := execCommand(dir, "git", "add", "-A"); err != nil {
+		return fmt.Errorf("git add: %w", err)
+	}
+	if _, err := execCommand(dir,
+		"git", "-c", "user.name=go-util-gen", "-c", "user.email=go-util-gen@local",
+		"commit", "-m", "Initial commit from go-util-gen"); err != nil {
+		return fmt.Errorf("git commit: %w", err)
+	}
+	fmt.Println("created initial git commit")
+	return nil
+}
+
+func execCommand(dir string, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
 }

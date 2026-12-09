@@ -56,6 +56,10 @@ make zod          # writes web/schemas/*.ts
 ./tools/gen zod --out ./web/schemas --dir ./internal/app/modules
 ```
 
+Standalone generation includes a `.gitignore` and creates an initial git
+commit (`--no-git` skips this). Regeneration inside an existing repo never
+commits.
+
 `tools/gen` is pinned to the generator version this project was scaffolded with.
 
 ## Adding a module

@@ -13,4 +13,5 @@ Read `skill.md` in this directory for the full contract.
 - `internal/app/modules/*` must not import `internal/routes` or `internal/app`.
 - Swagger annotations stay in the controller file.
 - Regenerate, don't hand-edit: `go.sum` and `docs/docs.go` are tool output.
+- Standalone generation creates `.gitignore` and an initial commit; use `--no-git` to skip.
 - When adding a module: service → controller → registry field → route file.
