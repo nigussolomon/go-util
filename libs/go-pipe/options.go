@@ -26,29 +26,33 @@ type Authorizer interface {
 // PipePermissions maps admin endpoints to go-auth permission strings. An empty
 // string leaves the endpoint open (use the Authorizer to enforce).
 type PipePermissions struct {
-	List      string
-	Upload    string
-	Enable    string
-	Disable   string
-	Run       string
-	GetRun    string
-	ReadAudit string
-	Secrets   string
-	Update    string
-	Data      string
+	List          string
+	Upload        string
+	Enable        string
+	Disable       string
+	Run           string
+	GetRun        string
+	ReadAudit     string
+	Secrets       string
+	Update        string
+	Data          string
+	ProjectsRead  string
+	ProjectsWrite string
 }
 
 // Default go-auth permission strings for the admin endpoints (spec taxonomy).
 const (
-	PermPipesRead    = "pipes.read"
-	PermPipesCreate  = "pipes.create"
-	PermPipesEnable  = "pipes.enable"
-	PermPipesDisable = "pipes.disable"
-	PermPipesRun     = "pipes.run"
-	PermAuditRead    = "audit.read"
-	PermPipesSecrets = "pipes.secrets"
-	PermPipesUpdate  = "pipes.update"
-	PermDataRead     = "data.read"
+	PermPipesRead     = "pipes.read"
+	PermPipesCreate   = "pipes.create"
+	PermPipesEnable   = "pipes.enable"
+	PermPipesDisable  = "pipes.disable"
+	PermPipesRun      = "pipes.run"
+	PermAuditRead     = "audit.read"
+	PermPipesSecrets  = "pipes.secrets"
+	PermPipesUpdate   = "pipes.update"
+	PermDataRead      = "data.read"
+	PermProjectsRead  = "projects.read"
+	PermProjectsWrite = "projects.write"
 )
 
 // ControllerOptions configures the optional admin HTTP API.

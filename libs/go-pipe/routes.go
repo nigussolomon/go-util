@@ -48,6 +48,15 @@ func (e *Engine) RegisterRoutes(r *gin.RouterGroup, _ RouteOptions) {
 	dataGrp.GET("/tables/:table/schema", e.guard(p.Data), e.hDataSchema)
 	dataGrp.GET("/tables/:table/rows", e.guard(p.Data), e.hDataRows)
 	dataGrp.POST("/query", e.guard(p.Data), e.hDataQuery)
+
+	// Projects group pipes; read and write are distinct permissions.
+	projectsGrp := r.Group("projects")
+	projectsGrp.GET("", e.guard(p.ProjectsRead), e.hListProjects)
+	projectsGrp.POST("", e.guard(p.ProjectsWrite), e.hCreateProject)
+	projectsGrp.GET("/:id", e.guard(p.ProjectsRead), e.hGetProject)
+	projectsGrp.PUT("/:id", e.guard(p.ProjectsWrite), e.hUpdateProject)
+	projectsGrp.DELETE("/:id", e.guard(p.ProjectsWrite), e.hDeleteProject)
+	grp.PUT("/:id/project", e.guard(p.Update), e.hAssignPipe)
 }
 
 // guard returns a middleware that enforces permission perm, or a pass-through when
@@ -61,6 +70,15 @@ func (e *Engine) guard(perm string) gin.HandlerFunc {
 
 func (e *Engine) hList(c *gin.Context) {
 	list, err := e.List(c.Request.Context())
+	if projectID := c.Query("projectId"); projectID != "" {
+		filtered := make([]Pipe, 0, len(list))
+		for _, pipe := range list {
+			if pipe.ProjectID == projectID {
+				filtered = append(filtered, pipe)
+			}
+		}
+		list = filtered
+	}
 	if err != nil {
 		e.failHTTP(c, err)
 		return
@@ -257,6 +275,90 @@ func (e *Engine) hDataQuery(c *gin.Context) {
 	}
 	e.auditDataQuery(ctx, "data.query.ran", queryFingerprint(statement))
 	c.JSON(http.StatusOK, result)
+}
+
+func (e *Engine) hListProjects(c *gin.Context) {
+	projects, err := e.ListProjects(c.Request.Context())
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"projects": projects})
+}
+
+func (e *Engine) hCreateProject(c *gin.Context) {
+	var body struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Color       string `json:"color"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	project, err := e.CreateProject(c.Request.Context(), body.Name, body.Description, body.Color)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, project)
+}
+
+func (e *Engine) hGetProject(c *gin.Context) {
+	projects, err := e.ListProjects(c.Request.Context())
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	for _, project := range projects {
+		if project.ID == c.Param("id") {
+			c.JSON(http.StatusOK, project)
+			return
+		}
+	}
+	e.failHTTP(c, projectNotFound(c.Param("id")))
+}
+
+func (e *Engine) hUpdateProject(c *gin.Context) {
+	var body struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Color       string `json:"color"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	project, err := e.UpdateProject(c.Request.Context(), c.Param("id"), body.Name, body.Description, body.Color)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, project)
+}
+
+func (e *Engine) hDeleteProject(c *gin.Context) {
+	if err := e.DeleteProject(c.Request.Context(), c.Param("id")); err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (e *Engine) hAssignPipe(c *gin.Context) {
+	var body struct {
+		ProjectID string `json:"projectId"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	pipe, err := e.AssignPipe(c.Request.Context(), c.Param("id"), body.ProjectID)
+	if err != nil {
+		e.failHTTP(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, pipe)
 }
 
 // secretStoreUnavailable keeps the store a strict opt-in: without the KEK, no
@@ -457,6 +559,12 @@ func effectivePermissions(p PipePermissions) PipePermissions {
 	}
 	if p.Data == "" {
 		p.Data = PermDataRead
+	}
+	if p.ProjectsRead == "" {
+		p.ProjectsRead = PermProjectsRead
+	}
+	if p.ProjectsWrite == "" {
+		p.ProjectsWrite = PermProjectsWrite
 	}
 	return p
 }

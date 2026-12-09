@@ -20,6 +20,7 @@ type Engine struct {
 	auditSink goaudit.Sink
 	store     *secretStore
 	data      *dataExplorer
+	projects  *projectStore
 }
 
 // New constructs an Engine, auto-migrates the durable control store, and wraps the
@@ -51,7 +52,7 @@ func New(opts Options) (*Engine, error) {
 		return nil, err
 	}
 	auditSink := goaudit.NewAsyncSink(opts.AuditSink, goaudit.AsyncSinkOptions{})
-	return &Engine{opts: opts, control: control, auditSink: auditSink, store: store, data: explorer}, nil
+	return &Engine{opts: opts, control: control, auditSink: auditSink, store: store, data: explorer, projects: newProjectStore(opts.ControlDB)}, nil
 }
 
 // Close flushes the async audit sink.
@@ -77,7 +78,7 @@ func (e *Engine) Register(ctx context.Context, def PipeDefinition) (*Pipe, error
 		action = "pipe.created"
 	}
 	e.definitionAudit(ctx, def, pm.ID).Record(ctx, action, "pipe:"+def.Name, pm.ID, http.StatusOK)
-	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status}, nil
+	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status, ProjectID: pm.ProjectID}, nil
 }
 
 // Update replaces a pipe's definition in place after strict validation. The new
@@ -92,7 +93,7 @@ func (e *Engine) Update(ctx context.Context, pipeID string, def PipeDefinition) 
 		return nil, err
 	}
 	e.definitionAudit(ctx, def, pipeID).Record(ctx, "pipe.updated", "pipe:"+def.Name, pipeID, http.StatusOK)
-	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status}, nil
+	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status, ProjectID: pm.ProjectID}, nil
 }
 
 // List returns all registered pipes.
@@ -103,7 +104,7 @@ func (e *Engine) List(ctx context.Context) ([]Pipe, error) {
 	}
 	out := make([]Pipe, 0, len(models))
 	for _, m := range models {
-		out = append(out, Pipe{ID: m.ID, Name: m.Name, Version: m.Version, Status: m.Status})
+		out = append(out, Pipe{ID: m.ID, Name: m.Name, Version: m.Version, Status: m.Status, ProjectID: m.ProjectID})
 	}
 	return out, nil
 }
@@ -114,7 +115,7 @@ func (e *Engine) GetPipe(ctx context.Context, pipeID string) (*Pipe, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status}, nil
+	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status, ProjectID: pm.ProjectID}, nil
 }
 
 // ListRuns returns the run history for a pipe, newest first. A missing pipe is a 404
@@ -169,6 +170,53 @@ func (e *Engine) definitionAudit(ctx context.Context, def PipeDefinition, pipeID
 // secretsFor binds the root resolver to a pipe, enabling per-pipe secret refs.
 func (e *Engine) secretsFor(pipeID string) Secrets {
 	return &pipeScopedSecrets{pipeID: pipeID, store: e.store, root: e.opts.Secrets}
+}
+
+// CreateProject creates a durable project grouping.
+func (e *Engine) CreateProject(ctx context.Context, name, description, color string) (*ProjectInfo, error) {
+	p, err := e.projects.create(ctx, name, description, color)
+	if err != nil {
+		return nil, err
+	}
+	e.definitionAudit(ctx, PipeDefinition{}, p.ID).Record(ctx, "project.created", "project", p.ID, http.StatusOK)
+	return &ProjectInfo{ID: p.ID, Name: p.Name, Description: p.Description, Color: p.Color}, nil
+}
+
+// ListProjects returns all projects with their pipe counts.
+func (e *Engine) ListProjects(ctx context.Context) ([]ProjectInfo, error) {
+	return e.projects.list(ctx)
+}
+
+// UpdateProject renames/updates a project.
+func (e *Engine) UpdateProject(ctx context.Context, id, name, description, color string) (*ProjectInfo, error) {
+	p, err := e.projects.update(ctx, id, name, description, color)
+	if err != nil {
+		return nil, err
+	}
+	e.definitionAudit(ctx, PipeDefinition{}, p.ID).Record(ctx, "project.updated", "project", p.ID, http.StatusOK)
+	return &ProjectInfo{ID: p.ID, Name: p.Name, Description: p.Description, Color: p.Color}, nil
+}
+
+// DeleteProject removes a project; its pipes become ungrouped, never deleted.
+func (e *Engine) DeleteProject(ctx context.Context, id string) error {
+	if err := e.projects.delete(ctx, id); err != nil {
+		return err
+	}
+	e.definitionAudit(ctx, PipeDefinition{}, id).Record(ctx, "project.deleted", "project", id, http.StatusOK)
+	return nil
+}
+
+// AssignPipe places a pipe in a project. An empty projectID unassigns it.
+func (e *Engine) AssignPipe(ctx context.Context, pipeID, projectID string) (*Pipe, error) {
+	if err := e.projects.assign(ctx, pipeID, projectID); err != nil {
+		return nil, err
+	}
+	e.definitionAudit(ctx, PipeDefinition{}, pipeID).Record(ctx, "pipe.project.assigned", "pipe:"+pipeID, pipeID, http.StatusOK)
+	pm, err := e.control.getPipeModel(ctx, pipeID)
+	if err != nil {
+		return nil, err
+	}
+	return &Pipe{ID: pm.ID, Name: pm.Name, Version: pm.Version, Status: pm.Status, ProjectID: pm.ProjectID}, nil
 }
 
 // GetRun returns a run record.

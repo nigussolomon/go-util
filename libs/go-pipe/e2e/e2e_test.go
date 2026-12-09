@@ -636,3 +636,64 @@ mapping:
 		t.Fatalf("envelope e2e: %+v %v", run, err)
 	}
 }
+
+// Projects group pipes in the durable control plane. Deleting a project
+// unassigns its pipes rather than deleting them.
+func TestProjectsGroupingE2E(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv := restSource(t, "e2e-api-key", false)
+	h := newHarness(t, secretMap{"secret:API_KEY": "e2e-api-key"})
+	defer h.engine.Close()
+
+	router := gin.New()
+	h.engine.RegisterRoutes(router.Group("/"), gopipe.RouteOptions{})
+
+	request := func(method, path, body string, want int) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(method, path, bytes.NewBufferString(body))
+		router.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s: want %d, got %d: %s", method, path, want, w.Code, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+
+	created := request(http.MethodPost, "/projects",
+		`{"name":"Analytics","description":"training pulls","color":"#8b95e8"}`, http.StatusCreated)
+	var project gopipe.ProjectInfo
+	if err := json.Unmarshal(created, &project); err != nil {
+		t.Fatal(err)
+	}
+	if project.ID == "" || project.Name != "Analytics" {
+		t.Fatalf("project: %+v", project)
+	}
+
+	pipe := registerEnabled(t, h, restDefinition("project-pipe", srv.URL))
+	assigned := request(http.MethodPut, "/pipes/"+pipe.ID+"/project",
+		`{"projectId":"`+project.ID+`"}`, http.StatusOK)
+	var assignedPipe gopipe.Pipe
+	if err := json.Unmarshal(assigned, &assignedPipe); err != nil {
+		t.Fatal(err)
+	}
+	if assignedPipe.ProjectID != project.ID {
+		t.Fatalf("project assignment: %+v", assignedPipe)
+	}
+
+	// Filtered list shows only the grouped pipe; ungrouped pipes stay visible.
+	filtered := request(http.MethodGet, "/pipes?projectId="+project.ID, "", http.StatusOK)
+	if !bytes.Contains(filtered, []byte(`"Name":"project-pipe"`)) {
+		t.Fatalf("filtered pipes: %s", filtered)
+	}
+
+	// Deleting the project unassigns the pipe — it still exists.
+	request(http.MethodDelete, "/projects/"+project.ID, "", http.StatusNoContent)
+	list := request(http.MethodGet, "/pipes", "", http.StatusOK)
+	if !bytes.Contains(list, []byte(`"Name":"project-pipe"`)) {
+		t.Fatalf("pipe was deleted with its project: %s", list)
+	}
+	check, err := h.engine.GetPipe(context.Background(), pipe.ID)
+	if err != nil || check.ProjectID != "" {
+		t.Fatalf("pipe after project delete: %+v %v", check, err)
+	}
+}

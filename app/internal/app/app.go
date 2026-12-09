@@ -327,6 +327,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 					List: "admin.access", Upload: "admin.access", Enable: "admin.access",
 					Disable: "admin.access", Run: "admin.access", GetRun: "admin.access",
 					ReadAudit: "admin.access", Data: "admin.access",
+					ProjectsRead: "admin.access", ProjectsWrite: "admin.access",
 				},
 			},
 		})

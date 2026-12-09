@@ -201,7 +201,13 @@ type Trigger interface {
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| `GET` | `/pipes` | `pipes.read` | list pipes |
+| `GET` | `/projects` | `projects.read` | list projects + pipe counts |
+| `POST` | `/projects` | `projects.write` | create a project |
+| `GET` | `/projects/:id` | `projects.read` | get one project |
+| `PUT` | `/projects/:id` | `projects.write` | rename/update a project |
+| `DELETE` | `/projects/:id` | `projects.write` | delete a project (pipes become ungrouped) |
+| `PUT` | `/pipes/:id/project` | `pipes.update` | assign/reassign a pipe (`{"projectId":"…"}`, empty to unassign) |
+| `GET` | `/pipes` | `pipes.read` | list pipes (`?projectId=` filters) |
 | `GET` | `/pipes/:id` | `pipes.read` | get one pipe (status/version) |
 | `GET` | `/pipes/:id/definition` | `pipes.read` | get the stored definition (for re-edit) |
 | `PUT` | `/pipes/:id/definition` | `pipes.update` | validate + replace a definition in place (version bump, status preserved) |
@@ -264,8 +270,12 @@ references the object by `bucket` + `key`.
 
 **Control plane (durable):**
 
-- `pipe_definitions` — `(id, name, version, status, definition JSON, created_at,
-  updated_at)`. Versioned; config changes are themselves audited.
+- `pipe_projects` — `(id, name, description, color, created_at, updated_at)`. A
+  durable grouping of pipes; control-plane only. A pipe has at most one project
+  (`pipe_definitions.project_id`); ungrouped pipes have an empty id. Deleting a
+  project unassigns its pipes — pipes are never deleted.
+- `pipe_definitions` — `(id, name, version, status, project_id, definition JSON,
+  created_at, updated_at)`. Versioned; config changes are themselves audited.
 - `pipe_runs` — `(id, pipe_id, status, counts, watermark, started_at, finished_at,
   error)`.
 - `pipe_secrets` — `(pipe_id, key, value, created_at, updated_at)`; per-pipe

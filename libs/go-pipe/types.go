@@ -4,10 +4,11 @@ import "time"
 
 // Pipe is the public view of a registered pipe definition.
 type Pipe struct {
-	ID      string
-	Name    string
-	Version int
-	Status  string
+	ID        string
+	Name      string
+	Version   int
+	Status    string
+	ProjectID string
 }
 
 // RunCounts are the per-run record counts. They are metadata only — no data that

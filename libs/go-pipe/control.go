@@ -14,6 +14,7 @@ type pipeModel struct {
 	Name       string `gorm:"index"`
 	Version    int
 	Status     string // enabled | disabled
+	ProjectID  string `gorm:"index"`
 	Definition []byte `gorm:"type:text"`
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
@@ -66,7 +67,7 @@ type controlStore struct {
 func newControlStore(db *gorm.DB) *controlStore { return &controlStore{db: db} }
 
 func (c *controlStore) autoMigrate(ctx context.Context) error {
-	return c.db.WithContext(ctx).AutoMigrate(&pipeModel{}, &runModel{})
+	return c.db.WithContext(ctx).AutoMigrate(&pipeModel{}, &runModel{}, &Project{})
 }
 
 // savePipe version-stamps a definition: a new name starts at v1; a re-upload bumps
