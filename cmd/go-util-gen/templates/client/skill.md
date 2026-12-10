@@ -11,7 +11,7 @@ apps/web/                 Vite app; /api is proxied to the Go server in dev
   src/router.tsx           shared History API route store (useAppRoute)
   src/components/          app-shell, app-sidebar, nav-main, nav-user,
                            team-switcher, sign-out-page, file-upload
-  src/pages/               dashboard (empty), users, access-control
+  src/pages/               dashboard (empty), users, access-control, audit-logs
   src/config/              sidebar.tsx (editable config), sidebar-types.ts
 packages/ui/              shadcn/ui components and global CSS
 packages/api/             RTK Query store, base query, endpoint slices, uploader
@@ -28,8 +28,8 @@ All apps consume `@workspace/api`, `@workspace/auth`, `@workspace/schemas`,
 - `/` redirects to `/dashboard` once the session is confirmed; unauthenticated
   visitors see the `login-02` block from `@workspace/ui/components/login-form`.
 - `/dashboard` is a protected, **empty** page shell.
-- `/users` and `/access-control` are protected by `RequirePermission("admin.access")`
-  and use the configured `DataTable`.
+- `/users`, `/access-control` and `/audit-logs` are protected by
+  `RequirePermission("admin.access")` and use the configured `DataTable`.
 - `/signout` calls logout, clears the httpOnly session cookies, and offers a
   "Sign in again" action.
 - The shell (`SidebarProvider`) is mounted once in `App.tsx` and stays mounted
@@ -83,11 +83,17 @@ server filter while the table still paginates locally.
   activate/deactivate mutations.
 - `/access-control` uses `GET /auth/roles` (server-side search) and
   `GET /auth/permissions` (server-side search), with a resource dropdown that
-  limits permissions to one resource at a time.
+  limits permissions to one resource at a time. It also provides create-user,
+  edit-user, assign-role, create-role and role-permission forms.
+- `/audit-logs` filters entirely on the server: entity, action and status values
+  come from `GET /auditlogs/filters`, and every filter change re-queries
+  `GET /auditlogs`. The detail dialog uses tabs for Overview, Request, Response,
+  Changes (before/after) and the raw record.
 
 Add endpoint slices in `packages/api/src/endpoints/` and export hooks from the
 slice file; `index.ts` re-exports them. Keep page-specific column config in the
-page, not the table component.
+page, not the table component. Every mutation must invalidate the `Audit` tag in
+addition to its own tags so the audit list and its filter facets never go stale.
 
 ## File uploads
 
@@ -97,6 +103,26 @@ presigned PUT and its XHR progress callback live in `@workspace/api/src/upload.t
 so apps keep one integration layer. The component renders drag/drop, thumbnails,
 progress bars, and per-file status. Reuse it instead of writing upload logic in a
 page.
+
+## Phone numbers
+
+Always use `@workspace/ui/components/phone-input` for phone fields. It renders a
+country-code picker with flags and defaults to Ethiopia (`+251`). It is a
+searchable, height-capped combobox using two-letter codes (`ET`, `US`, `GB`) and
+dial codes. Values are stored as
+E.164-style strings (for example `+251912345678`), never bare local digits. Use
+`@workspace/ui/lib/phone` — `normalizePhone`, `phoneParts`, `displayPhone`,
+`PHONE_COUNTRIES` — for all formatting and normalization. Never hand-roll a phone
+text input or accept random numbers without a country code.
+
+## Form validation
+
+Admin forms validate their payloads with the Zod schemas in
+`@workspace/schemas/src/forms.ts` (`createUserSchema`, `updateUserSchema`,
+`createRoleSchema`, `rolePermissionsSchema`, `userRolesSchema`). These mirror the
+go-auth DTOs: email, name, E.164 phone, password length, permission arrays and
+role ID arrays. Do not send an admin mutation without parsing through the
+matching schema first.
 
 ## Rules
 

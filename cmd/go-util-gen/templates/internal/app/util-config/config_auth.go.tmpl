@@ -74,8 +74,8 @@ func NewAuthService(
 		},
 		UserManagement: &goauth.UserManagementOptions{
 			ListFields:    []string{"name", "isActive", "phone"},
-			CreateFields:  []string{"name"},
-			UpdateFields:  []string{"name"},
+			CreateFields:  []string{"name", "phone"},
+			UpdateFields:  []string{"name", "phone"},
 			ProfileFields: []string{"name", "phone"},
 			AllowPassword: true,
 			MaxLimit:      100,

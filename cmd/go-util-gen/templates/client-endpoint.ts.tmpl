@@ -15,15 +15,15 @@ export const [[ lowerFirst .Module.Name ]]Endpoints = api.injectEndpoints({
     }),
     create[[ .Module.Name ]]: builder.mutation<[[ .Module.Name ]]ItemResponse, Record<string, unknown>>({
       query: (body) => ({ url: "/[[ .Module.Resource ]]", method: "POST", body }),
-      invalidatesTags: ["Project"],
+      invalidatesTags: ["Project", "Audit"],
     }),
     update[[ .Module.Name ]]: builder.mutation<[[ .Module.Name ]]ItemResponse, { id: string; body: Record<string, unknown> }>({
       query: ({ id, body }) => ({ url: `/[[ .Module.Resource ]]/${id}`, method: "PATCH", body }),
-      invalidatesTags: ["Project"],
+      invalidatesTags: ["Project", "Audit"],
     }),
     delete[[ .Module.Name ]]: builder.mutation<unknown, string>({
       query: (id) => ({ url: `/[[ .Module.Resource ]]/${id}`, method: "DELETE" }),
-      invalidatesTags: ["Project"],
+      invalidatesTags: ["Project", "Audit"],
     }),
   }),
 })

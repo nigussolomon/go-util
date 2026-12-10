@@ -1,14 +1,31 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 
 import {
   useGetAdminPermissionsQuery,
   useGetRolesQuery,
+  useAssignRolePermissionsMutation,
+  useRemoveRolePermissionMutation,
   type Role,
 } from "@workspace/api"
+import { rolePermissionsSchema } from "@workspace/schemas"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { Input } from "@workspace/ui/components/input"
+import { Delete02Icon, EyeIcon, PlusSignIcon } from "@hugeicons/core-free-icons"
+import { Button } from "@workspace/ui/components/button"
+import { Checkbox } from "@workspace/ui/components/checkbox"
 import {
   DataTable,
   type DataTableColumn,
 } from "@workspace/ui/components/data-table"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
+import { Separator } from "@workspace/ui/components/separator"
+import { RoleFormDialog } from "@/components/role-form-dialog"
 import {
   Select,
   SelectContent,
@@ -17,11 +34,48 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select"
 
+function resourcesOf(permissions: string[]) {
+  return [...new Set(permissions.map((p) => p.split(".")[0] || "other"))].sort()
+}
+
 export function AccessControlPage() {
   const [input, setInput] = useState("")
   const [search, setSearch] = useState("")
   const [permissionInput, setPermissionInput] = useState("")
   const [permissionSearch, setPermissionSearch] = useState("")
+  const [resource, setResource] = useState<string | undefined>()
+  const [selectedRole, setSelectedRole] = useState<Role | null>(null)
+  const [roleResource, setRoleResource] = useState<string | undefined>()
+  const [roleFormOpen, setRoleFormOpen] = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
+  const [newPermissions, setNewPermissions] = useState<string[]>([])
+  const [addSearch, setAddSearch] = useState("")
+  const [addResource, setAddResource] = useState<string | undefined>()
+  const [removePermission] = useRemoveRolePermissionMutation()
+  const [assignPermissionsMutation] = useAssignRolePermissionsMutation()
+
+  async function removeRolePermission(permission: string) {
+    if (!selectedRole) return
+    await removePermission({
+      roleId: selectedRole.id,
+      permission,
+    }).unwrap()
+    setSelectedRole((current) =>
+      current
+        ? {
+            ...current,
+            permissions: current.permissions?.filter((item) => item !== permission),
+          }
+        : current,
+    )
+  }
+
+  useEffect(() => {
+    setShowAdd(false)
+    setNewPermissions([])
+    setAddSearch("")
+    setAddResource(undefined)
+  }, [selectedRole])
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(input), 300)
@@ -38,29 +92,52 @@ export function AccessControlPage() {
   })
   const { data: catalogData } = useGetAdminPermissionsQuery()
   const { data: permissionsData, isLoading: permissionsLoading } =
-    useGetAdminPermissionsQuery({ q: permissionSearch || undefined })
+    useGetAdminPermissionsQuery({
+      q: permissionSearch || undefined,
+      resource: resource || undefined,
+    })
 
   const roles = rolesData?.data ?? []
-  const catalog = catalogData?.data ?? []
-  const filteredPermissions = permissionsData?.data ?? []
+  const resources = resourcesOf(catalogData?.data ?? [])
+  const permissionRows = (permissionsData?.data ?? []).map((name, index) => ({
+    id: index + 1,
+    name,
+  }))
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, string[]>()
-    for (const permission of catalog) {
-      const resource = permission.split(".")[0] || "other"
-      map.set(resource, [...(map.get(resource) ?? []), permission])
-    }
-    return [...map.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([resource, items]) => ({ resource, items }))
-  }, [catalog])
+  const roleResources = resourcesOf(selectedRole?.permissions ?? [])
+  const activeRoleResource = roleResource ?? "all"
+  const rolePermissions = (selectedRole?.permissions ?? []).filter((permission) =>
+    activeRoleResource === "all"
+      ? true
+      : permission.startsWith(`${activeRoleResource}.`),
+  )
 
-  const [resource, setResource] = useState<string | undefined>()
-  const active = grouped.find((group) => group.resource === resource) ?? grouped[0]
-  const allowed = new Set(filteredPermissions)
-  const permissionRows = (active?.items ?? [])
-    .filter((permission) => allowed.has(permission))
-    .map((name, index) => ({ id: index + 1, name }))
+  const granted = selectedRole?.permissions ?? []
+  const availablePermissions = (catalogData?.data ?? []).filter(
+    (permission) =>
+      !granted.includes(permission) &&
+      (addResource ? permission.startsWith(`${addResource}.`) : true) &&
+      permission.toLowerCase().includes(addSearch.trim().toLowerCase()),
+  )
+
+  async function assignPermissions() {
+    if (!selectedRole) return
+    const payload = rolePermissionsSchema.safeParse({
+      permissions: newPermissions,
+    })
+    if (!payload.success) return
+    await assignPermissionsMutation({
+      roleId: selectedRole.id,
+      permissions: payload.data.permissions,
+    }).unwrap()
+    setSelectedRole((current) =>
+      current
+        ? { ...current, permissions: [...granted, ...newPermissions] }
+        : current,
+    )
+    setNewPermissions([])
+    setShowAdd(false)
+  }
 
   const roleColumns: DataTableColumn<Role>[] = [
     {
@@ -76,38 +153,25 @@ export function AccessControlPage() {
       align: "right",
     },
     {
-      key: "permissions",
+      key: "granted",
       header: "Granted",
       value: (row) => (row.permissions ?? []).join(" "),
       render: (row) => (
-        <div className="flex flex-wrap gap-1">
-          {(row.permissions ?? []).map((permission) => (
-            <span
-              key={permission}
-              className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-            >
-              {permission}
-            </span>
-          ))}
-        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          title={`View ${row.name} permissions`}
+          aria-label={`View ${row.name} permissions`}
+          onClick={() => {
+            setRoleResource(undefined)
+            setSelectedRole(row)
+          }}
+        >
+          <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-4" />
+        </Button>
       ),
     },
   ]
-
-  const resourceFilter = (
-    <Select value={active?.resource} onValueChange={setResource}>
-      <SelectTrigger className="w-56">
-        <SelectValue placeholder="Select a resource" />
-      </SelectTrigger>
-      <SelectContent>
-        {grouped.map((group) => (
-          <SelectItem key={group.resource} value={group.resource}>
-            {group.resource} ({group.items.length})
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
 
   return (
     <div className="w-full space-y-8">
@@ -119,7 +183,13 @@ export function AccessControlPage() {
       </div>
 
       <section className="space-y-3">
-        <h3 className="font-medium">Roles</h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-medium">Roles</h3>
+          <Button variant="outline" onClick={() => setRoleFormOpen(true)}>
+            <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
+            Add role
+          </Button>
+        </div>
         <DataTable
           data={roles}
           config={{
@@ -139,7 +209,7 @@ export function AccessControlPage() {
       <section className="space-y-3">
         <h3 className="font-medium">Permissions</h3>
         <DataTable
-          key={active?.resource}
+          key={resource}
           data={permissionRows}
           config={{
             columns: [{ key: "name", header: "Permission", sortable: true }],
@@ -154,9 +224,139 @@ export function AccessControlPage() {
               ? "Loading…"
               : "No permissions found.",
           }}
-          toolbar={resourceFilter}
+          toolbar={
+            <Select value={resource} onValueChange={setResource}>
+              <SelectTrigger className="w-56">
+                <SelectValue placeholder="All resources" />
+              </SelectTrigger>
+              <SelectContent>
+                {resources.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
         />
       </section>
+
+      <Dialog
+        open={selectedRole !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedRole(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{selectedRole?.name} permissions</DialogTitle>
+            <DialogDescription>
+              Permissions granted to this role.
+            </DialogDescription>
+          </DialogHeader>
+          {roleResources.length > 0 ? (
+            <Select value={activeRoleResource} onValueChange={setRoleResource}>
+              <SelectTrigger className="w-56">
+                <SelectValue placeholder="Select a resource" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All resources</SelectItem>
+                {roleResources.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+          <div className="max-h-72 overflow-y-auto">
+            {rolePermissions.map((permission, index) => (
+              <div key={permission}>
+                {index > 0 ? <Separator /> : null}
+                <div className="flex items-center justify-between gap-2 py-1.5">
+                  <p className="text-sm">{permission}</p>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    title={`Remove ${permission}`}
+                    aria-label={`Remove ${permission}`}
+                    onClick={() => void removeRolePermission(permission)}
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} className="size-4" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <Separator />
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => setShowAdd((value) => !value)}
+            >
+              <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
+              {showAdd ? "Cancel" : "Add permissions"}
+            </Button>
+            {showAdd ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    value={addSearch}
+                    onChange={(event) => setAddSearch(event.target.value)}
+                    placeholder="Search available…"
+                    className="h-8 min-w-40 flex-1"
+                  />
+                  <Select value={addResource} onValueChange={setAddResource}>
+                    <SelectTrigger className="h-8 w-40">
+                      <SelectValue placeholder="All resources" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {resources.map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {item}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border p-3">
+                  {availablePermissions.map((permission) => (
+                    <label key={permission} className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={newPermissions.includes(permission)}
+                        onCheckedChange={(checked) =>
+                          setNewPermissions((current) =>
+                            checked
+                              ? [...current, permission]
+                              : current.filter((item) => item !== permission),
+                          )
+                        }
+                      />
+                      {permission}
+                    </label>
+                  ))}
+                  {availablePermissions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">Nothing left to add.</p>
+                  ) : null}
+                </div>
+                <Button
+                  size="sm"
+                  disabled={newPermissions.length === 0}
+                  onClick={() => void assignPermissions()}
+                >
+                  Assign {newPermissions.length} permission
+                  {newPermissions.length === 1 ? "" : "s"}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <RoleFormDialog open={roleFormOpen} onOpenChange={setRoleFormOpen} />
     </div>
   )
 }

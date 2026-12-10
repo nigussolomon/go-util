@@ -64,6 +64,68 @@ func (s *Service) emitAudit(c *gin.Context, action string, ok bool) {
 	}
 }
 
+// emitManagementAudit records an admin/user-management action. Like emitAudit it
+// pairs with go-audit's request/response capture when the middleware is active,
+// and falls back to the configured sink otherwise. "after" holds action metadata
+// only — never credentials or raw payloads.
+func (s *Service) emitManagementAudit(
+	c *gin.Context,
+	action, entity, entityID string,
+	ok bool,
+	after map[string]any,
+) {
+	if s.opts.AuditSink == nil && !goaudit.Observed(c) {
+		return
+	}
+	actor := userIDForAudit(c)
+	details := map[string]any{"success": ok}
+	for key, value := range after {
+		if value != nil {
+			details[key] = value
+		}
+	}
+	record := goaudit.Record{
+		Action:    action,
+		Entity:    entity,
+		EntityID:  entityID,
+		UserID:    actor,
+		Status:    c.Writer.Status(),
+		Timestamp: time.Now().UTC(),
+		Details:   goaudit.Details{After: details},
+	}
+	if goaudit.Observed(c) {
+		goaudit.Observe(c, goaudit.Mutation{
+			Action:   action,
+			Entity:   entity,
+			EntityID: entityID,
+			UserID:   actor,
+			After:    details,
+		})
+		return
+	}
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
+	if err := s.opts.AuditSink.Write(ctx, record); err != nil {
+		s.logger().ErrorContext(ctx, "goauth: audit sink write failed", "action", action, "error", err)
+	}
+}
+
+func auditEntityID(value any) string {
+	switch typed := value.(type) {
+	case map[string]any:
+		if id, ok := typed["id"]; ok {
+			return fmt.Sprint(id)
+		}
+	case *Role:
+		if typed != nil {
+			return fmt.Sprint(typed.ID)
+		}
+	}
+	return ""
+}
+
 func userIDForAudit(c *gin.Context) string {
 	if u := CurrentUser(c); u != nil {
 		return fmt.Sprint(u.ID)

@@ -11,6 +11,7 @@ import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { AppShell } from "./components/app-shell"
 import { SignOutPage } from "./components/sign-out-page"
 import { AccessControlPage } from "./pages/access-control-page"
+import { AuditLogsPage } from "./pages/audit-logs-page"
 import { DashboardPage } from "./pages/dashboard-page"
 import { UsersPage } from "./pages/users-page"
 import { useAppRoute } from "./router"
@@ -20,15 +21,29 @@ const TITLES = {
   "/dashboard": "Dashboard",
   "/users": "User Management",
   "/access-control": "Access Control",
+  "/audit-logs": "Audit Log",
 } as const
 
 function AppRoutes() {
   const { route, navigate } = useAppRoute()
-  const { status } = useAuth()
+  const { status, validateSession } = useAuth()
 
   useEffect(() => {
     if (status === "in" && route === "/") {
       navigate("/dashboard", true)
+    }
+  }, [status, route, navigate])
+
+  // A session can expire between pages; re-check the cookie on every route
+  // change and send the user back to the login page when it is no longer valid.
+  useEffect(() => {
+    if (route === "/" || route === "/signout") return
+    void validateSession()
+  }, [route, validateSession])
+
+  useEffect(() => {
+    if (status === "out" && route !== "/" && route !== "/signout") {
+      navigate("/", true)
     }
   }, [status, route, navigate])
 
@@ -47,6 +62,12 @@ function AppRoutes() {
     content = (
       <RequirePermission permission="admin.access">
         <AccessControlPage />
+      </RequirePermission>
+    )
+  } else if (route === "/audit-logs") {
+    content = (
+      <RequirePermission permission="admin.access">
+        <AuditLogsPage />
       </RequirePermission>
     )
   } else {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -38,11 +39,20 @@ func (AuditLog) TableName() string { return "audit_logs" }
 // AuditLogQuery filters the audit trail.
 type AuditLogQuery struct {
 	Entity    string `form:"entity"`
+	Action    string `form:"action"`
+	Status    int    `form:"status"`
 	UserID    string `form:"user_id"`
 	StartDate string `form:"start_date"`
 	EndDate   string `form:"end_date"`
 	Page      int    `form:"page"`
 	Limit     int    `form:"limit"`
+}
+
+// AuditFilters carries the distinct values available for audit log filters.
+type AuditFilters struct {
+	Entities []string `json:"entities"`
+	Actions  []string `json:"actions"`
+	Statuses []string `json:"statuses"`
 }
 
 // LogOptions carries optional audit context.
@@ -156,6 +166,12 @@ func (a *AuditService) FindAll(query AuditLogQuery) (ListResult[AuditLog], error
 	if query.Entity != "" {
 		db = db.Where("entity = ?", query.Entity)
 	}
+	if query.Action != "" {
+		db = db.Where("action = ?", query.Action)
+	}
+	if query.Status > 0 {
+		db = db.Where("status = ?", query.Status)
+	}
 	if query.UserID != "" {
 		db = db.Where("user_id = ?", query.UserID)
 	}
@@ -186,6 +202,29 @@ func (a *AuditService) FindAll(query AuditLogQuery) (ListResult[AuditLog], error
 	meta := PaginationMeta{Page: query.Page, Limit: query.Limit, Total: total,
 		TotalPages: int((total + int64(query.Limit) - 1) / int64(query.Limit))}
 	return ListResult[AuditLog]{Data: records, Meta: meta}, nil
+}
+
+// DistinctFilters returns the entity, action and status values currently present
+// in the audit trail so clients can populate filters from the server.
+func (a *AuditService) DistinctFilters() (AuditFilters, error) {
+	var filters AuditFilters
+	if err := a.db.Model(&AuditLog{}).Distinct().Order("entity").
+		Pluck("entity", &filters.Entities).Error; err != nil {
+		return AuditFilters{}, err
+	}
+	if err := a.db.Model(&AuditLog{}).Distinct().Order("action").
+		Pluck("action", &filters.Actions).Error; err != nil {
+		return AuditFilters{}, err
+	}
+	var statuses []int
+	if err := a.db.Model(&AuditLog{}).Distinct().Order("status").
+		Pluck("status", &statuses).Error; err != nil {
+		return AuditFilters{}, err
+	}
+	for _, status := range statuses {
+		filters.Statuses = append(filters.Statuses, strconv.Itoa(status))
+	}
+	return filters, nil
 }
 
 // AuditEvent is emitted for each audited operation.

@@ -12,6 +12,12 @@ const rawBaseQuery = fetchBaseQuery({
 })
 
 let refreshPromise: Promise<boolean> | null = null
+let authFailureHandler: (() => void) | null = null
+
+/** Registered by AuthProvider so a failed refresh can end the session in UI. */
+export function setAuthFailureHandler(handler: (() => void) | null) {
+  authFailureHandler = handler
+}
 
 function refreshSession() {
   if (!refreshPromise) {
@@ -43,6 +49,8 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
   if (result.error?.status === 401) {
     if (await refreshSession()) {
       result = await rawBaseQuery(args, api, extraOptions)
+    } else {
+      authFailureHandler?.()
     }
   }
   return result
@@ -51,6 +59,6 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
 export const api = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithReauth,
-  tagTypes: ["Auth", "User", "Role", "Permission", "Post", "File", "Pipe", "Project"],
+  tagTypes: ["Auth", "User", "Role", "Permission", "Post", "File", "Pipe", "Project", "Audit"],
   endpoints: () => ({}),
 })

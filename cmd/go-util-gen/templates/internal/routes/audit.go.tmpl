@@ -32,4 +32,18 @@ func registerAudit(api *gin.RouterGroup, d Deps) {
 			"status":  "success",
 		})
 	})
+
+	api.GET("/auditlogs/filters", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), func(c *gin.Context) {
+		filters, err := d.Audit.DistinctFilters()
+		if err != nil {
+			c.Error(err)
+			c.Abort()
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Fetched audit filters",
+			"data":    filters,
+			"status":  "success",
+		})
+	})
 }

@@ -532,6 +532,16 @@ func (s *Service) handlePermissions(c *gin.Context) {
 		}
 		permissions = filtered
 	}
+	if resource := strings.TrimSpace(c.Query("resource")); resource != "" {
+		prefix := strings.ToLower(resource) + "."
+		filtered := make([]string, 0, len(permissions))
+		for _, permission := range permissions {
+			if strings.HasPrefix(strings.ToLower(permission), prefix) {
+				filtered = append(filtered, permission)
+			}
+		}
+		permissions = filtered
+	}
 	respond(c, http.StatusOK, "Permissions fetched successfully", permissions)
 }
 
@@ -558,9 +568,13 @@ func (s *Service) handleCreateRole(c *gin.Context) {
 	dto := rawDTO.(*CreateRoleDTO)
 	role, err := s.CreateRole(dto.Name, dto.Permissions)
 	if err != nil {
+		s.emitManagementAudit(c, "role.create", "role", "", false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "role.create", "role", auditEntityID(role), true, map[string]any{
+		"roleName": role.Name, "permissionCount": len(role.Permissions),
+	})
 	respond(c, http.StatusCreated, "Role created successfully", role)
 }
 
@@ -612,9 +626,12 @@ func (s *Service) handleAssignRolePermissions(c *gin.Context) {
 	}
 	dto := rawDTO.(*RolePermissionsDTO)
 	if err := s.AssignPermissionsToRole(c.Param("roleId"), dto.Permissions); err != nil {
+		s.emitManagementAudit(c, "role.permissions.assign", "role", c.Param("roleId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "role.permissions.assign", "role", c.Param("roleId"), true,
+		map[string]any{"permissionCount": len(dto.Permissions)})
 	respond(c, http.StatusOK, "Permissions assigned successfully", nil)
 }
 
@@ -638,9 +655,12 @@ func (s *Service) handleRemoveRolePermissions(c *gin.Context) {
 	}
 	dto := rawDTO.(*RolePermissionsDTO)
 	if err := s.RemovePermissionsFromRole(c.Param("roleId"), dto.Permissions); err != nil {
+		s.emitManagementAudit(c, "role.permissions.remove", "role", c.Param("roleId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "role.permissions.remove", "role", c.Param("roleId"), true,
+		map[string]any{"permissionCount": len(dto.Permissions)})
 	respond(c, http.StatusOK, "Permissions removed successfully", nil)
 }
 
@@ -679,9 +699,11 @@ func (s *Service) handleListUsers(c *gin.Context) {
 func (s *Service) handleCreateUser(c *gin.Context) {
 	user, err := s.CreateUser(c)
 	if err != nil {
+		s.emitManagementAudit(c, "user.create", "user", "", false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "user.create", "user", auditEntityID(user), true, nil)
 	respond(c, http.StatusCreated, "User created successfully", user)
 }
 
@@ -719,9 +741,11 @@ func (s *Service) handleGetUser(c *gin.Context) {
 func (s *Service) handleUpdateUser(c *gin.Context) {
 	user, err := s.UpdateUser(c)
 	if err != nil {
+		s.emitManagementAudit(c, "user.update", "user", c.Param("userId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "user.update", "user", auditEntityID(user), true, nil)
 	respond(c, http.StatusOK, "User updated successfully", user)
 }
 
@@ -737,9 +761,11 @@ func (s *Service) handleUpdateUser(c *gin.Context) {
 // @Router       /auth/users/{userId} [delete]
 func (s *Service) handleDeleteUser(c *gin.Context) {
 	if err := s.DeleteUser(c); err != nil {
+		s.emitManagementAudit(c, "user.delete", "user", c.Param("userId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "user.delete", "user", c.Param("userId"), true, nil)
 	respond(c, http.StatusOK, "User deleted successfully", nil)
 }
 
@@ -754,9 +780,12 @@ func (s *Service) handleDeleteUser(c *gin.Context) {
 // @Router       /auth/users/{userId}/activate [post]
 func (s *Service) handleActivateUser(c *gin.Context) {
 	if err := s.setActive(c, true); err != nil {
+		s.emitManagementAudit(c, "user.activate", "user", c.Param("userId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "user.activate", "user", c.Param("userId"), true,
+		map[string]any{"active": true})
 	respond(c, http.StatusOK, "User activated successfully", nil)
 }
 
@@ -771,9 +800,12 @@ func (s *Service) handleActivateUser(c *gin.Context) {
 // @Router       /auth/users/{userId}/deactivate [post]
 func (s *Service) handleDeactivateUser(c *gin.Context) {
 	if err := s.setActive(c, false); err != nil {
+		s.emitManagementAudit(c, "user.deactivate", "user", c.Param("userId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "user.deactivate", "user", c.Param("userId"), true,
+		map[string]any{"active": false})
 	respond(c, http.StatusOK, "User deactivated successfully", nil)
 }
 
@@ -789,9 +821,12 @@ func (s *Service) handleDeactivateUser(c *gin.Context) {
 // @Router       /auth/users/{userId}/roles/{roleId} [post]
 func (s *Service) handleAssignUserRole(c *gin.Context) {
 	if err := s.AssignRoleToUser(c.Param("userId"), c.Param("roleId")); err != nil {
+		s.emitManagementAudit(c, "user.role.assign", "user", c.Param("userId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "user.role.assign", "user", c.Param("userId"), true,
+		map[string]any{"roleId": c.Param("roleId")})
 	respond(c, http.StatusOK, "Role assigned successfully", nil)
 }
 
@@ -807,9 +842,12 @@ func (s *Service) handleAssignUserRole(c *gin.Context) {
 // @Router       /auth/users/{userId}/roles/{roleId} [delete]
 func (s *Service) handleRemoveUserRole(c *gin.Context) {
 	if err := s.RemoveRoleFromUser(c.Param("userId"), c.Param("roleId")); err != nil {
+		s.emitManagementAudit(c, "user.role.remove", "user", c.Param("userId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "user.role.remove", "user", c.Param("userId"), true,
+		map[string]any{"roleId": c.Param("roleId")})
 	respond(c, http.StatusOK, "Role removed successfully", nil)
 }
 

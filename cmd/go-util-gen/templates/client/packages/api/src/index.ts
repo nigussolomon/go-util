@@ -1,5 +1,5 @@
 export { Provider } from "react-redux"
-export { api, baseQueryWithReauth } from "./api"
+export { api, baseQueryWithReauth, setAuthFailureHandler } from "./api"
 export { store } from "./store"
 export type { AppDispatch, RootState } from "./store"
 export { useAppDispatch, useAppSelector } from "./hooks"

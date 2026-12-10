@@ -4,6 +4,7 @@ import {
   HomeIcon,
   UserIcon,
   Shield01Icon,
+  HistoryIcon,
 } from "@hugeicons/core-free-icons"
 
 import type { SidebarConfig } from "./sidebar-types"
@@ -39,6 +40,11 @@ export const sidebarConfig: SidebarConfig = {
           title: "Access Control",
           url: "/access-control",
           icon: <HugeiconsIcon icon={Shield01Icon} strokeWidth={2} />,
+        },
+        {
+          title: "Audit Log",
+          url: "/audit-logs",
+          icon: <HugeiconsIcon icon={HistoryIcon} strokeWidth={2} />,
         },
       ],
     },

@@ -12,6 +12,7 @@ import {
   useGetPermissionsQuery,
   useLoginMutation,
   useLogoutMutation,
+  setAuthFailureHandler,
 } from "@workspace/api"
 
 export type AuthStatus = "checking" | "in" | "out"
@@ -23,6 +24,7 @@ type AuthContextValue = {
   permissions: string[]
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  validateSession: () => Promise<boolean>
   hasPermission: (permission: string) => boolean
 }
 
@@ -39,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("checking")
   const [loginRequest] = useLoginMutation()
   const [logoutRequest] = useLogoutMutation()
-  const { data: me, isLoading: meLoading, isError: meError } = useGetMeQuery()
+  const { data: me, isLoading: meLoading, isError: meError, refetch } = useGetMeQuery()
   const { data: perms } = useGetPermissionsQuery()
 
   useEffect(() => {
@@ -64,6 +66,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus("out")
   }, [logoutRequest])
 
+  // Re-check the cookie session; used on navigation and after auth failures.
+  const validateSession = useCallback(async () => {
+    try {
+      const result = await refetch()
+      if (result.data?.data) {
+        setStatus("in")
+        return true
+      }
+      setStatus("out")
+      return false
+    } catch {
+      // The initial /auth/me fetch may not have started yet (StrictMode effect
+      // ordering); let that fetch settle the status instead.
+      return true
+    }
+  }, [refetch])
+
+  useEffect(() => {
+    setAuthFailureHandler(() => setStatus("out"))
+    return () => setAuthFailureHandler(null)
+  }, [])
+
   const permissions = useMemo(() => extractPermissions(perms), [perms])
   const hasPermission = useCallback(
     (permission: string) => status === "in" && (permissions.includes(permission) || permissions.includes("admin.access")),
@@ -71,8 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ status, user: me?.data ?? null, permissions, login, logout, hasPermission }),
-    [status, me, permissions, login, logout, hasPermission],
+    () => ({ status, user: me?.data ?? null, permissions, login, logout, validateSession, hasPermission }),
+    [status, me, permissions, login, logout, validateSession, hasPermission],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

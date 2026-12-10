@@ -7,11 +7,11 @@ export const authEndpoints = api.injectEndpoints({
   endpoints: (builder) => ({
     login: builder.mutation<unknown, LoginRequest>({
       query: (body) => ({ url: "/auth/login", method: "POST", body }),
-      invalidatesTags: ["Auth", "User"],
+      invalidatesTags: ["Auth", "User", "Audit"],
     }),
     logout: builder.mutation<unknown, void>({
       query: () => ({ url: "/auth/logout", method: "POST" }),
-      invalidatesTags: ["Auth", "User"],
+      invalidatesTags: ["Auth", "User", "Audit"],
     }),
     getMe: builder.query<MeResponse, void>({
       query: () => "/auth/me",

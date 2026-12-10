@@ -37,7 +37,7 @@ export const fileEndpoints = api.injectEndpoints({
     }),
     confirmUpload: builder.mutation<unknown, { fileId: string; key: string }>({
       query: (body) => ({ url: "/files/confirm", method: "POST", body }),
-      invalidatesTags: ["File"],
+      invalidatesTags: ["File", "Audit"],
     }),
     getFiles: builder.query<FileListResponse, { page?: number; limit?: number } | void>({
       query: (args) => ({ url: "/files", params: args ?? undefined }),
@@ -45,7 +45,7 @@ export const fileEndpoints = api.injectEndpoints({
     }),
     deleteFile: builder.mutation<unknown, string>({
       query: (id) => ({ url: `/files/${id}`, method: "DELETE" }),
-      invalidatesTags: ["File"],
+      invalidatesTags: ["File", "Audit"],
     }),
   }),
 })

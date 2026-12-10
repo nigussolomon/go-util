@@ -105,6 +105,10 @@ Use it two ways:
   automatically; go-crud writes enriched rows through its `AuditService`.
 - **Explicit records:** `goaudit.Record` / library auditors emit action-only
   entries. Never put payload data, credentials, or raw identifiers in audit.
+- go-auth emits `user.create/update/delete/activate/deactivate`,
+  `user.role.assign/remove`, `role.create`, and `role.permissions.assign/remove`
+  for admin mutations. Request evidence (including redacted passwords) is
+  captured by the go-audit middleware; only action metadata goes in `after`.
 
 [[- if .Feature.Pipes ]]
 go-pipe uses this same sink. Its `Auditor` hashes identifiers by default and
