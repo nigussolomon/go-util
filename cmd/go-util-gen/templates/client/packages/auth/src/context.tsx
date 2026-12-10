@@ -13,6 +13,8 @@ import {
   useLoginMutation,
   useLogoutMutation,
   setAuthFailureHandler,
+  markSessionValid,
+  markSessionInvalid,
 } from "@workspace/api"
 
 export type AuthStatus = "checking" | "in" | "out"
@@ -42,7 +44,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loginRequest] = useLoginMutation()
   const [logoutRequest] = useLogoutMutation()
   const { data: me, isLoading: meLoading, isError: meError, refetch } = useGetMeQuery()
-  const { data: perms } = useGetPermissionsQuery()
+  const { data: perms } = useGetPermissionsQuery(undefined, {
+    skip: status !== "in",
+  })
 
   useEffect(() => {
     if (meLoading) return
@@ -56,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       await loginRequest({ email, password }).unwrap()
+      markSessionValid()
       setStatus("checking")
     },
     [loginRequest],
@@ -63,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await logoutRequest().unwrap().catch(() => undefined)
+    markSessionInvalid()
     setStatus("out")
   }, [logoutRequest])
 
@@ -84,7 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refetch])
 
   useEffect(() => {
-    setAuthFailureHandler(() => setStatus("out"))
+    setAuthFailureHandler(() => {
+      markSessionInvalid()
+      setStatus("out")
+    })
     return () => setAuthFailureHandler(null)
   }, [])
 

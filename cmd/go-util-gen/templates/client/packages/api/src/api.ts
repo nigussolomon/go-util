@@ -13,10 +13,34 @@ const rawBaseQuery = fetchBaseQuery({
 
 let refreshPromise: Promise<boolean> | null = null
 let authFailureHandler: (() => void) | null = null
+let sessionKnownInvalid = false
 
-/** Registered by AuthProvider so a failed refresh can end the session in UI. */
+/** Registered by AuthProvider so an auth failure can end the session in UI. */
 export function setAuthFailureHandler(handler: (() => void) | null) {
   authFailureHandler = handler
+}
+
+/** Called after a successful login or logout to reset the refresh gate. */
+export function markSessionValid() {
+  sessionKnownInvalid = false
+}
+
+export function markSessionInvalid() {
+  sessionKnownInvalid = true
+}
+
+function requestUrl(args: string | FetchArgs): string {
+  return typeof args === "string" ? args : args.url
+}
+
+// These endpoints must never trigger a refresh themselves, otherwise a failed
+// login/refresh produces an endless chain of 401s.
+function isAuthProbe(url: string) {
+  return (
+    url.startsWith("/auth/login") ||
+    url.startsWith("/auth/refresh") ||
+    url.startsWith("/auth/register")
+  )
 }
 
 function refreshSession() {
@@ -47,9 +71,17 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
 ) => {
   let result = await rawBaseQuery(args, api, extraOptions)
   if (result.error?.status === 401) {
-    if (await refreshSession()) {
-      result = await rawBaseQuery(args, api, extraOptions)
-    } else {
+    const url = requestUrl(args)
+    if (!isAuthProbe(url) && !sessionKnownInvalid) {
+      if (await refreshSession()) {
+        result = await rawBaseQuery(args, api, extraOptions)
+        markSessionValid()
+      } else {
+        sessionKnownInvalid = true
+        authFailureHandler?.()
+      }
+    } else if (!isAuthProbe(url)) {
+      sessionKnownInvalid = true
       authFailureHandler?.()
     }
   }

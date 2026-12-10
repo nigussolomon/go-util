@@ -254,7 +254,7 @@ Rules:
 ## Generated project tools
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME.
-- `./tools/gen` is pinned to `v0.1.6` and runs the generator without
+- `./tools/gen` is pinned to `v0.1.7` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.

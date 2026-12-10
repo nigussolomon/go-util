@@ -37,9 +37,9 @@ function AppRoutes() {
   // A session can expire between pages; re-check the cookie on every route
   // change and send the user back to the login page when it is no longer valid.
   useEffect(() => {
-    if (route === "/" || route === "/signout") return
+    if (status !== "in" || route === "/" || route === "/signout") return
     void validateSession()
-  }, [route, validateSession])
+  }, [status, route, validateSession])
 
   useEffect(() => {
     if (status === "out" && route !== "/" && route !== "/signout") {
