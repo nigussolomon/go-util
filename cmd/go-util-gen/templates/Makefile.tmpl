@@ -1,12 +1,34 @@
-.PHONY: run zod tidy swagger check dev-up dev-down dev-logs dev-reset
+.PHONY: run client-install client-dev client-build client-check zod tidy swagger check dev-up dev-down dev-logs dev-reset
 
 # Build, run, and (in dev mode) auto-restart on source changes.
 run:
 	./run.sh
 
-# Generate Zod schemas from every *.dto.go file into web/schemas.
+[[- if .Client.Enabled ]]
+# Client monorepo (Bun-only, shadcn/ui + RTK Query).
+client-install:
+	cd clients && bun install
+
+client-dev:
+	cd clients && bun run dev
+
+client-build:
+	cd clients && bun run build
+
+client-check:
+	cd clients && bun run typecheck
+[[- else ]]
+client-install client-dev client-build client-check:
+	@echo "client workspace is disabled in this project"
+[[- end ]]
+
+# Generate Zod schemas from every *.dto.go file.
 zod:
+[[- if .Client.Enabled ]]
+	./tools/gen zod --out ./clients/packages/schemas --dir ./internal/app/modules
+[[- else ]]
 	./tools/gen zod --out ./web/schemas --dir ./internal/app/modules
+[[- end ]]
 
 dev-up:
 	docker compose up -d

@@ -1,12 +1,24 @@
-.PHONY: run zod tidy swagger check dev-up dev-down dev-logs dev-reset
+.PHONY: run client-install client-dev client-build client-check zod tidy swagger check dev-up dev-down dev-logs dev-reset
 
 # Build, run, and (in dev mode) auto-restart on source changes.
 run:
 	./run.sh
+# Client monorepo (Bun-only, shadcn/ui + RTK Query).
+client-install:
+	cd clients && bun install
 
-# Generate Zod schemas from every *.dto.go file into web/schemas.
+client-dev:
+	cd clients && bun run dev
+
+client-build:
+	cd clients && bun run build
+
+client-check:
+	cd clients && bun run typecheck
+
+# Generate Zod schemas from every *.dto.go file.
 zod:
-	./tools/gen zod --out ./web/schemas --dir ./internal/app/modules
+	./tools/gen zod --out ./clients/packages/schemas --dir ./internal/app/modules
 
 dev-up:
 	docker compose up -d

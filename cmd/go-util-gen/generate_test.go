@@ -415,3 +415,91 @@ type Widget struct {
 		t.Fatal(err)
 	}
 }
+
+func TestClientGeneratedByDefaultAndCanBeSkipped(t *testing.T) {
+	dir := t.TempDir()
+	if err := run([]string{"--no-git", "--module", "github.com/acme/shop", "--out", dir, "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"clients/package.json",
+		"clients/apps/web/src/App.tsx",
+		"clients/packages/api/src/store.ts",
+		"clients/packages/auth/src/context.tsx",
+		"clients/packages/schemas/src/index.ts",
+		"clients/skill.md",
+	} {
+		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
+			t.Errorf("missing default client file %s: %v", want, err)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(dir, "go-util-gen.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), "enabled: true") || !strings.Contains(string(manifest), "preset: \"b312h4lnDk\"") {
+		t.Errorf("manifest missing client settings: %s", manifest)
+	}
+
+	dir2 := t.TempDir()
+	if err := run([]string{"--no-git", "--no-client", "--module", "github.com/acme/min", "--out", dir2, "min"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir2, "clients")); !os.IsNotExist(err) {
+		t.Error("--no-client should not create clients/")
+	}
+}
+
+func TestClientCanBeAddedLater(t *testing.T) {
+	dir := t.TempDir()
+	if err := run([]string{"--no-git", "--no-client", "--module", "github.com/acme/min", "--out", dir, "min"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runClient([]string{"--project", dir}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"clients/package.json", "clients/packages/api/src/store.ts"} {
+		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
+			t.Errorf("client add missing %s: %v", want, err)
+		}
+	}
+}
+
+func TestModuleGeneratesClientEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	if err := run([]string{"--no-git", "--module", "github.com/acme/shop", "--out", dir, "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := `package models
+
+// @gen:resource orders
+
+type Order struct {
+	ID uint ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Name string ` + "`json:\"name\"`" + `
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "models/order.go"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runModule([]string{"--project", dir, "./models/order.go"}); err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/endpoints/orders.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(endpoint), "useGetOrdersQuery") || !strings.Contains(string(endpoint), "api.injectEndpoints") {
+		t.Errorf("client endpoint missing hooks: %s", endpoint)
+	}
+	index, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/endpoints/index.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(index), `export * from "./orders"`) {
+		t.Errorf("endpoint index not updated: %s", index)
+	}
+}

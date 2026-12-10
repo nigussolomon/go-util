@@ -1,0 +1,37 @@
+import { api } from "../api"
+
+export type [[ .Module.Name ]]ListResponse = { data?: unknown[]; meta?: unknown }
+export type [[ .Module.Name ]]ItemResponse = { data?: unknown }
+
+export const [[ lowerFirst .Module.Name ]]Endpoints = api.injectEndpoints({
+  endpoints: (builder) => ({
+    get[[ .Module.Name ]]s: builder.query<[[ .Module.Name ]]ListResponse, Record<string, string> | void>({
+      query: (params) => ({ url: "/[[ .Module.Resource ]]", params: params ?? undefined }),
+      providesTags: ["Project"],
+    }),
+    get[[ .Module.Name ]]: builder.query<[[ .Module.Name ]]ItemResponse, string>({
+      query: (id) => `/[[ .Module.Resource ]]/${id}`,
+      providesTags: ["Project"],
+    }),
+    create[[ .Module.Name ]]: builder.mutation<[[ .Module.Name ]]ItemResponse, Record<string, unknown>>({
+      query: (body) => ({ url: "/[[ .Module.Resource ]]", method: "POST", body }),
+      invalidatesTags: ["Project"],
+    }),
+    update[[ .Module.Name ]]: builder.mutation<[[ .Module.Name ]]ItemResponse, { id: string; body: Record<string, unknown> }>({
+      query: ({ id, body }) => ({ url: `/[[ .Module.Resource ]]/${id}`, method: "PATCH", body }),
+      invalidatesTags: ["Project"],
+    }),
+    delete[[ .Module.Name ]]: builder.mutation<unknown, string>({
+      query: (id) => ({ url: `/[[ .Module.Resource ]]/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Project"],
+    }),
+  }),
+})
+
+export const {
+  useGet[[ .Module.Name ]]sQuery,
+  useGet[[ .Module.Name ]]Query,
+  useCreate[[ .Module.Name ]]Mutation,
+  useUpdate[[ .Module.Name ]]Mutation,
+  useDelete[[ .Module.Name ]]Mutation,
+} = [[ lowerFirst .Module.Name ]]Endpoints

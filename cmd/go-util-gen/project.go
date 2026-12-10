@@ -42,17 +42,25 @@ type Module struct {
 	UpdateFields []DTOField `yaml:"updateFields,omitempty"`
 }
 
+// ClientConfig controls the generated client monorepo.
+type ClientConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Preset  string `yaml:"preset,omitempty"`
+	Base    string `yaml:"base,omitempty"`
+}
+
 // Project is the data model every template renders from.
 type Project struct {
-	Name         string   `yaml:"name"`
-	Module       string   `yaml:"module"`
-	Title        string   `yaml:"title"`
-	LibsVersion  string   `yaml:"libsVersion"`
-	GenVersion   string   `yaml:"genVersion"`
-	LocalLibsDir string   `yaml:"localLibsDir,omitempty"`
-	DB           string   `yaml:"db"`
-	Feature      Feature  `yaml:"features"`
-	Modules      []Module `yaml:"modules"`
+	Name         string       `yaml:"name"`
+	Module       string       `yaml:"module"`
+	Title        string       `yaml:"title"`
+	LibsVersion  string       `yaml:"libsVersion"`
+	GenVersion   string       `yaml:"genVersion"`
+	LocalLibsDir string       `yaml:"localLibsDir,omitempty"`
+	DB           string       `yaml:"db"`
+	Feature      Feature      `yaml:"features"`
+	Client       ClientConfig `yaml:"client"`
+	Modules      []Module     `yaml:"modules"`
 }
 
 func (p Project) validate() error {
@@ -78,7 +86,7 @@ func (p Project) validate() error {
 		return fmt.Errorf("unknown --db %q", p.DB)
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.4"
+		p.GenVersion = "v0.1.5"
 	}
 	return nil
 }

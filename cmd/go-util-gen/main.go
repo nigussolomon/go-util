@@ -18,6 +18,8 @@ func main() {
 		err = runZod(os.Args[2:])
 	case len(os.Args) > 1 && os.Args[1] == "module":
 		err = runModule(os.Args[2:])
+	case len(os.Args) > 1 && os.Args[1] == "client":
+		err = runClient(os.Args[2:])
 	case len(os.Args) > 1 && strings.HasSuffix(os.Args[1], ".go"):
 		// Shorthand: go-util-gen ./models/order.go
 		err = runModule(os.Args[1:])
@@ -35,12 +37,12 @@ func run(args []string) error {
 	var (
 		module, title, libsVersion, genVersion, localLibsDir, db, preset, out, manifest string
 		withAuth, withFiles, withPipes, withSwagger                                     bool
-		force, dryRun, demo, noGit                                                      bool
+		force, dryRun, demo, noGit, noClient                                            bool
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
 	fs.StringVar(&title, "title", "", "Swagger/README title (default derived from NAME)")
 	fs.StringVar(&libsVersion, "libs-version", "v0.1.1", "version for go-util library requirements")
-	fs.StringVar(&genVersion, "gen-version", "v0.1.4", "generator version pinned in the generated project wrapper")
+	fs.StringVar(&genVersion, "gen-version", "v0.1.5", "generator version pinned in the generated project wrapper")
 	fs.StringVar(&localLibsDir, "local-libs-dir", "", "emit replace directives to this directory instead of versions")
 	fs.StringVar(&db, "db", "postgres", "postgres|sqlite")
 	fs.StringVar(&preset, "preset", "", "full|minimal feature preset")
@@ -54,6 +56,7 @@ func run(args []string) error {
 	fs.BoolVar(&dryRun, "dry-run", false, "list files without writing")
 	fs.BoolVar(&demo, "demo", false, "internal: include the demo app's example posts module")
 	fs.BoolVar(&noGit, "no-git", false, "skip git init and initial commit for a standalone project")
+	fs.BoolVar(&noClient, "no-client", false, "skip the generated client monorepo (included by default)")
 	// Accept the documented `new` subcommand; without it, flags + NAME work too.
 	if len(args) > 0 && args[0] == "new" {
 		args = args[1:]
@@ -110,6 +113,11 @@ func run(args []string) error {
 		LocalLibsDir: localLibsDir,
 		DB:           db,
 		Feature:      Feature{Auth: true},
+		Client: ClientConfig{
+			Enabled: !noClient,
+			Preset:  defaultClientPreset,
+			Base:    defaultClientBase,
+		},
 	}
 	if project.Module == "" {
 		project.Module = "github.com/example/" + project.Name

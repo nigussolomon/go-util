@@ -75,7 +75,17 @@ func runModule(args []string) error {
 		return nil
 	}
 
+	if p.Client.Enabled {
+		rel, err := writeModuleClientEndpoint(mod, projectDir, force)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("generated %s\n", rel)
+	}
 	schemasDir := filepath.Join(projectDir, "web", "schemas")
+	if p.Client.Enabled {
+		schemasDir = filepath.Join(projectDir, "clients", "packages", "schemas")
+	}
 	modulesDir := filepath.Join(projectDir, "internal", "app", "modules")
 	if err := runZod([]string{"--dir", modulesDir, "--out", schemasDir}); err != nil {
 		return err
@@ -105,6 +115,10 @@ func loadManifest(path string) (Project, error) {
 			}
 			if line == "modules:" {
 				section = "modules"
+				continue
+			}
+			if line == "client:" {
+				section = "client"
 				continue
 			}
 			section = "project"
@@ -147,6 +161,21 @@ func loadManifest(path string) (Project, error) {
 				p.Feature.Pipes = enabled
 			case "swagger":
 				p.Feature.Swagger = enabled
+			}
+			continue
+		}
+		if section == "client" {
+			key, value, ok := splitKV(line)
+			if !ok {
+				continue
+			}
+			switch key {
+			case "enabled":
+				p.Client.Enabled, _ = strconv.ParseBool(value)
+			case "preset":
+				p.Client.Preset = unquote(value)
+			case "base":
+				p.Client.Base = unquote(value)
 			}
 			continue
 		}

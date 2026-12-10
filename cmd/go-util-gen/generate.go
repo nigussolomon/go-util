@@ -18,12 +18,14 @@ import (
 var templateFS embed.FS
 
 var funcs = template.FuncMap{
-	"upper":   strings.ToUpper,
-	"lower":   strings.ToLower,
-	"title":   strings.Title,
-	"replace": strings.ReplaceAll,
-	"join":    strings.Join,
-	"quote":   strconv.Quote,
+	"upper":      strings.ToUpper,
+	"lower":      strings.ToLower,
+	"title":      strings.Title,
+	"replace":    strings.ReplaceAll,
+	"join":       strings.Join,
+	"quote":      strconv.Quote,
+	"lowerFirst": lowerFirst,
+	"pluralize":  pluralize,
 }
 
 // skipped reports whether a template should be omitted for this project's
@@ -51,6 +53,10 @@ func skipped(rel string, p Project) bool {
 	case rel == "docker-compose.yml.tmpl" && p.DB != "postgres" && !p.Feature.Files:
 		return true
 	case strings.HasPrefix(rel, "module/"):
+		return true
+	case strings.HasPrefix(rel, "client/"):
+		return true
+	case rel == "client-endpoint.ts.tmpl":
 		return true
 	}
 	return false
@@ -105,7 +111,7 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		p.DB = "postgres"
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.4"
+		p.GenVersion = "v0.1.5"
 	}
 	var files []string
 	err := fs.WalkDir(templateFS, "templates", func(path string, d fs.DirEntry, err error) error {
@@ -142,6 +148,39 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	// Copy the frozen client monorepo verbatim. Template delimiters in
+	// frontend files (Tailwind/CSS) make text/template unsafe here.
+	if p.Client.Enabled {
+		err := fs.WalkDir(templateFS, "templates/client", func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			rel := strings.TrimPrefix(path, "templates/client/")
+			target := filepath.Join("clients", rel)
+			files = append(files, target)
+			if dryRun {
+				return nil
+			}
+			content, err := templateFS.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			dest := filepath.Join(outDir, target)
+			if !force {
+				if _, err := os.Stat(dest); err == nil {
+					return fmt.Errorf("refusing to overwrite %s (use --force)", dest)
+				}
+			}
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(dest, content, 0o644)
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Render one module folder per generated module.

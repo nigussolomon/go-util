@@ -64,6 +64,18 @@ make zod          # writes web/schemas/*.ts
 ./tools/gen zod --out ./web/schemas --dir ./internal/app/modules
 ```
 
+[[- if .Client.Enabled ]]
+## Client workspace
+
+A Bun-only `clients/` monorepo is included: Vite + shadcn/ui + RTK Query, with
+shared `@workspace/api`, `@workspace/auth`, `@workspace/schemas`, `@workspace/ui`,
+and `@workspace/theme` packages. Start it with `make client-install` then
+`make client-dev`.
+
+[[- else ]]
+No client workspace was generated. Add it later with `./tools/gen client`.
+
+[[- end ]]
 Standalone generation includes a `.gitignore` and creates an initial git
 commit (`--no-git` skips this). Regeneration inside an existing repo never
 commits.

@@ -12,6 +12,10 @@ features:
   files: [[ .Feature.Files ]]
   pipes: [[ .Feature.Pipes ]]
   swagger: [[ .Feature.Swagger ]]
+client:
+  enabled: [[ .Client.Enabled ]]
+  preset: [[ quote .Client.Preset ]]
+  base: [[ quote .Client.Base ]]
 modules:
 [[- range .Modules ]]
   - name: [[ .Name ]]

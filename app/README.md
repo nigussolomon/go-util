@@ -55,7 +55,12 @@ Module DTOs live in `<module>.dto.go`. Generate frontend Zod schemas with:
 make zod          # writes web/schemas/*.ts
 ./tools/gen zod --out ./web/schemas --dir ./internal/app/modules
 ```
+## Client workspace
 
+A Bun-only `clients/` monorepo is included: Vite + shadcn/ui + RTK Query, with
+shared `@workspace/api`, `@workspace/auth`, `@workspace/schemas`, `@workspace/ui`,
+and `@workspace/theme` packages. Start it with `make client-install` then
+`make client-dev`.
 Standalone generation includes a `.gitignore` and creates an initial git
 commit (`--no-git` skips this). Regeneration inside an existing repo never
 commits.

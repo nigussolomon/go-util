@@ -1,0 +1,35 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ],
+  "compilerOptions": {
+    "paths": {
+  "@/*": [
+    "./src/*"
+  ],
+  "@workspace/ui/*": [
+    "../../packages/ui/src/*"
+  ],
+  "@workspace/api": [
+    "../../packages/api/src/index.ts"
+  ],
+  "@workspace/api/*": [
+    "../../packages/api/src/*"
+  ],
+  "@workspace/auth": [
+    "../../packages/auth/src/index.ts"
+  ],
+  "@workspace/schemas": [
+    "../../packages/schemas/src/index.ts"
+  ],
+  "@workspace/schemas/*": [
+    "../../packages/schemas/src/*"
+  ],
+  "@workspace/theme": [
+    "../../packages/theme/src/index.ts"
+  ]
+}
+  }
+}
