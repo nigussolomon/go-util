@@ -163,6 +163,7 @@ func (s *Service) handleRegister(c *gin.Context) {
 		return
 	}
 	s.emitAudit(c, "register", true)
+	s.setSessionCookies(c, tokens)
 	respond(c, http.StatusCreated, "User registered successfully", tokens)
 }
 
@@ -185,6 +186,7 @@ func (s *Service) handleLogin(c *gin.Context) {
 		return
 	}
 	s.emitAudit(c, "login", true)
+	s.setSessionCookies(c, tokens)
 	respond(c, http.StatusOK, "Login successful", tokens)
 }
 
@@ -206,6 +208,7 @@ func (s *Service) handleRefresh(c *gin.Context) {
 		return
 	}
 	s.emitAudit(c, "refresh", true)
+	s.setSessionCookies(c, tokens)
 	respond(c, http.StatusOK, "Token refreshed successfully", tokens)
 }
 
@@ -225,6 +228,7 @@ func (s *Service) handleLogout(c *gin.Context) {
 		return
 	}
 	s.emitAudit(c, "logout", true)
+	s.clearSessionCookies(c)
 	respond(c, http.StatusOK, "Logged out successfully", nil)
 }
 
@@ -246,6 +250,7 @@ func (s *Service) handleLogoutAll(c *gin.Context) {
 		return
 	}
 	s.emitAudit(c, "logout-all", true)
+	s.clearSessionCookies(c)
 	respond(c, http.StatusOK, "Logged out of all sessions successfully", nil)
 }
 
@@ -344,6 +349,7 @@ func (s *Service) handleOTPLogin(c *gin.Context) {
 		return
 	}
 	s.emitAudit(c, "otp-login", true)
+	s.setSessionCookies(c, tokens)
 	respond(c, http.StatusOK, "Login successful", tokens)
 }
 
@@ -408,6 +414,7 @@ func (s *Service) handleVerify(c *gin.Context) {
 		abortError(c, err)
 		return
 	}
+	s.setSessionCookies(c, tokens)
 	respond(c, http.StatusOK, "Account verified successfully", tokens)
 }
 
@@ -490,6 +497,7 @@ func (s *Service) handleOnboardingUser(c *gin.Context) {
 		abortError(c, err)
 		return
 	}
+	s.setSessionCookies(c, tokens)
 	respond(c, http.StatusCreated, "User created successfully", tokens)
 }
 

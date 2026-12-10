@@ -1,52 +1,29 @@
+// Session cookies are httpOnly and managed by go-auth. The browser sends them
+// automatically; the client never reads or stores tokens in JS.
+
 export type Tokens = { accessToken: string; refreshToken: string }
 
-let accessToken = ""
-let refreshToken = ""
-
-export function setTokens(tokens: Tokens) {
-  accessToken = tokens.accessToken
-  refreshToken = tokens.refreshToken
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem("gopipe.refreshToken", tokens.refreshToken)
-  }
+export function setTokens(_tokens: Tokens) {
+  // No-op: cookies are set by the server.
 }
 
 export function clearTokens() {
-  accessToken = ""
-  refreshToken = ""
-  if (typeof localStorage !== "undefined") {
-    localStorage.removeItem("gopipe.refreshToken")
-  }
+  // No-op: logout clears cookies on the server.
 }
 
 export function getAccessToken() {
-  return accessToken
+  return ""
 }
 
 export function getRefreshToken() {
-  if (!refreshToken && typeof localStorage !== "undefined") {
-    refreshToken = localStorage.getItem("gopipe.refreshToken") || ""
-  }
-  return refreshToken
+  return ""
 }
 
 export function hasAccessToken() {
-  return Boolean(getAccessToken())
+  // Cannot read httpOnly cookies. AuthProvider always checks /auth/me on load.
+  return true
 }
 
-type MaybeEnvelope = {
-  data?: { accessToken?: string; refreshToken?: string; tokens?: { accessToken?: string; refreshToken?: string } }
-  accessToken?: string
-  refreshToken?: string
-}
-
-export function extractTokens(payload: unknown): Tokens | null {
-  const body = payload as MaybeEnvelope | null
-  if (!body) return null
-  const access = body.data?.accessToken ?? body.data?.tokens?.accessToken ?? body.accessToken
-  const refresh = body.data?.refreshToken ?? body.data?.tokens?.refreshToken ?? body.refreshToken
-  if (!access || !refresh) return null
-  const tokens = { accessToken: access, refreshToken: refresh }
-  setTokens(tokens)
-  return tokens
+export function extractTokens(_payload: unknown): Tokens | null {
+  return null
 }

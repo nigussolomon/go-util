@@ -16,5 +16,7 @@ Read `skill.md` in this directory for the full contract.
 - Standalone generation creates `.gitignore` and an initial commit; use `--no-git` to skip.
 - Client is Bun-only: apps consume `@workspace/api`, `@workspace/auth`, `@workspace/ui`, and `@workspace/schemas`.
 - No direct `fetch` in apps; all integrations are RTK Query slices in `packages/api`.
+- Sessions are httpOnly cookies; never store tokens in JS or `localStorage`.
+- The sidebar starts empty; add labeled `sections` with required icons in `clients/apps/web/src/config/sidebar.tsx`.
 - Zod schemas in `clients/packages/schemas` are generated; never hand-edit them.
 - When adding a module: service → controller → registry field → route file.

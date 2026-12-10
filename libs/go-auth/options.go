@@ -30,6 +30,8 @@ type Options struct {
 	RefreshTokenField      string        // default "refresh_token"
 	AccessTokenField       string        // default "access_token"
 	RefreshTokenHeaderName string        // default "x-refresh-token"
+	// Cookies enables httpOnly access/refresh cookies for browser clients.
+	Cookies *CookieOptions
 
 	DisabledRoutes []string
 

@@ -5,42 +5,27 @@ import {
   type FetchArgs,
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react"
-import { clearTokens, extractTokens, getAccessToken, getRefreshToken, setTokens, type Tokens } from "./tokens"
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: "/api",
-  credentials: "same-origin",
-  prepareHeaders: (headers) => {
-    const token = getAccessToken()
-    if (token) headers.set("authorization", `Bearer ${token}`)
-    return headers
-  },
+  credentials: "include",
 })
 
-let refreshPromise: Promise<Tokens | null> | null = null
+let refreshPromise: Promise<boolean> | null = null
 
-function refreshTokens() {
+function refreshSession() {
   if (!refreshPromise) {
     refreshPromise = (async () => {
-      const refresh = getRefreshToken()
-      if (!refresh) {
-        clearTokens()
-        return null
-      }
       try {
         const response = await fetch("/api/auth/refresh", {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refreshToken: refresh }),
+          body: "{}",
         })
-        if (!response.ok) {
-          clearTokens()
-          return null
-        }
-        return extractTokens(await response.json())
+        return response.ok
       } catch {
-        clearTokens()
-        return null
+        return false
       }
     })().finally(() => {
       refreshPromise = null
@@ -56,9 +41,7 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
 ) => {
   let result = await rawBaseQuery(args, api, extraOptions)
   if (result.error?.status === 401) {
-    const tokens = await refreshTokens()
-    if (tokens) {
-      setTokens(tokens)
+    if (await refreshSession()) {
       result = await rawBaseQuery(args, api, extraOptions)
     }
   }

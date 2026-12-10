@@ -1,28 +1,39 @@
-import { AuthProvider, ProtectedRoute, useAuth } from "@workspace/auth"
-import { Button } from "@workspace/ui/components/button"
+import { useEffect } from "react"
 
-function Dashboard() {
-  const { user, logout } = useAuth()
+import { AuthProvider, ProtectedRoute, useAuth } from "@workspace/auth"
+import { TooltipProvider } from "@workspace/ui/components/tooltip"
+
+import { DashboardPage } from "./pages/dashboard-page"
+import { SignOutPage } from "./components/sign-out-page"
+import { useAppRoute } from "./router"
+
+function AppRoutes() {
+  const { route, navigate } = useAppRoute()
+  const { status } = useAuth()
+
+  useEffect(() => {
+    if (status === "in" && route === "/") {
+      navigate("/dashboard", true)
+    }
+  }, [status, route, navigate])
+
+  if (route === "/signout") {
+    return <SignOutPage onSignedIn={() => navigate("/")} />
+  }
+
   return (
-    <div className="flex min-h-svh flex-col gap-4 p-6 text-sm">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-medium">Project ready!</h1>
-          <p className="text-muted-foreground">Signed in as {user?.email ?? "user"}.</p>
-        </div>
-        <Button variant="outline" onClick={() => void logout()}>Sign out</Button>
-      </div>
-      <p>Use @workspace/api RTK Query hooks for all server integrations.</p>
-    </div>
+    <ProtectedRoute>
+      <DashboardPage onSignOut={() => navigate("/signout")} />
+    </ProtectedRoute>
   )
 }
 
 export function App() {
   return (
-    <AuthProvider>
-      <ProtectedRoute>
-        <Dashboard />
-      </ProtectedRoute>
-    </AuthProvider>
+    <TooltipProvider>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </TooltipProvider>
   )
 }

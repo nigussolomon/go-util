@@ -8,8 +8,6 @@ import {
   type ReactNode,
 } from "react"
 import {
-  clearTokens,
-  hasAccessToken,
   useGetMeQuery,
   useGetPermissionsQuery,
   useLoginMutation,
@@ -38,23 +36,20 @@ function extractPermissions(payload: unknown): string[] {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<AuthStatus>(hasAccessToken() ? "checking" : "out")
+  const [status, setStatus] = useState<AuthStatus>("checking")
   const [loginRequest] = useLoginMutation()
   const [logoutRequest] = useLogoutMutation()
-  const skip = status === "out"
-  const { data: me, isLoading: meLoading, isError: meError } = useGetMeQuery(undefined, { skip })
-  const { data: perms } = useGetPermissionsQuery(undefined, { skip })
+  const { data: me, isLoading: meLoading, isError: meError } = useGetMeQuery()
+  const { data: perms } = useGetPermissionsQuery()
 
   useEffect(() => {
-    if (status === "out") return
     if (meLoading) return
     if (meError || !me?.data) {
-      clearTokens()
       setStatus("out")
       return
     }
     setStatus("in")
-  }, [me, meLoading, meError, status])
+  }, [me, meLoading, meError])
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -66,7 +61,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await logoutRequest().unwrap().catch(() => undefined)
-    clearTokens()
     setStatus("out")
   }, [logoutRequest])
 

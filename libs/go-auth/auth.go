@@ -324,6 +324,9 @@ func (s *Service) Refresh(c *gin.Context) (Tokens, error) {
 		raw = c.GetHeader(s.opts.RefreshTokenHeaderName)
 	}
 	if raw == "" {
+		raw = s.cookieToken(c, true)
+	}
+	if raw == "" {
 		body, err := readBody(c)
 		if err != nil {
 			return Tokens{}, invalidCredentials()

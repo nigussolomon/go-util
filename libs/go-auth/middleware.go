@@ -62,6 +62,9 @@ func (s *Service) JWTMiddleware() gin.HandlerFunc {
 
 		raw := extractBearer(c)
 		if raw == "" {
+			raw = s.cookieToken(c, false)
+		}
+		if raw == "" {
 			c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
 			c.Abort()
 			return

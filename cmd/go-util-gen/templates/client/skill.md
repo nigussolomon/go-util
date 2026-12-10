@@ -7,6 +7,12 @@ template. It owns the frontend for the generated Go API.
 
 ```
 apps/web/                 Vite app; /api is proxied to the Go server in dev
+  src/App.tsx              auth provider + route switch
+  src/router.tsx           tiny History API router: /, /dashboard, /signout
+  src/pages/               page shells (dashboard starts empty)
+  src/components/          app-sidebar, nav-main, nav-user, team-switcher,
+                           sign-out-page
+  src/config/              sidebar.tsx (editable config), sidebar-types.ts
 packages/ui/              shadcn/ui components and global CSS
 packages/api/             RTK Query store, base query, endpoint slices
 packages/auth/            AuthProvider, login/logout/refresh, RBAC guards
@@ -16,6 +22,47 @@ packages/theme/           shared theme helpers
 
 All apps consume `@workspace/api`, `@workspace/auth`, `@workspace/schemas`,
 `@workspace/ui`, and `@workspace/theme`.
+
+## Routes and auth
+
+- `/` redirects to `/dashboard` once the session is confirmed; unauthenticated
+  visitors see the `login-02` block from `@workspace/ui/components/login-form`.
+- `/dashboard` is the protected empty shell using the shadcn `sidebar-07`
+  layout (`SidebarProvider` → `AppSidebar` + `SidebarInset`).
+- `/signout` calls logout, clears the httpOnly session cookies, and offers a
+  "Sign in again" action.
+- Sessions are **cookies only**. go-auth writes httpOnly `gopipe_access` /
+  `gopipe_refresh` cookies. The client never reads or stores tokens in JS;
+  RTK Query uses `credentials: "include"` and the provider restores state with
+  `/auth/me`. Do not reintroduce token storage in `localStorage`.
+- `TooltipProvider` wraps the app because shadcn tooltips drive collapsed
+  sidebar labels.
+
+## Sidebar configuration
+
+`apps/web/src/config/sidebar.tsx` is the single editable config. It is generated
+empty:
+
+```ts
+export const sidebarConfig: SidebarConfig = {
+  teams: [],
+  sections: [],
+  user: null,
+}
+```
+
+Populate it to add navigation. Types live in `sidebar-types.ts`:
+
+- `teams` — workspace switcher entries (`name`, `logo`, optional `plan`).
+- `sections[]` — labeled menu groups: `{ label, items }`. Each item has a
+  `title`, `url`, required `icon`, and optional `items` for a collapsible group.
+- `user` — footer avatar/menu (`name`, `email`, optional `avatar`, `fallback`);
+  its "Log out" is wired to the same sign-out flow.
+
+Icons are **required** on teams, items and projects so every entry remains
+identifiable when the sidebar is collapsed. Expandable groups expand inline when
+open and show a hover flyout (shadcn Popover) when collapsed. Add new sections by
+adding another entry to `sections` — no component changes needed.
 
 ## Rules
 

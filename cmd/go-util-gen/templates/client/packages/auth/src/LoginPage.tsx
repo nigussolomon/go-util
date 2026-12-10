@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { Button } from "@workspace/ui/components/button"
+import { LoginForm } from "@workspace/ui/components/login-form"
 import { useAuth } from "./context"
 
 export function LoginPage() {
@@ -9,7 +9,7 @@ export function LoginPage() {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
 
-  async function onSubmit(event: FormEvent) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
     setError("")
@@ -24,30 +24,16 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-svh items-center justify-center p-6">
-      <form onSubmit={onSubmit} className="flex w-full max-w-sm flex-col gap-4 text-sm">
-        <div>
-          <h1 className="font-medium">Sign in</h1>
-          <p className="text-muted-foreground">Use your go-auth account.</p>
-        </div>
-        <input
-          aria-label="Email"
-          className="rounded-md border bg-background px-3 py-2"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          type="email"
-          required
-        />
-        <input
-          aria-label="Password"
-          className="rounded-md border bg-background px-3 py-2"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          type="password"
-          required
-        />
-        {error ? <p className="text-destructive text-xs">{error}</p> : null}
-        <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-      </form>
+      <LoginForm
+        className="w-full max-w-sm"
+        email={email}
+        password={password}
+        onEmailChange={setEmail}
+        onPasswordChange={setPassword}
+        error={error}
+        busy={busy}
+        onSubmit={onSubmit}
+      />
     </div>
   )
 }
