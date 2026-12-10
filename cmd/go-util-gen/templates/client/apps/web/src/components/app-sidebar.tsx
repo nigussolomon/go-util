@@ -18,10 +18,12 @@ import { sidebarConfig as defaultConfig } from "@/config/sidebar"
 export function AppSidebar({
   config = defaultConfig,
   onSignOut,
+  onNavigate,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   config?: SidebarConfig
   onSignOut?: () => void
+  onNavigate?: (url: string) => void
 }) {
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -36,6 +38,7 @@ export function AppSidebar({
             key={section.label}
             label={section.label}
             items={section.items}
+            onNavigate={onNavigate}
           />
         ))}
       </SidebarContent>

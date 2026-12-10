@@ -18,7 +18,8 @@ Read `skill.md` in this directory for the full contract.
 - Client is Bun-only: apps consume `@workspace/api`, `@workspace/auth`, `@workspace/ui`, and `@workspace/schemas`.
 - No direct `fetch` in apps; all integrations are RTK Query slices in `packages/api`.
 - Sessions are httpOnly cookies; never store tokens in JS or `localStorage`.
-- The sidebar starts empty; add labeled `sections` with required icons in `clients/apps/web/src/config/sidebar.tsx`.
+- The sidebar config lives in `clients/apps/web/src/config/sidebar.tsx`; keep the dashboard page empty.
+- Admin pages use the shared `DataTable`; put column config in pages, server search in `@workspace/api`.
 - Zod schemas in `clients/packages/schemas` are generated; never hand-edit them.
 [[- end ]]
 - When adding a module: service → controller → registry field → route file.

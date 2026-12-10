@@ -1,11 +1,26 @@
 import { useEffect } from "react"
 
-import { AuthProvider, ProtectedRoute, useAuth } from "@workspace/auth"
+import {
+  AuthProvider,
+  ProtectedRoute,
+  RequirePermission,
+  useAuth,
+} from "@workspace/auth"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
-import { DashboardPage } from "./pages/dashboard-page"
+import { AppShell } from "./components/app-shell"
 import { SignOutPage } from "./components/sign-out-page"
+import { AccessControlPage } from "./pages/access-control-page"
+import { DashboardPage } from "./pages/dashboard-page"
+import { UsersPage } from "./pages/users-page"
 import { useAppRoute } from "./router"
+
+const TITLES = {
+  "/": "Dashboard",
+  "/dashboard": "Dashboard",
+  "/users": "User Management",
+  "/access-control": "Access Control",
+} as const
 
 function AppRoutes() {
   const { route, navigate } = useAppRoute()
@@ -21,9 +36,26 @@ function AppRoutes() {
     return <SignOutPage onSignedIn={() => navigate("/")} />
   }
 
+  let content
+  if (route === "/users") {
+    content = (
+      <RequirePermission permission="admin.access">
+        <UsersPage />
+      </RequirePermission>
+    )
+  } else if (route === "/access-control") {
+    content = (
+      <RequirePermission permission="admin.access">
+        <AccessControlPage />
+      </RequirePermission>
+    )
+  } else {
+    content = <DashboardPage />
+  }
+
   return (
     <ProtectedRoute>
-      <DashboardPage onSignOut={() => navigate("/signout")} />
+      <AppShell title={TITLES[route]}>{content}</AppShell>
     </ProtectedRoute>
   )
 }

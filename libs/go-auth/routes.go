@@ -2,6 +2,7 @@ package goauth
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -522,6 +523,15 @@ func (s *Service) handlePermissions(c *gin.Context) {
 			}
 		}
 	}
+	if q := strings.TrimSpace(c.Query("q")); q != "" {
+		filtered := make([]string, 0, len(permissions))
+		for _, permission := range permissions {
+			if strings.Contains(strings.ToLower(permission), strings.ToLower(q)) {
+				filtered = append(filtered, permission)
+			}
+		}
+		permissions = filtered
+	}
 	respond(c, http.StatusOK, "Permissions fetched successfully", permissions)
 }
 
@@ -568,6 +578,15 @@ func (s *Service) handleListRoles(c *gin.Context) {
 	if err != nil {
 		abortError(c, err)
 		return
+	}
+	if q := strings.TrimSpace(c.Query("q")); q != "" {
+		filtered := make([]Role, 0, len(roles))
+		for _, role := range roles {
+			if strings.Contains(strings.ToLower(role.Name), strings.ToLower(q)) {
+				filtered = append(filtered, role)
+			}
+		}
+		roles = filtered
 	}
 	respond(c, http.StatusOK, "Roles fetched successfully", roles)
 }

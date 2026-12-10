@@ -1,34 +1,59 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 
-export type AppRoute = "/" | "/dashboard" | "/signout"
+export type AppRoute =
+  | "/"
+  | "/dashboard"
+  | "/users"
+  | "/access-control"
+  | "/signout"
 
 function readRoute(): AppRoute {
-  if (window.location.pathname === "/signout") return "/signout"
-  if (window.location.pathname === "/dashboard") return "/dashboard"
+  const path = window.location.pathname
+  if (path === "/signout") return "/signout"
+  if (path === "/dashboard") return "/dashboard"
+  if (path === "/users") return "/users"
+  if (path === "/access-control") return "/access-control"
   return "/"
 }
 
-// Minimal History API routing keeps the template dependency-free. The Vite dev
-// server and production SPA fallback both serve index.html for these paths.
+// Single module-level store so every useAppRoute() call shares one route.
+let current = readRoute()
+const listeners = new Set<() => void>()
+
+function notify() {
+  for (const listener of listeners) listener()
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    current = readRoute()
+    notify()
+  })
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
 export function useAppRoute() {
-  const [route, setRoute] = useState<AppRoute>(readRoute)
-
-  useEffect(() => {
-    const onPopState = () => setRoute(readRoute())
-    window.addEventListener("popstate", onPopState)
-    return () => window.removeEventListener("popstate", onPopState)
-  }, [])
-
-  const navigate = useCallback((next: AppRoute, replace = false) => {
-    if (window.location.pathname !== next) {
-      if (replace) {
-        window.history.replaceState({}, "", next)
-      } else {
-        window.history.pushState({}, "", next)
+  const route = useSyncExternalStore(subscribe, () => current)
+  const navigate = useCallback(
+    (next: AppRoute, replace = false) => {
+      if (current === next) return
+      if (window.location.pathname !== next) {
+        if (replace) {
+          window.history.replaceState({}, "", next)
+        } else {
+          window.history.pushState({}, "", next)
+        }
       }
-    }
-    setRoute(next)
-  }, [])
-
+      current = next
+      notify()
+    },
+    [],
+  )
   return { route, navigate }
 }

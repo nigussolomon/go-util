@@ -7,14 +7,14 @@ template. It owns the frontend for the generated Go API.
 
 ```
 apps/web/                 Vite app; /api is proxied to the Go server in dev
-  src/App.tsx              auth provider + route switch
-  src/router.tsx           tiny History API router: /, /dashboard, /signout
-  src/pages/               page shells (dashboard starts empty)
-  src/components/          app-sidebar, nav-main, nav-user, team-switcher,
-                           sign-out-page
+  src/App.tsx              auth provider + route switch; owns the single AppShell
+  src/router.tsx           shared History API route store (useAppRoute)
+  src/components/          app-shell, app-sidebar, nav-main, nav-user,
+                           team-switcher, sign-out-page, file-upload
+  src/pages/               dashboard (empty), users, access-control
   src/config/              sidebar.tsx (editable config), sidebar-types.ts
 packages/ui/              shadcn/ui components and global CSS
-packages/api/             RTK Query store, base query, endpoint slices
+packages/api/             RTK Query store, base query, endpoint slices, uploader
 packages/auth/            AuthProvider, login/logout/refresh, RBAC guards
 packages/schemas/         Zod schemas generated from Go DTOs
 packages/theme/           shared theme helpers
@@ -27,10 +27,15 @@ All apps consume `@workspace/api`, `@workspace/auth`, `@workspace/schemas`,
 
 - `/` redirects to `/dashboard` once the session is confirmed; unauthenticated
   visitors see the `login-02` block from `@workspace/ui/components/login-form`.
-- `/dashboard` is the protected empty shell using the shadcn `sidebar-07`
-  layout (`SidebarProvider` → `AppSidebar` + `SidebarInset`).
+- `/dashboard` is a protected, **empty** page shell.
+- `/users` and `/access-control` are protected by `RequirePermission("admin.access")`
+  and use the configured `DataTable`.
 - `/signout` calls logout, clears the httpOnly session cookies, and offers a
   "Sign in again" action.
+- The shell (`SidebarProvider`) is mounted once in `App.tsx` and stays mounted
+  across route changes. Keep page components returning only their content.
+- Navigation links call the shared `useAppRoute().navigate` instead of plain
+  `<a href>` clicks so route changes are client-side, not full reloads.
 - Sessions are **cookies only**. go-auth writes httpOnly `gopipe_access` /
   `gopipe_refresh` cookies. The client never reads or stores tokens in JS;
   RTK Query uses `credentials: "include"` and the provider restores state with
@@ -40,29 +45,58 @@ All apps consume `@workspace/api`, `@workspace/auth`, `@workspace/schemas`,
 
 ## Sidebar configuration
 
-`apps/web/src/config/sidebar.tsx` is the single editable config. It is generated
-empty:
+`apps/web/src/config/sidebar.tsx` is the single editable config. It ships with
+one workspace and two sections; the dashboard page itself stays empty:
 
 ```ts
 export const sidebarConfig: SidebarConfig = {
-  teams: [],
-  sections: [],
+  teams: [{ name: "Workspace", logo: <icon /> }],
+  sections: [
+    { label: "Overview", items: [/* Dashboard */] },
+    { label: "Administrative", items: [/* Users, Access Control */] },
+  ],
   user: null,
 }
 ```
 
-Populate it to add navigation. Types live in `sidebar-types.ts`:
+Types live in `sidebar-types.ts`:
 
-- `teams` — workspace switcher entries (`name`, `logo`, optional `plan`).
-- `sections[]` — labeled menu groups: `{ label, items }`. Each item has a
-  `title`, `url`, required `icon`, and optional `items` for a collapsible group.
-- `user` — footer avatar/menu (`name`, `email`, optional `avatar`, `fallback`);
-  its "Log out" is wired to the same sign-out flow.
+- `teams` — workspace switcher entries; a single team renders without a dropdown.
+- `sections[]` — labeled menu groups `{ label, items }`. Each item has a `title`,
+  `url`, required `icon`, and optional `items` for a collapsible group.
+- `user` — footer menu. `AppShell` injects the authenticated user at runtime,
+  so the template keeps `user: null`.
 
 Icons are **required** on teams, items and projects so every entry remains
-identifiable when the sidebar is collapsed. Expandable groups expand inline when
-open and show a hover flyout (shadcn Popover) when collapsed. Add new sections by
-adding another entry to `sections` — no component changes needed.
+identifiable when collapsed. Expandable groups expand inline when open and show a
+hover flyout when collapsed.
+
+## Tables
+
+`@workspace/ui/components/data-table.tsx` exports a generic `DataTable<T>` driven
+by `DataTableConfig<T>`: column accessors/renderers, sorting, column visibility,
+selection, pagination, and an empty-cell **N/A** badge. `search`, `onSearchChange`,
+`pagination` and `manual` support server-driven data; `searchServerSide` lets the
+server filter while the table still paginates locally.
+
+- `/users` uses `GET /auth/users` with server-side search and pagination plus
+  activate/deactivate mutations.
+- `/access-control` uses `GET /auth/roles` (server-side search) and
+  `GET /auth/permissions` (server-side search), with a resource dropdown that
+  limits permissions to one resource at a time.
+
+Add endpoint slices in `packages/api/src/endpoints/` and export hooks from the
+slice file; `index.ts` re-exports them. Keep page-specific column config in the
+page, not the table component.
+
+## File uploads
+
+`apps/web/src/components/file-upload.tsx` implements the three-step go-file flow:
+`POST /files/upload-url` → direct presigned `PUT` → `POST /files/confirm`. The
+presigned PUT and its XHR progress callback live in `@workspace/api/src/upload.ts`
+so apps keep one integration layer. The component renders drag/drop, thumbnails,
+progress bars, and per-file status. Reuse it instead of writing upload logic in a
+page.
 
 ## Rules
 
@@ -70,7 +104,7 @@ adding another entry to `sections` — no component changes needed.
 2. **One integration package.** Add endpoint slices under
    `packages/api/src/endpoints/`; export them from `index.ts`.
 3. **Auth flows through `@workspace/auth`.** Apps use `AuthProvider`,
-   `useAuth`, `usePermission`, and `<ProtectedRoute>`.
+   `useAuth`, `usePermission`, `RequirePermission`, and `<ProtectedRoute>`.
 4. **UI components live in `@workspace/ui`.** Add with
    `bunx --bun shadcn@latest add <component> -c apps/web`.
 5. **Zod schemas are generated.** Never hand-edit `packages/schemas/*.ts`.

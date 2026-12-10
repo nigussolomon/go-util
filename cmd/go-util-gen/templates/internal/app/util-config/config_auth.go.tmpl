@@ -44,7 +44,13 @@ func NewAuthService(
 		PasskeyField:       "password",
 		JWTSecret:          cfg.JWTSecret,
 		RefreshTokenSecret: cfg.RefreshSecret,
-		MeFields:           []string{"name", "email"},
+		Cookies: &goauth.CookieOptions{
+			AccessName:  "gopipe_access",
+			RefreshName: "gopipe_refresh",
+			Path:        "/",
+			Secure:      cfg.AppEnv == "production",
+		},
+		MeFields: []string{"name", "email"},
 		RegisterHooks: goauth.RegisterHooks{
 			AfterRegister: func(ctx *goauth.RegisterHookContext) error {
 				if userRoleID == 0 {

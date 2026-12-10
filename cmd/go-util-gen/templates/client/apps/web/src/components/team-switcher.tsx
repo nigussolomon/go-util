@@ -28,27 +28,43 @@ export function TeamSwitcher({ teams }: { teams: SidebarTeam[] }) {
 
   if (!activeTeam) return null
 
+  const trigger = (
+    <SidebarMenuButton
+      size="lg"
+      className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+    >
+      <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+        {activeTeam.logo}
+      </div>
+      <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+        <span className="truncate font-medium">{activeTeam.name}</span>
+        {activeTeam.plan ? (
+          <span className="truncate text-xs">{activeTeam.plan}</span>
+        ) : null}
+      </div>
+      {teams.length > 1 ? (
+        <HugeiconsIcon
+          icon={UnfoldMoreIcon}
+          strokeWidth={2}
+          className="!size-4 ml-auto group-data-[collapsible=icon]:hidden"
+        />
+      ) : null}
+    </SidebarMenuButton>
+  )
+
+  if (teams.length === 1) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>{trigger}</SidebarMenuItem>
+      </SidebarMenu>
+    )
+  }
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <SidebarMenuButton
-              size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-            >
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                {activeTeam.logo}
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-medium">{activeTeam.name}</span>
-                {activeTeam.plan ? (
-                  <span className="truncate text-xs">{activeTeam.plan}</span>
-                ) : null}
-              </div>
-              <HugeiconsIcon icon={UnfoldMoreIcon} strokeWidth={2} className="!size-4 ml-auto group-data-[collapsible=icon]:hidden" />
-            </SidebarMenuButton>
-          </DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
           <DropdownMenuContent
             className="w-fit"
             align="start"
@@ -56,7 +72,7 @@ export function TeamSwitcher({ teams }: { teams: SidebarTeam[] }) {
             sideOffset={4}
           >
             <DropdownMenuLabel className="text-xs text-muted-foreground">
-              Teams
+              Workspaces
             </DropdownMenuLabel>
             {teams.map((team, index) => (
               <DropdownMenuItem

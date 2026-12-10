@@ -21,7 +21,24 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
 import type { SidebarNavItem } from "@/config/sidebar-types"
 
-function CollapsedGroupFlyout({ item }: { item: SidebarNavItem }) {
+function linkHandler(
+  onNavigate: ((url: string) => void) | undefined,
+  url: string,
+) {
+  return (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onNavigate) return
+    event.preventDefault()
+    onNavigate(url)
+  }
+}
+
+function CollapsedGroupFlyout({
+  item,
+  onNavigate,
+}: {
+  item: SidebarNavItem
+  onNavigate?: (url: string) => void
+}) {
   const [open, setOpen] = React.useState(false)
   const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -76,6 +93,7 @@ function CollapsedGroupFlyout({ item }: { item: SidebarNavItem }) {
               <a
                 key={subItem.title}
                 href={subItem.url}
+                onClick={linkHandler(onNavigate, subItem.url)}
                 className="rounded-lg px-2 py-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               >
                 {subItem.title}
@@ -91,9 +109,11 @@ function CollapsedGroupFlyout({ item }: { item: SidebarNavItem }) {
 export function NavMain({
   items,
   label = "Platform",
+  onNavigate,
 }: {
   items: SidebarNavItem[]
   label?: string
+  onNavigate?: (url: string) => void
 }) {
   const { state, isMobile } = useSidebar()
   const collapsed = state === "collapsed" && !isMobile
@@ -113,7 +133,10 @@ export function NavMain({
                   tooltip={item.title}
                   isActive={item.isActive}
                 >
-                  <a href={item.url}>
+                  <a
+                    href={item.url}
+                    onClick={linkHandler(onNavigate, item.url)}
+                  >
                     {item.icon}
                     <span className="group-data-[collapsible=icon]:hidden">
                       {item.title}
@@ -125,7 +148,13 @@ export function NavMain({
           }
 
           if (collapsed) {
-            return <CollapsedGroupFlyout key={item.title} item={item} />
+            return (
+              <CollapsedGroupFlyout
+                key={item.title}
+                item={item}
+                onNavigate={onNavigate}
+              />
+            )
           }
 
           return (
@@ -154,7 +183,10 @@ export function NavMain({
                     {item.items.map((subItem) => (
                       <SidebarMenuSubItem key={subItem.title}>
                         <SidebarMenuSubButton asChild>
-                          <a href={subItem.url}>
+                          <a
+                            href={subItem.url}
+                            onClick={linkHandler(onNavigate, subItem.url)}
+                          >
                             <span>{subItem.title}</span>
                           </a>
                         </SidebarMenuSubButton>

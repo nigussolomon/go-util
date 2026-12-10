@@ -225,11 +225,18 @@ the shadcn `sidebar-07` layout) and `/signout`. Sign-in uses the shadcn `login-0
 block. Sessions are **httpOnly cookies** written by go-auth; the client never
 stores tokens in JS and RTK Query sends `credentials: "include"`.
 
-The sidebar is config-driven and starts empty. Edit
-`clients/apps/web/src/config/sidebar.tsx`: add `teams`, labeled `sections` with
-`{ label, items }`, and an optional `user`. Every item needs an `icon` so it stays
-usable when collapsed. Expandable groups expand inline when open and show a hover
-flyout when collapsed. Types live in `sidebar-types.ts`.
+The web app has an empty dashboard plus admin pages at `/users` and
+`/access-control`, both guarded by `admin.access` and built with the shared
+`DataTable` from `@workspace/ui/components/data-table.tsx`. Search and pagination
+for those pages are server-driven through RTK Query slices in `packages/api`.
+`components/file-upload.tsx` implements the go-file upload flow (presigned PUT
+with progress and previews).
+
+The sidebar is config-driven. Edit `clients/apps/web/src/config/sidebar.tsx`:
+one workspace in `teams`, labeled `sections` with `{ label, items }`, and an
+optional `user` (the authenticated user is injected at runtime). Every item needs
+an `icon` so it stays usable when collapsed. Expandable groups expand inline when
+open and show a hover flyout when collapsed. Types live in `sidebar-types.ts`.
 
 Rules:
 
