@@ -465,6 +465,37 @@ func TestClientCanBeAddedLater(t *testing.T) {
 	}
 }
 
+func TestClientAddRegeneratesExistingModuleEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	if err := run([]string{"--no-git", "--no-client", "--module", "github.com/acme/shop", "--out", dir, "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := `package models
+
+// @gen:resource orders
+
+type Order struct {
+	ID uint ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Name string ` + "`json:\"name\"`" + `
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "models/order.go"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runModule([]string{"--project", dir, "./models/order.go"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runClient([]string{"--project", dir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "clients/packages/api/src/endpoints/orders.ts")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestModuleGeneratesClientEndpoint(t *testing.T) {
 	dir := t.TempDir()
 	if err := run([]string{"--no-git", "--module", "github.com/acme/shop", "--out", dir, "shop"}); err != nil {

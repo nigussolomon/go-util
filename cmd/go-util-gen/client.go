@@ -51,6 +51,13 @@ func runClient(args []string) error {
 		fmt.Printf("would add client workspace (%d files refreshed)\n", len(files))
 		return nil
 	}
+	for _, mod := range p.Modules {
+		rel, err := writeModuleClientEndpoint(mod, projectDir, true)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("generated %s\n", rel)
+	}
 	fmt.Printf("added client workspace (%d files refreshed)\n", len(files))
 	return nil
 }
