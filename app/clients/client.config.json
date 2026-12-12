@@ -6,35 +6,6 @@
     "supportUrl": "https://example.com/support",
     "docsUrl": "https://example.com/docs"
   },
-  "workspaces": [
-    {
-      "id": "acme-admin",
-      "name": "Acme Admin",
-      "description": "Primary administration workspace",
-      "plan": "Enterprise",
-      "logo": "LayoutBottomIcon",
-      "logoUrl": null,
-      "accentColor": "#2563eb"
-    },
-    {
-      "id": "acme-sandbox",
-      "name": "Acme Sandbox",
-      "description": "Non-production testing workspace",
-      "plan": "Starter",
-      "logo": "BoxIcon",
-      "logoUrl": null,
-      "accentColor": "#7c3aed"
-    },
-    {
-      "id": "partner-portal",
-      "name": "Partner Portal",
-      "description": "External partner access workspace",
-      "plan": "Team",
-      "logo": "GlobeIcon",
-      "logoUrl": null,
-      "accentColor": "#0d9488"
-    }
-  ],
   "formatting": {
     "locale": "en-US",
     "currency": "USD",
@@ -47,30 +18,6 @@
     "radius": "0.5rem",
     "themeToggleShortcut": "D"
   },
-  "navigation": [
-    {
-      "label": "Overview",
-      "items": [
-        { "title": "Dashboard", "url": "/dashboard", "icon": "HomeIcon" }
-      ]
-    },
-    {
-      "label": "Administrative",
-      "items": [
-        { "title": "Users", "url": "/users", "icon": "UserIcon" },
-        { "title": "Access Control", "url": "/access-control", "icon": "Shield01Icon" },
-        { "title": "Audit Log", "url": "/audit-logs", "icon": "HistoryIcon" },
-        { "title": "Files", "url": "/files", "icon": "File01Icon" },
-        { "title": "API Keys", "url": "/keys", "icon": "Key01Icon" }
-      ]
-    },
-    {
-      "label": "Account",
-      "items": [
-        { "title": "Settings", "url": "/settings", "icon": "Settings01Icon" }
-      ]
-    }
-  ],
   "login": {
     "title": "Login to your account",
     "subtitle": "Enter your email below to login to your account",
@@ -85,9 +32,13 @@
   },
   "table": {
     "defaultPageSize": 10,
-    "pageSizeOptions": [10, 25, 50],
+    "pageSizeOptions": [
+      10,
+      25,
+      50
+    ],
     "emptyMessage": "No records found.",
-    "loadingMessage": "Loading…"
+    "loadingMessage": "Loading\u2026"
   },
   "phone": {
     "defaultCountry": "ET",
@@ -95,8 +46,14 @@
     "restrictCountry": null
   },
   "statusBadges": {
-    "active": { "label": "Active", "tone": "success" },
-    "inactive": { "label": "Inactive", "tone": "neutral" }
+    "active": {
+      "label": "Active",
+      "tone": "success"
+    },
+    "inactive": {
+      "label": "Inactive",
+      "tone": "neutral"
+    }
   },
   "features": {
     "auditLog": true,
@@ -106,6 +63,27 @@
     "mfa": true,
     "securityQuestions": true,
     "socialLogin": true,
-    "multiSession": false
-  }
+    "multiSession": false,
+    "impersonation": true
+  },
+  "portals": [
+    {
+      "id": "admin",
+      "name": "Admin Portal",
+      "url": "http://admin.example.com:5199",
+      "permission": "admin.access"
+    },
+    {
+      "id": "business",
+      "name": "Business Portal",
+      "url": "http://business.example.com:5199",
+      "permission": "portal.business.access"
+    },
+    {
+      "id": "support",
+      "name": "Support Portal",
+      "url": "http://support.example.com:5199",
+      "permission": "portal.support.access"
+    }
+  ]
 }

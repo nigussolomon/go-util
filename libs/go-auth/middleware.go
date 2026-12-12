@@ -11,11 +11,13 @@ import (
 // AuthUser is the sanitized authenticated principal placed on gin.Context.
 // The raw user row is kept in Raw but is never serialized.
 type AuthUser struct {
-	ID          any      `json:"id"`
-	Identifier  string   `json:"identifier"`
-	Permissions []string `json:"permissions,omitempty"`
-	SessionID   string   `json:"-"`
-	Raw         any      `json:"-"`
+	ID             any      `json:"id"`
+	Identifier     string   `json:"identifier"`
+	Permissions    []string `json:"permissions,omitempty"`
+	SessionID      string   `json:"-"`
+	Raw            any      `json:"-"`
+	ImpersonatedBy string   `json:"-"`
+	Portal         string   `json:"-"`
 }
 
 const currentUserKey = "goauth.user"
@@ -69,6 +71,14 @@ func (s *Service) JWTMiddleware() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		if impersonated, ok := s.impersonationAuth(raw); ok {
+			if !s.allowImpersonated(c, impersonated) {
+				return
+			}
+			SetCurrentUser(c, impersonated)
+			c.Next()
+			return
+		}
 		claims, user, err := s.validateToken(raw, "access")
 		if err != nil {
 			c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
@@ -95,6 +105,9 @@ func (s *Service) Require(permission string) gin.HandlerFunc {
 		if user == nil {
 			c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
 			c.Abort()
+			return
+		}
+		if !s.allowImpersonated(c, user) {
 			return
 		}
 		if s.opts.RBAC != nil {
@@ -141,6 +154,9 @@ func (s *Service) PermissionsMiddleware(perms ...string) gin.HandlerFunc {
 		if user == nil {
 			c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
 			c.Abort()
+			return
+		}
+		if !s.allowImpersonated(c, user) {
 			return
 		}
 		if s.opts.RBAC != nil {

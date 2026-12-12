@@ -19,11 +19,14 @@ import (
 // rotation and logout invalidation. Sid is set only in multi-session mode and
 // identifies the owning Session row.
 type TokenClaims struct {
-	UserID  string `json:"uid"`
-	Type    string `json:"typ"` // "access" | "refresh" | "onboarding"
-	Nonce   string `json:"nonce"`
-	Sid     string `json:"sid,omitempty"`
-	Purpose string `json:"purp,omitempty"`
+	UserID              string           `json:"uid"`
+	Type                string           `json:"typ"` // "access" | "refresh" | "onboarding"
+	Nonce               string           `json:"nonce"`
+	Sid                 string           `json:"sid,omitempty"`
+	Purpose             string           `json:"purp,omitempty"`
+	Act                 string           `json:"act,omitempty"`
+	Portal              string           `json:"portal,omitempty"`
+	ImpersonationExpiry *jwt.NumericDate `json:"impexp,omitempty"`
 	jwt.RegisteredClaims
 }
 

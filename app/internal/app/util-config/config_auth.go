@@ -49,10 +49,12 @@ func NewAuthService(
 		PasskeyField:       "password",
 		JWTSecret:          cfg.JWTSecret,
 		RefreshTokenSecret: cfg.RefreshSecret,
+		Impersonation:      impersonationOptions(cfg),
 		Cookies: &goauth.CookieOptions{
 			AccessName:  "gopipe_access",
 			RefreshName: "gopipe_refresh",
 			Path:        "/",
+			Domain:      cfg.CookieDomain,
 			Secure:      cfg.AppEnv == "production",
 		},
 		MeFields: []string{"name", "email"},
@@ -104,4 +106,14 @@ func googleOptions(cfg config.Config) *goauth.OAuthOptions {
 		RedirectURL:  cfg.GoogleRedirectURL,
 		ClientURL:    cfg.GoogleClientURL,
 	}}
+}
+
+func impersonationOptions(cfg config.Config) *goauth.ImpersonationOptions {
+	if !cfg.ImpersonationEnabled || cfg.ImpersonationKey == "" {
+		return nil
+	}
+	return &goauth.ImpersonationOptions{
+		Enabled: true, Key: cfg.ImpersonationKey,
+		AdminURL: cfg.ImpersonationAdminURL, CookieDomain: cfg.CookieDomain,
+	}
 }

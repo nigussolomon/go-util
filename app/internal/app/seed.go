@@ -24,10 +24,13 @@ func Seed(db *gorm.DB) (SeedResult, error) {
 		"posts.read", "posts.create", "posts.update", "posts.delete", "posts.audit",
 		"posts.changeStatus", "posts.submit", "posts.approve", "posts.reject",
 		"files.create", "files.read", "files.delete", "profile.edit",
+		"admin.impersonate", "users.read", "users.write", "audit.read", "accessControl.read",
+		"files.read", "files.write", "portal.business.access", "portal.support.access",
 	}
 	userPermissions := []string{
 		"posts.read", "posts.create", "posts.update", "posts.delete", "posts.submit",
 		"files.create", "files.read", "files.delete", "profile.edit",
+		"users.read", "audit.read",
 	}
 	apiPermissions := []string{"files.create", "files.read", "posts.read"}
 

@@ -61,6 +61,11 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 		rg.GET("/oauth/google", s.handleGoogleStart)
 		rg.GET("/oauth/google/callback", s.handleGoogleCallback)
 	}
+	if s.impersonationEnabled() {
+		rg.POST("/impersonate/stop", jwt, s.handleStopImpersonation)
+		rg.GET("/impersonate/status", jwt, s.handleImpersonationStatus)
+		rg.POST("/impersonate/:userId", jwt, s.handleStartImpersonation)
+	}
 	rg.GET("/oauth/connections", jwt, s.handleOAuthConnections)
 	rg.DELETE("/oauth/connections/:provider", jwt, s.handleUnlinkOAuth)
 	rg.GET("/config", s.handleAuthConfig)

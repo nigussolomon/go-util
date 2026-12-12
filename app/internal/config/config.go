@@ -50,6 +50,11 @@ type Config struct {
 	GoogleClientSecret string
 	GoogleRedirectURL  string
 	GoogleClientURL    string
+	// Impersonation settings. Enabled only with a key.
+	ImpersonationEnabled  bool
+	ImpersonationKey      string
+	ImpersonationAdminURL string
+	CookieDomain          string
 }
 
 // Load reads configuration from the environment. Outside APP_ENV=dev, required
@@ -59,31 +64,35 @@ func Load() (Config, error) {
 	isDev := appEnv == "dev" || appEnv == "development"
 
 	cfg := Config{
-		AppEnv:               appEnv,
-		Port:                 env("PORT", "3000"),
-		Debug:                os.Getenv("DEBUG") == "true",
-		EnableSwagger:        os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
-		SeedDemoData:         os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
-		EnablePipe:           os.Getenv("ENABLE_PIPE") != "false",
-		PipeNamespaceDir:     os.Getenv("PIPE_NAMESPACE_DIR"),
-		DatabaseDSN:          os.Getenv("DATABASE_DSN"),
-		JWTSecret:            os.Getenv("JWT_SECRET"),
-		RefreshSecret:        os.Getenv("REFRESH_TOKEN_SECRET"),
-		S3Endpoint:           os.Getenv("S3_ENDPOINT"),
-		S3Region:             env("S3_REGION", "us-east-1"),
-		S3Bucket:             env("S3_BUCKET", "go-util"),
-		S3AccessKey:          os.Getenv("AWS_ACCESS_KEY_ID"),
-		S3SecretKey:          os.Getenv("AWS_SECRET_ACCESS_KEY"),
-		S3PublicURL:          os.Getenv("S3_PUBLIC_URL"),
-		SessionMulti:         os.Getenv("SESSION_MULTI") == "true",
-		PasswordResetEnabled: os.Getenv("PASSWORD_RESET_ENABLED") == "true",
-		OTPEnabled:           os.Getenv("OTP_ENABLED") == "true",
-		OTPChannel:           env("OTP_CHANNEL", "email"),
-		GoogleClientID:       os.Getenv("GOOGLE_CLIENT_ID"),
-		GoogleClientSecret:   os.Getenv("GOOGLE_CLIENT_SECRET"),
-		GoogleRedirectURL:    os.Getenv("GOOGLE_REDIRECT_URL"),
-		GoogleClientURL:      os.Getenv("GOOGLE_CLIENT_URL"),
-		SessionMaxSessions:   intEnv("SESSION_MAX", 0),
+		AppEnv:                appEnv,
+		Port:                  env("PORT", "3000"),
+		Debug:                 os.Getenv("DEBUG") == "true",
+		EnableSwagger:         os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
+		SeedDemoData:          os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
+		EnablePipe:            os.Getenv("ENABLE_PIPE") != "false",
+		PipeNamespaceDir:      os.Getenv("PIPE_NAMESPACE_DIR"),
+		DatabaseDSN:           os.Getenv("DATABASE_DSN"),
+		JWTSecret:             os.Getenv("JWT_SECRET"),
+		RefreshSecret:         os.Getenv("REFRESH_TOKEN_SECRET"),
+		S3Endpoint:            os.Getenv("S3_ENDPOINT"),
+		S3Region:              env("S3_REGION", "us-east-1"),
+		S3Bucket:              env("S3_BUCKET", "go-util"),
+		S3AccessKey:           os.Getenv("AWS_ACCESS_KEY_ID"),
+		S3SecretKey:           os.Getenv("AWS_SECRET_ACCESS_KEY"),
+		S3PublicURL:           os.Getenv("S3_PUBLIC_URL"),
+		SessionMulti:          os.Getenv("SESSION_MULTI") == "true",
+		PasswordResetEnabled:  os.Getenv("PASSWORD_RESET_ENABLED") == "true",
+		OTPEnabled:            os.Getenv("OTP_ENABLED") == "true",
+		OTPChannel:            env("OTP_CHANNEL", "email"),
+		GoogleClientID:        os.Getenv("GOOGLE_CLIENT_ID"),
+		GoogleClientSecret:    os.Getenv("GOOGLE_CLIENT_SECRET"),
+		GoogleRedirectURL:     os.Getenv("GOOGLE_REDIRECT_URL"),
+		GoogleClientURL:       os.Getenv("GOOGLE_CLIENT_URL"),
+		ImpersonationEnabled:  os.Getenv("IMPERSONATION_ENABLED") == "true",
+		ImpersonationKey:      os.Getenv("IMPERSONATION_KEY"),
+		ImpersonationAdminURL: os.Getenv("IMPERSONATION_ADMIN_URL"),
+		CookieDomain:          os.Getenv("COOKIE_DOMAIN"),
+		SessionMaxSessions:    intEnv("SESSION_MAX", 0),
 	}
 
 	if isDev {

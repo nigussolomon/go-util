@@ -143,7 +143,7 @@ as generating a download URL.
 
 ### Upload flow
 
-`apps/web/src/components/file-upload.tsx` is the only upload UI. It calls:
+`apps/admin/src/components/file-upload.tsx` is the only upload UI. It calls:
 `useRequestUploadMutation` → `putObject` (presigned PUT with XHR progress) →
 `useConfirmUploadMutation`. Reuse that component; do not reimplement the
 three-step flow in a page.
@@ -192,7 +192,7 @@ Schemas derived from Go DTOs are generated — never hand-edit them.
 ## 4. `@workspace/ui`
 
 - Primitive components live in `src/components/`; add new ones with
-  `bunx --bun shadcn@latest add <component> -c apps/web`.
+  `bunx --bun shadcn@latest add <component> -c apps/admin`.
 - **Contained input family** — do not fork: `Input`, `ContainedField`,
   `ContainedSelect`, `PasswordInput`, `PhoneInput`. See `Design.md` for their
   visual contract (labels, placeholders, dropdown width/placement).
@@ -262,20 +262,20 @@ Exports `cn` only — use it for conditional class names.
 
 ## 6. `@workspace/theme` and config
 
-- `ThemeProvider` (`apps/web/src/components/theme-provider.tsx`) handles
+- `ThemeProvider` (`apps/admin/src/components/theme-provider.tsx`) handles
   `light`/`dark`/`system`, the `D` shortcut, and the user-popup toggle. Use
   `useTheme()`.
 - `applyTheme` / `currentTheme` from `@workspace/theme` set `data-theme` and
   persist under `THEME_KEY`.
 - `client.config.json` at the monorepo root is the editable source for brand +
-  defaults. `apps/web/src/config/client-config.ts` loads it (`resolveJsonModule`)
+  defaults. `apps/admin/src/config/client-config.ts` loads it (`resolveJsonModule`)
   and exports typed `clientConfig`, `applyClientConfig()` (called once in
   `main.tsx` — sets `--primary`, `--sidebar-primary`, `--radius` and formatter
   defaults), and `isRouteEnabled(route)` for feature-flag gating.
 - Live config keys: `theme.*`, `formatting.*`, `workspaces`, `navigation`,
   `phone.*`, `table.*`, `statusBadges`, `features`, `userMenu`. Edit the JSON in
   the preview and hard-reload the tab to see changes.
-- `apps/web/src/config/sidebar.tsx` derives `SidebarConfig` from the config via
+- `apps/admin/src/config/sidebar.tsx` derives `SidebarConfig` from the config via
   an **icon-name map**; add icons there, not in pages. Multiple `workspaces`
   entries make the switcher a dropdown. The dashboard page stays empty.
 
@@ -287,7 +287,7 @@ Exports `cn` only — use it for conditional class names.
 1. Add a route case and title in `App.tsx`.
 2. Add a navigation entry to `client.config.json` (`navigation`) and its icon
    to the map in `sidebar.tsx`.
-3. Create a page in `apps/web/src/pages/` that returns **content only**.
+3. Create a page in `apps/admin/src/pages/` that returns **content only**.
 4. Wrap with `<RequirePermission>` if it is admin-only.
 
 ### Add an endpoint
@@ -304,6 +304,17 @@ Exports `cn` only — use it for conditional class names.
 ### Add a filter to a table
 1. Build a `ContainedField`/`ContainedSelect` control (with a label).
 2. Put it in `DataTableConfig.filters`; page-level buttons go in `actions`.
+
+### Impersonation
+
+Admins with `admin.impersonate` can impersonate non-system, active users from
+the Users row action. The backend stores the admin's encrypted token pair,
+issues a 15-minute read-only token with `act`/`portal` claims, and transfers the
+browser to the chosen portal. `X-Portal-Id` must match the token's `portal`.
+`Can` hides mutation buttons and `useCan` denies mutations while impersonating.
+`AuthProvider` exposes `impersonating`, `startImpersonation`, `stopImpersonation`.
+Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
+`features.impersonation`.
 
 ### Social login
 
@@ -350,7 +361,7 @@ roles in user-role pickers. The server rejects invalid assignments.
 4. Document it in this file's table and re-export if needed.
 
 ### Add an admin area
-1. Add the page under `apps/web/src/pages/` (content only).
+1. Add the page under `apps/admin/src/pages/` (content only).
 2. Add a route to `router.tsx` and a case/title to `App.tsx`.
 3. Add a feature flag to `client.config.json`, its nav entry and icon, and a
    mapping in `isRouteEnabled`.

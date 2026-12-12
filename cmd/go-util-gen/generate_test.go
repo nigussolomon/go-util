@@ -423,7 +423,7 @@ func TestClientGeneratedByDefaultAndCanBeSkipped(t *testing.T) {
 	}
 	for _, want := range []string{
 		"clients/package.json",
-		"clients/apps/web/src/App.tsx",
+		"clients/apps/admin/src/App.tsx",
 		"clients/packages/api/src/store.ts",
 		"clients/packages/auth/src/context.tsx",
 		"clients/packages/schemas/src/index.ts",

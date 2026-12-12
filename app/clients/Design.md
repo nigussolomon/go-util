@@ -29,15 +29,15 @@ layout. Keep all three current and cross-referenced.
 
 ```
 client.config.json              root config — brand, workspaces, nav, defaults
-apps/web/src/App.tsx            auth + router + AppShell, one mount
-apps/web/src/router.tsx         shared History API route store
-apps/web/src/components/        app-shell, app-sidebar, nav-main, nav-user,
+apps/admin/src/App.tsx            auth + router + AppShell, one mount
+apps/admin/src/router.tsx         shared History API route store
+apps/admin/src/components/        app-shell, app-sidebar, nav-main, nav-user,
                                 user-form-dialog, role-form-dialog,
                                 user-roles-dialog, sign-out-page
-apps/web/src/pages/             dashboard (KPIs + recent activity), users,
+apps/admin/src/pages/             dashboard (KPIs + recent activity), users,
                                 access-control, audit-logs, files, api-keys,
                                 settings
-apps/web/src/config/            client-config.ts (typed loader + applyClientConfig
+apps/admin/src/config/            client-config.ts (typed loader + applyClientConfig
                                 + isRouteEnabled), sidebar.tsx (derived from config),
                                 sidebar-types.ts
 packages/api/                   RTK Query store, slices (admin, auth, files,
@@ -69,6 +69,7 @@ loads it with `resolveJsonModule` and exports the typed `clientConfig` plus
 | `features` | hide admin areas (`userManagement`, `accessControl`, `auditLog`, `fileUpload`), MFA/security-question settings (`mfa`, `securityQuestions`) and the multi-session section (`multiSession`) |
 | `userMenu` | theme-toggle/logout visibility and shortcut |
 | `features.socialLogin` | connected-accounts section in Settings (buttons still need server credentials) |
+| `features.impersonation` | Impersonate row action and read-only banner |
 
 `isRouteEnabled()` in `client-config.ts` drives both sidebar visibility and route
 gating, so a disabled feature cannot be reached by typing its URL.
@@ -122,7 +123,7 @@ the full function table and signatures.
 
 ## Sidebar
 
-`apps/web/src/config/sidebar.tsx` derives `SidebarConfig` from `clientConfig`
+`apps/admin/src/config/sidebar.tsx` derives `SidebarConfig` from `clientConfig`
 via an icon-name map. Edit `client.config.json` (`workspaces`, `navigation`),
 not the derived file:
 
@@ -172,6 +173,8 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
 
 ## Admin pages
 
+- Impersonation is read-only, 15 minutes max, transferred to the chosen portal
+  via `portals[]`, with a persistent banner and Stop action.
 - `/users`: create/edit user, activate/deactivate, assign roles; phone uses
   `PhoneInput`; forms validate with `createUserSchema` / `updateUserSchema` /
   `userRolesSchema`.

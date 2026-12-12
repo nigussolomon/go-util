@@ -10,9 +10,12 @@ import {
 import {
   useGetMeQuery,
   useGetPermissionsQuery,
+  useGetImpersonationStatusQuery,
   useLoginMutation,
   useLoginWithOtpMutation,
   useLogoutMutation,
+  useStartImpersonationMutation,
+  useStopImpersonationMutation,
   setAuthFailureHandler,
   markSessionValid,
   markSessionInvalid,
@@ -33,6 +36,10 @@ type AuthContextValue = {
   mfaIdentifier: string
   completeMfa: (email: string, code: string) => Promise<void>
   cancelMfa: () => void
+  impersonating: boolean
+  impersonation: { actorId?: string; targetId?: string; portal?: string; expiresAt?: string } | null
+  startImpersonation: (userId: string | number, portal: string) => Promise<string>
+  stopImpersonation: () => Promise<string>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -50,11 +57,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [mfaIdentifier, setMfaIdentifier] = useState("")
   const [loginRequest] = useLoginMutation()
   const [loginWithOtp] = useLoginWithOtpMutation()
+  const [startRequest] = useStartImpersonationMutation()
+  const [stopRequest] = useStopImpersonationMutation()
   const [logoutRequest] = useLogoutMutation()
   const { data: me, isLoading: meLoading, isError: meError, refetch } = useGetMeQuery()
   const { data: perms } = useGetPermissionsQuery(undefined, {
     skip: status !== "in",
   })
+  const { data: impersonationData, refetch: refetchImpersonation } =
+    useGetImpersonationStatusQuery(undefined, { skip: status !== "in" })
+  const impersonation = impersonationData?.data?.active
+    ? impersonationData.data
+    : null
 
   useEffect(() => {
     if (meLoading) return
@@ -99,6 +113,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMfaIdentifier("")
   }, [])
 
+  const startImpersonation = useCallback(
+    async (userId: string | number, portal: string) => {
+      const result = await startRequest({ userId, portal }).unwrap()
+      setStatus("checking")
+      await refetchImpersonation()
+      return result.data?.url ?? "/"
+    },
+    [startRequest, refetchImpersonation],
+  )
+
+  const stopImpersonation = useCallback(async () => {
+    const result = await stopRequest().unwrap()
+    setStatus("checking")
+    await refetchImpersonation()
+    return result.data?.url ?? "/"
+  }, [stopRequest, refetchImpersonation])
+
   const logout = useCallback(async () => {
     await logoutRequest().unwrap().catch(() => undefined)
     markSessionInvalid()
@@ -140,9 +171,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status, user: me?.data ?? null, permissions, login, logout, validateSession,
       hasPermission, mfaRequired, mfaIdentifier, completeMfa, cancelMfa,
+      impersonating: !!impersonation, impersonation,
+      startImpersonation, stopImpersonation,
     }),
     [status, me, permissions, login, logout, validateSession, hasPermission,
-      mfaRequired, mfaIdentifier, completeMfa, cancelMfa],
+      mfaRequired, mfaIdentifier, completeMfa, cancelMfa, impersonation,
+      startImpersonation, stopImpersonation],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

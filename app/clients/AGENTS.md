@@ -21,11 +21,11 @@ Read the companion docs before making changes:
 - Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
   `/keys`, `/settings`, `/signout`, plus public `/forgot-password` and
   `/reset-password`. Keep navigation in
-  `apps/web/src/router.tsx`. `AppShell` is mounted once in `App.tsx`; page
+  `apps/admin/src/router.tsx`. `AppShell` is mounted once in `App.tsx`; page
   components return only content. New admin areas need a feature flag in the
   root config and an `isRouteEnabled` mapping.
 - The sidebar is derived from `client.config.json` via
-  `apps/web/src/config/sidebar.tsx`. Keep the dashboard empty; every nav item
+  `apps/admin/src/config/sidebar.tsx`. Keep the dashboard empty; every nav item
   and workspace needs an `icon` registered in that file's icon map.
 - Tables use `@workspace/ui/components/data-table.tsx`. Column config lives in
   the page; `filters` and `actions` are config fields. Keep server-driven
@@ -37,6 +37,8 @@ Read the companion docs before making changes:
   `OTP_CHANNEL`); send the generic `identifier`, never a hardcoded email field.
   Answers to security
   questions are hashed server-side and used only for account recovery.
+- Impersonation is read-only and portal-scoped; mutation buttons must be wrapped
+  in `<Can mutation>` and pages gated by `PAGE_PERMISSIONS`.
 - Google social login is opt-in via env credentials; buttons must stay hidden
   when `googleEnabled` is false, and linking is by verified email only.
 - API key secrets are shown once at creation — never store or display them

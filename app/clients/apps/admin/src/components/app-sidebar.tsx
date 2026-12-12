@@ -1,0 +1,70 @@
+"use client"
+
+import * as React from "react"
+
+import { NavMain } from "@/components/nav-main"
+import { useWorkspace } from "@/components/workspace-provider"
+import { NavUser } from "@/components/nav-user"
+import { TeamSwitcher } from "@/components/team-switcher"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarRail,
+} from "@workspace/ui/components/sidebar"
+import { Separator } from "@workspace/ui/components/separator"
+import type { SidebarConfig } from "@/config/sidebar-types"
+import { sidebarConfig as defaultConfig } from "@/config/sidebar"
+
+export function AppSidebar({
+  config = defaultConfig,
+  onSignOut,
+  onNavigate,
+  ...props
+}: React.ComponentProps<typeof Sidebar> & {
+  config?: SidebarConfig
+  onSignOut?: () => void
+  onNavigate?: (url: string) => void
+}) {
+  const { workspaceId } = useWorkspace()
+  const sections = config.sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        const scope = (item as { workspaces?: string[] }).workspaces
+        return !scope || scope.length === 0 || scope.includes(workspaceId)
+      }),
+    }))
+    .filter((section) => section.items.length > 0)
+
+  return (
+    <Sidebar collapsible="icon" {...props}>
+      <SidebarHeader className="gap-0">
+        {config.teams.length > 0 ? (
+          <TeamSwitcher teams={config.teams} />
+        ) : null}
+        <Separator />
+      </SidebarHeader>
+      <SidebarContent>
+        {sections.map((section) => (
+          <NavMain
+            key={section.label}
+            label={section.label}
+            items={section.items}
+            onNavigate={onNavigate}
+          />
+        ))}
+      </SidebarContent>
+      <SidebarFooter className="gap-2">
+        {config.user ? (
+          <>
+            <Separator />
+            <NavUser user={config.user} onLogout={onSignOut} />
+          </>
+        ) : null}
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
