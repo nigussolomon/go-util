@@ -9,8 +9,6 @@ import {
   useUpdatePasswordMutation,
   useUpdateProfileMutation,
 } from "@workspace/api"
-import { useAuth } from "../context"
-import { SecuritySettings } from "../SecuritySettings"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { LogoutIcon, TrashIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
@@ -18,28 +16,17 @@ import { ContainedField } from "@workspace/ui/components/contained-field"
 import { PhoneInput } from "@workspace/ui/components/phone-input"
 import { Separator } from "@workspace/ui/components/separator"
 import { Skeleton } from "@workspace/ui/components/skeleton"
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@workspace/ui/components/tabs"
 import { useToast } from "@workspace/ui/components/toaster"
 import { formatDateTime, formatRelativeTime } from "@workspace/ui/lib/format"
 
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string
-  description: string
-  children: React.ReactNode
-}) {
-  return (
-    <section className="space-y-4 rounded-lg border border-border p-5">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      {children}
-    </section>
-  )
-}
+import { useAuth } from "../context"
+import { SecuritySettings } from "../SecuritySettings"
 
 export type AccountSettingsProps = {
   phone: {
@@ -55,7 +42,10 @@ export type AccountSettingsProps = {
   }
 }
 
-export function AccountSettingsPage({ phone: phoneConfig, features }: AccountSettingsProps) {
+export function AccountSettingsPage({
+  phone: phoneConfig,
+  features,
+}: AccountSettingsProps) {
   const { user } = useAuth()
   const toast = useToast()
   const userId = user?.id ?? ""
@@ -130,124 +120,151 @@ export function AccountSettingsPage({ phone: phoneConfig, features }: AccountSet
       <div>
         <h2 className="text-lg font-semibold">Account settings</h2>
         <p className="text-sm text-muted-foreground">
-          Manage your profile and password.
+          Manage your profile, security and sessions.
         </p>
       </div>
 
-      <Section
-        title="Profile"
-        description="Update the details shown on your account."
-      >
-        <form onSubmit={saveProfile} className="grid gap-3 md:grid-cols-2">
-          <ContainedField
-            label="Name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Full name"
-          />
-          <ContainedField
-            label="Email"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="name@example.com"
-          />
-          <PhoneInput
-            label="Phone"
-            value={phone}
-            onChange={setPhone}
-            defaultCountry={phoneConfig.defaultCountry}
-            restrictCountry={phoneConfig.restrictCountry}
-            visibleCountryCount={phoneConfig.visibleCountryCount}
-          />
-          <div className="flex items-end md:justify-end">
-            <Button type="submit" disabled={savingProfile}>
-              {savingProfile ? "Saving…" : "Save profile"}
-            </Button>
-          </div>
-        </form>
-      </Section>
+      <Tabs defaultValue="profile">
+        <TabsList>
+          <TabsTrigger value="profile">Profile</TabsTrigger>
+          <TabsTrigger value="security">Security</TabsTrigger>
+          {features.multiSession ? (
+            <TabsTrigger value="sessions">Sessions</TabsTrigger>
+          ) : null}
+        </TabsList>
 
-      <Section
-        title="Password"
-        description="Use at least eight characters for the new password."
-      >
-        <form onSubmit={savePassword} className="grid gap-3 md:grid-cols-2">
-          <ContainedField
-            label="Current password"
-            password
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            placeholder="********"
-          />
-          <ContainedField
-            label="New password"
-            password
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-            placeholder="At least 8 characters"
-            minLength={8}
-          />
-          <div className="flex items-end md:col-span-2 md:justify-end">
-            <Button type="submit" disabled={savingPassword || !currentPassword || !newPassword}>
-              {savingPassword ? "Updating…" : "Change password"}
-            </Button>
+        <TabsContent value="profile" className="space-y-4 pt-4">
+          <div className="space-y-1">
+            <h3 className="font-medium">Profile</h3>
+            <p className="text-sm text-muted-foreground">
+              Update the details shown on your account.
+            </p>
           </div>
-        </form>
-      </Section>
+          <form onSubmit={saveProfile} className="grid gap-3 md:grid-cols-2">
+            <ContainedField
+              label="Name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Full name"
+            />
+            <ContainedField
+              label="Email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="name@example.com"
+            />
+            <PhoneInput
+              label="Phone"
+              value={phone}
+              onChange={setPhone}
+              defaultCountry={phoneConfig.defaultCountry}
+              restrictCountry={phoneConfig.restrictCountry}
+              visibleCountryCount={phoneConfig.visibleCountryCount}
+            />
+            <div className="flex items-end md:justify-end">
+              <Button type="submit" disabled={savingProfile}>
+                {savingProfile ? "Saving…" : "Save profile"}
+              </Button>
+            </div>
+          </form>
+        </TabsContent>
 
-      {features.mfa || features.securityQuestions ? (
-        <SecuritySettings
-          showMfa={features.mfa ?? false}
-          showQuestions={features.securityQuestions ?? false}
-          showSocial={features.socialLogin ?? false}
-        />
-      ) : null}
-      {features.multiSession ? (
-        <Section
-          title="Active sessions"
-          description="Revoke a device or sign out everywhere."
-        >
-          <div className="space-y-2">
-            {sessionsLoading ? (
-              <Skeleton className="h-12 w-full" />
-            ) : rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No active sessions.</p>
-            ) : (
-              rows.map((session) => (
-                <div
-                  key={session.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
+        <TabsContent value="security" className="space-y-6 pt-4">
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <h3 className="font-medium">Password</h3>
+              <p className="text-sm text-muted-foreground">
+                Use at least eight characters for the new password.
+              </p>
+            </div>
+            <form onSubmit={savePassword} className="grid gap-3 md:grid-cols-2">
+              <ContainedField
+                label="Current password"
+                password
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                placeholder="********"
+              />
+              <ContainedField
+                label="New password"
+                password
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                placeholder="At least 8 characters"
+                minLength={8}
+              />
+              <div className="flex items-end md:col-span-2 md:justify-end">
+                <Button
+                  type="submit"
+                  disabled={savingPassword || !currentPassword || !newPassword}
                 >
-                  <div className="min-w-0 text-sm">
-                    <p className="font-mono text-xs">{session.id.slice(0, 12)}…</p>
-                    <p className="text-xs text-muted-foreground">
-                      Started {formatDateTime(session.createdAt)} ·{" "}
-                      {formatRelativeTime(session.lastUsedAt ?? session.createdAt)}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    title="Revoke session"
-                    disabled={revoking}
-                    onClick={() => revoke(session.id)}
+                  {savingPassword ? "Updating…" : "Change password"}
+                </Button>
+              </div>
+            </form>
+          </div>
+          {features.mfa || features.securityQuestions || features.socialLogin ? (
+            <>
+              <Separator />
+              <SecuritySettings
+                showMfa={features.mfa ?? false}
+                showQuestions={features.securityQuestions ?? false}
+                showSocial={features.socialLogin ?? false}
+              />
+            </>
+          ) : null}
+        </TabsContent>
+
+        {features.multiSession ? (
+          <TabsContent value="sessions" className="space-y-4 pt-4">
+            <div className="space-y-1">
+              <h3 className="font-medium">Active sessions</h3>
+              <p className="text-sm text-muted-foreground">
+                Revoke a device or sign out everywhere.
+              </p>
+            </div>
+            <div className="space-y-2">
+              {sessionsLoading ? (
+                <Skeleton className="h-12 w-full" />
+              ) : rows.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No active sessions.</p>
+              ) : (
+                rows.map((session) => (
+                  <div
+                    key={session.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
                   >
-                    <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
-                  </Button>
-                </div>
-              ))
-            )}
-          </div>
-          <Separator />
-          <div className="flex justify-end">
-            <Button variant="outline" onClick={logoutEverywhere} disabled={loggingOutAll}>
-              <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} className="size-4" />
-              {loggingOutAll ? "Signing out…" : "Sign out everywhere"}
-            </Button>
-          </div>
-        </Section>
-      ) : null}
+                    <div className="min-w-0 text-sm">
+                      <p className="font-mono text-xs">{session.id.slice(0, 12)}…</p>
+                      <p className="text-xs text-muted-foreground">
+                        Started {formatDateTime(session.createdAt)} ·{" "}
+                        {formatRelativeTime(session.lastUsedAt ?? session.createdAt)}
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      title="Revoke session"
+                      disabled={revoking}
+                      onClick={() => revoke(session.id)}
+                    >
+                      <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+            <Separator />
+            <div className="flex justify-end">
+              <Button variant="outline" onClick={logoutEverywhere} disabled={loggingOutAll}>
+                <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} className="size-4" />
+                {loggingOutAll ? "Signing out…" : "Sign out everywhere"}
+              </Button>
+            </div>
+          </TabsContent>
+        ) : null}
+      </Tabs>
     </div>
   )
 }

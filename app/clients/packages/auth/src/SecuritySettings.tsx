@@ -19,6 +19,7 @@ import { GoogleIcon } from "@hugeicons/core-free-icons"
 import { Button, buttonVariants } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
+import { Separator } from "@workspace/ui/components/separator"
 import { StatusBadge } from "@workspace/ui/components/status-badge"
 import { useToast } from "@workspace/ui/components/toaster"
 
@@ -90,7 +91,7 @@ export function SecuritySettings({
   return (
     <>
       {showMfa ? (
-      <section className="space-y-4 rounded-lg border border-border p-5">
+      <div className="space-y-4">
         <div className="space-y-1">
           <h2 className="text-base font-semibold">Two-factor authentication</h2>
           <p className="text-sm text-muted-foreground">
@@ -121,11 +122,13 @@ export function SecuritySettings({
         {!sent && !enabled ? (
           <p className="text-xs text-muted-foreground">Send a code before enabling MFA.</p>
         ) : null}
-      </section>
+      </div>
       ) : null}
 
+      {showMfa && showQuestions ? <Separator /> : null}
+
       {showQuestions ? (
-      <section className="space-y-4 rounded-lg border border-border p-5">
+      <div className="space-y-4">
         <div className="space-y-1">
           <h2 className="text-base font-semibold">Security questions</h2>
           <p className="text-sm text-muted-foreground">
@@ -172,47 +175,66 @@ export function SecuritySettings({
             </Button>
           </div>
         </form>
-      </section>
+      </div>
       ) : null}
 
+      {showQuestions && showSocial && authConfig?.data?.googleEnabled ? <Separator /> : null}
+
       {showSocial && authConfig?.data?.googleEnabled ? (
-        <section className="space-y-4 rounded-lg border border-border p-5">
+        <div className="space-y-4">
           <div className="space-y-1">
             <h2 className="text-base font-semibold">Connected accounts</h2>
             <p className="text-sm text-muted-foreground">
               Sign in with a linked provider.
             </p>
           </div>
-          {connections?.data?.length ? (
-            <div className="space-y-2">
-              {connections.data.map((connection) => (
-                <div
-                  key={connection.provider}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm"
-                >
-                  <span>
-                    <span className="font-medium capitalize">{connection.provider}</span>
-                    <span className="ml-2 text-muted-foreground">{connection.email}</span>
+          <div className="space-y-3">
+            {(connections?.data ?? []).map((connection) => (
+              <div
+                key={connection.provider}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-4"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex size-9 items-center justify-center rounded-lg border">
+                    <HugeiconsIcon icon={GoogleIcon} strokeWidth={2} className="size-4" />
                   </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={unlinking}
-                    onClick={() => unlink(connection.provider).then(() => toast.success("Account disconnected")).catch(() => toast.error("Could not disconnect"))}
-                  >
-                    Disconnect
-                  </Button>
+                  <div className="leading-tight">
+                    <p className="font-medium capitalize">{connection.provider}</p>
+                    <p className="text-xs text-muted-foreground">{connection.email}</p>
+                  </div>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No connected accounts.</p>
-          )}
-          <a href="/api/auth/oauth/google" className={buttonVariants({ variant: "outline" })}>
-            <HugeiconsIcon icon={GoogleIcon} strokeWidth={2} className="size-4" />
-            Connect Google
-          </a>
-        </section>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={unlinking}
+                  onClick={() =>
+                    unlink(connection.provider)
+                      .then(() => toast.success("Account disconnected"))
+                      .catch(() => toast.error("Could not disconnect"))
+                  }
+                >
+                  Disconnect
+                </Button>
+              </div>
+            ))}
+            {!(connections?.data ?? []).some((item) => item.provider === "google") ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-9 items-center justify-center rounded-lg border">
+                    <HugeiconsIcon icon={GoogleIcon} strokeWidth={2} className="size-4" />
+                  </span>
+                  <div className="leading-tight">
+                    <p className="font-medium">Google</p>
+                    <p className="text-xs text-muted-foreground">Not connected</p>
+                  </div>
+                </div>
+                <a href="/api/auth/oauth/google" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  Connect
+                </a>
+              </div>
+            ) : null}
+          </div>
+        </div>
       ) : null}
     </>
   )

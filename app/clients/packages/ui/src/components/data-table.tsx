@@ -64,7 +64,7 @@ type SortState = { key: string; direction: "asc" | "desc" } | null
 
 function NaBadge() {
   return (
-    <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+    <span className="rounded-lg bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
       N/A
     </span>
   )
@@ -251,7 +251,7 @@ export function DataTable<T>({
         </p>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border">
+      <div className="overflow-hidden rounded-lg border">
         <Table>
           <TableHeader className="bg-muted/50">
             <TableRow className="hover:bg-transparent">
