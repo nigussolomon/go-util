@@ -2,10 +2,9 @@
 
 import * as React from "react"
 
+import { NavUser, useWorkspace, WorkspaceSwitcher } from "@workspace/auth"
+
 import { NavMain } from "@/components/nav-main"
-import { useWorkspace } from "@/components/workspace-provider"
-import { NavUser } from "@/components/nav-user"
-import { TeamSwitcher } from "@/components/team-switcher"
 import {
   Sidebar,
   SidebarContent,
@@ -42,7 +41,7 @@ export function AppSidebar({
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader className="gap-0">
         {config.teams.length > 0 ? (
-          <TeamSwitcher teams={config.teams} />
+          <WorkspaceSwitcher />
         ) : null}
         <Separator />
       </SidebarHeader>
@@ -60,7 +59,7 @@ export function AppSidebar({
         {config.user ? (
           <>
             <Separator />
-            <NavUser user={config.user} onLogout={onSignOut} />
+            <NavUser user={config.user} onLogout={onSignOut} onNavigate={onNavigate} />
           </>
         ) : null}
       </SidebarFooter>

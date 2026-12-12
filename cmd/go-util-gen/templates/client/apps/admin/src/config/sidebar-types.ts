@@ -20,19 +20,9 @@ export type SidebarSection = {
   items: SidebarNavItem[]
 }
 
-export type SidebarTeam = {
-  id?: string
-  name: string
-  logo: ReactNode
-  description?: string
-}
+import type { SidebarTeam, SidebarUser } from "@workspace/auth"
 
-export type SidebarUser = {
-  name: string
-  email: string
-  avatar?: string
-  fallback?: string
-}
+export type { SidebarTeam, SidebarUser }
 
 export type SidebarConfig = {
   teams: SidebarTeam[]

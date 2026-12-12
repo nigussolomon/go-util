@@ -5,7 +5,7 @@ import { Provider, store } from "@workspace/api"
 import { applyTheme, currentTheme } from "@workspace/theme"
 import "@workspace/ui/globals.css"
 import { App } from "./App.tsx"
-import { ThemeProvider } from "@/components/theme-provider.tsx"
+import { ThemeProvider } from "@workspace/auth"
 import { applyClientConfig } from "@/config/client-config.ts"
 
 applyClientConfig()

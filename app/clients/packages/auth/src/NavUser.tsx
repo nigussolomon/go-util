@@ -1,3 +1,5 @@
+"use client"
+
 import {
   Avatar,
   AvatarFallback,
@@ -26,20 +28,29 @@ import {
   Sun01Icon,
   UnfoldMoreIcon,
 } from "@hugeicons/core-free-icons"
-import type { SidebarUser } from "@/config/sidebar-types"
-import { useTheme } from "@/components/theme-provider"
-import { clientConfig } from "@/config/client-config"
-import { useAppRoute } from "@/router"
 
+import { useTheme } from "./ThemeProvider"
+import type { SidebarUser } from "./workspace"
+
+/** Shared sidebar user menu — identical in every portal. */
 export function NavUser({
   user,
   onLogout,
+  onNavigate,
+  settingsHref = "/settings",
+  showThemeToggle = true,
+  showLogout = true,
+  themeShortcut = "D",
 }: {
   user: SidebarUser
   onLogout?: () => void
+  onNavigate?: (url: string) => void
+  settingsHref?: string
+  showThemeToggle?: boolean
+  showLogout?: boolean
+  themeShortcut?: string
 }) {
   const { isMobile } = useSidebar()
-  const { navigate } = useAppRoute()
   const { theme, setTheme } = useTheme()
   const isDark =
     theme === "dark" ||
@@ -65,7 +76,11 @@ export function NavUser({
                 <span className="truncate font-medium">{user.name}</span>
                 <span className="truncate text-xs">{user.email}</span>
               </div>
-              <HugeiconsIcon icon={UnfoldMoreIcon} strokeWidth={2} className="!size-4 ml-auto group-data-[collapsible=icon]:hidden" />
+              <HugeiconsIcon
+                icon={UnfoldMoreIcon}
+                strokeWidth={2}
+                className="!size-4 ml-auto group-data-[collapsible=icon]:hidden"
+              />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -82,26 +97,26 @@ export function NavUser({
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                   <span className="truncate font-medium">{user.name}</span>
-                  <span className="truncate text-xs">{user.email}</span>
+                  <span className="truncate text-xs text-muted-foreground">{user.email}</span>
                 </div>
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => navigate("/settings")}>
+            <DropdownMenuItem onClick={() => onNavigate?.(settingsHref)}>
               <HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
               Account settings
             </DropdownMenuItem>
-            {clientConfig.userMenu.showThemeToggle ? (
+            {showThemeToggle ? (
               <DropdownMenuItem onClick={() => setTheme(isDark ? "light" : "dark")}>
                 <HugeiconsIcon
                   icon={isDark ? Sun01Icon : Moon01Icon}
                   strokeWidth={2}
                 />
                 {isDark ? "Light mode" : "Dark mode"}
-                <DropdownMenuShortcut>{clientConfig.theme.themeToggleShortcut}</DropdownMenuShortcut>
+                <DropdownMenuShortcut>{themeShortcut}</DropdownMenuShortcut>
               </DropdownMenuItem>
             ) : null}
-            {clientConfig.userMenu.showLogout ? (
+            {showLogout ? (
               <DropdownMenuItem onClick={onLogout}>
                 <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} />
                 Log out

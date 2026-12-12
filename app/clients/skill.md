@@ -44,6 +44,11 @@ Never use npm/yarn/pnpm. Put the backend origin in `.env.local` as
 packages; UI helpers are subpath imports (`@workspace/ui/lib/format`,
 `@workspace/ui/components/button`).
 
+Shared sidebar components live in `@workspace/auth`: `WorkspaceSwitcher`,
+`NavUser`, `WorkspaceProvider`/`useWorkspace` and `ThemeProvider`. Both portals
+use the same components; workspaces come from each portal's config. Do not
+recreate these inside an app.
+
 Two apps ship by default: `apps/admin` (full admin portal, system roles only)
 and `apps/web` (slim portal for user roles, Settings only plus `/register`).
 API roles cannot access either portal.

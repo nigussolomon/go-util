@@ -18,6 +18,8 @@ Read the companion docs before making changes:
 - Sessions are httpOnly cookies. Never store tokens in JS or `localStorage`.
 - Zod schemas in `packages/schemas` mirror generated DTOs; do not hand-edit them.
 - The Vite dev proxy targets `VITE_API_TARGET`; never hardcode a backend origin.
+- Sidebar switcher and user menu are shared in `@workspace/auth`; never copy
+  them into an app.
 - Two apps ship: `apps/admin` for system roles and `apps/web` for user roles
   (Settings only + registration). API roles access no portal.
 - Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,

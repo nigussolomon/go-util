@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react"
 
-import { useAuth } from "@workspace/auth"
+import { NavUser, useAuth, WorkspaceSwitcher } from "@workspace/auth"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Settings01Icon } from "@hugeicons/core-free-icons"
 import {
@@ -19,6 +19,7 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
+  SidebarHeader,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
@@ -27,6 +28,7 @@ import {
   SidebarTrigger,
 } from "@workspace/ui/components/sidebar"
 import { ImpersonationBanner } from "@workspace/auth"
+import { clientConfig } from "@/config/client-config"
 
 import { portalConfig } from "@/config/client-config"
 import { useAppRoute } from "@/router"
@@ -34,10 +36,15 @@ import { useAppRoute } from "@/router"
 export function AppShell({ title, children }: { title: string; children?: ReactNode }) {
   const { user } = useAuth()
   const { route, navigate } = useAppRoute()
+  const { logout } = useAuth()
 
   return (
     <SidebarProvider>
       <Sidebar collapsible="icon">
+        <SidebarHeader className="gap-0">
+          <WorkspaceSwitcher />
+          <Separator />
+        </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupLabel>{portalConfig.name}</SidebarGroupLabel>
@@ -63,16 +70,23 @@ export function AppShell({ title, children }: { title: string; children?: ReactN
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter className="gap-2">
-          <Separator />
-          <div className="flex items-center gap-2 px-2 py-1 text-sm">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-xs font-medium">
-              {(user?.name ?? user?.email ?? "U").slice(0, 2).toUpperCase()}
-            </span>
-            <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
-              <span className="truncate font-medium">{user?.name ?? "User"}</span>
-              <span className="truncate text-xs text-muted-foreground">{user?.email ?? ""}</span>
-            </div>
-          </div>
+          {user ? (
+            <>
+              <Separator />
+              <NavUser
+                user={{
+                  name: user.name ?? user.email ?? "User",
+                  email: user.email ?? "",
+                  fallback: (user.name ?? user.email ?? "U").slice(0, 2).toUpperCase(),
+                }}
+                onLogout={() => void logout().then(() => navigate("/"))}
+                onNavigate={(url) => navigate(url as never)}
+                showThemeToggle={clientConfig.userMenu.showThemeToggle}
+                showLogout={clientConfig.userMenu.showLogout}
+                themeShortcut={clientConfig.theme.themeToggleShortcut}
+              />
+            </>
+          ) : null}
         </SidebarFooter>
       </Sidebar>
       <SidebarInset>

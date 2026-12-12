@@ -6,11 +6,13 @@ import {
   ProtectedRoute,
   RegisterPage,
   useAuth,
+  WorkspaceProvider,
 } from "@workspace/auth"
 import { ToastProvider } from "@workspace/ui/components/toaster"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
 import { AppShell } from "./components/app-shell"
+import { webTeams } from "./config/sidebar"
 import { SettingsPage } from "./pages/settings-page"
 import { useAppRoute } from "./router"
 
@@ -47,6 +49,7 @@ function Routes() {
 
 export function App() {
   return (
+    <WorkspaceProvider teams={webTeams}>
     <ToastProvider>
       <TooltipProvider>
         <AuthProvider>
@@ -54,5 +57,6 @@ export function App() {
         </AuthProvider>
       </TooltipProvider>
     </ToastProvider>
+    </WorkspaceProvider>
   )
 }

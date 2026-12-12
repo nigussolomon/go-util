@@ -2,7 +2,17 @@
   "id": "web",
   "name": "Web Portal",
   "url": "http://web.example.com:5200",
-  "workspaces": [],
+  "workspaces": [
+    {
+      "id": "web-default",
+      "name": "My Workspace",
+      "description": "Personal workspace",
+      "plan": "Free",
+      "logo": "LayoutBottomIcon",
+      "logoUrl": null,
+      "accentColor": "#0d9488"
+    }
+  ],
   "navigation": [
     {
       "label": "Account",

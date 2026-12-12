@@ -6,12 +6,12 @@ import {
   ProtectedRoute,
   RequirePermission,
   useAuth,
+  WorkspaceProvider,
 } from "@workspace/auth"
 import { ToastProvider } from "@workspace/ui/components/toaster"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
 import { AppShell } from "./components/app-shell"
-import { WorkspaceProvider } from "./components/workspace-provider"
 import { SignOutPage } from "./components/sign-out-page"
 import { AccessControlPage } from "./pages/access-control-page"
 import { ApiKeysPage } from "./pages/api-keys-page"
@@ -25,6 +25,7 @@ import { ForbiddenPage } from "./pages/forbidden-page"
 import { SettingsPage } from "./pages/settings-page"
 import { UsersPage } from "./pages/users-page"
 import { isRouteEnabled } from "./config/client-config"
+import { sidebarConfig } from "./config/sidebar"
 import { useAppRoute, type AppRoute } from "./router"
 
 const TITLES = {
@@ -136,7 +137,7 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <WorkspaceProvider>
+    <WorkspaceProvider teams={sidebarConfig.teams}>
     <ToastProvider>
       <TooltipProvider>
         <AuthProvider>

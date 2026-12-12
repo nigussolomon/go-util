@@ -1,6 +1,5 @@
 "use client"
 
-
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,12 +16,13 @@ import {
 } from "@workspace/ui/components/sidebar"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { UnfoldMoreIcon } from "@hugeicons/core-free-icons"
-import { useWorkspace } from "@/components/workspace-provider"
-import type { SidebarTeam } from "@/config/sidebar-types"
 
-export function TeamSwitcher({ teams }: { teams: SidebarTeam[] }) {
+import { useWorkspace } from "./workspace"
+
+/** Shared workspace switcher — driven by the portal's config. */
+export function WorkspaceSwitcher() {
   const { isMobile } = useSidebar()
-  const { workspace: activeTeam, setWorkspace } = useWorkspace()
+  const { teams, workspace: activeTeam, setWorkspace } = useWorkspace()
 
   if (!activeTeam) return null
 
@@ -52,7 +52,7 @@ export function TeamSwitcher({ teams }: { teams: SidebarTeam[] }) {
     </SidebarMenuButton>
   )
 
-  if (teams.length === 1) {
+  if (teams.length <= 1) {
     return (
       <SidebarMenu>
         <SidebarMenuItem>{trigger}</SidebarMenuItem>
@@ -76,7 +76,7 @@ export function TeamSwitcher({ teams }: { teams: SidebarTeam[] }) {
             </DropdownMenuLabel>
             {teams.map((team, index) => (
               <DropdownMenuItem
-                key={team.name}
+                key={team.id ?? team.name}
                 onClick={() => setWorkspace(team)}
                 className="gap-2 p-2"
               >
