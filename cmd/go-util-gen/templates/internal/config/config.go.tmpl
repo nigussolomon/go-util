@@ -41,6 +41,8 @@ type Config struct {
 	SessionMaxSessions int
 	// PasswordResetEnabled turns on /auth/password-reset/* routes.
 	PasswordResetEnabled bool
+	// OTPEnabled turns on email OTP and the MFA challenge endpoints.
+	OTPEnabled bool
 }
 
 // Load reads configuration from the environment. Outside APP_ENV=dev, required
@@ -68,6 +70,7 @@ func Load() (Config, error) {
 		S3PublicURL:        os.Getenv("S3_PUBLIC_URL"),
 		SessionMulti:       os.Getenv("SESSION_MULTI") == "true",
 		PasswordResetEnabled: os.Getenv("PASSWORD_RESET_ENABLED") == "true",
+		OTPEnabled:           os.Getenv("OTP_ENABLED") == "true",
 		SessionMaxSessions: intEnv("SESSION_MAX", 0),
 	}
 

@@ -314,6 +314,15 @@ func (s *Service) Login(c *gin.Context) (Tokens, error) {
 		return Tokens{}, invalidCredentials()
 	}
 	s.setAuditUser(c, user)
+	if s.mfaEnabled(user) {
+		if s.opts.OTP == nil || !s.opts.OTP.Enabled {
+			return Tokens{}, goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil)
+		}
+		if err := s.sendOTP(user, identifier); err != nil {
+			return Tokens{}, err
+		}
+		return Tokens{}, ErrMFARequired
+	}
 	return s.issueTokens(user)
 }
 

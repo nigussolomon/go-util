@@ -4,6 +4,12 @@ export type MeResponse = { data?: { id?: string; email?: string; name?: string }
 export type PermissionsResponse = { data?: string[] }
 export type PasswordResetRequest = { email: string }
 export type PasswordResetConfirm = { token: string; newPassword: string }
+export type OtpLoginRequest = { email: string; otpCode: string }
+export type MfaStatus = { data?: { enabled: boolean; questions: string[] } }
+export type SecurityQuestion = { key: string; prompt: string }
+export type SecurityQuestionList = { data?: SecurityQuestion[] }
+export type SecurityAnswerInput = { questionKey: string; answer: string }
+export type MfaRecoverRequest = { email: string; questionKey: string; answer: string }
 
 export const authEndpoints = api.injectEndpoints({
   endpoints: (builder) => ({
@@ -14,6 +20,36 @@ export const authEndpoints = api.injectEndpoints({
     logout: builder.mutation<unknown, void>({
       query: () => ({ url: "/auth/logout", method: "POST" }),
       invalidatesTags: ["Auth", "User", "Audit"],
+    }),
+    requestOtp: builder.mutation<unknown, { email: string }>({
+      query: (body) => ({ url: "/auth/otp/request", method: "POST", body }),
+    }),
+    loginWithOtp: builder.mutation<unknown, OtpLoginRequest>({
+      query: (body) => ({ url: "/auth/otp/login", method: "POST", body }),
+      invalidatesTags: ["Auth", "User", "Audit"],
+    }),
+    getMfaStatus: builder.query<MfaStatus, void>({
+      query: () => "/auth/mfa",
+      providesTags: ["User"],
+    }),
+    enableMfa: builder.mutation<MfaStatus, { otpCode: string }>({
+      query: (body) => ({ url: "/auth/mfa/enable", method: "POST", body }),
+      invalidatesTags: ["User", "Audit"],
+    }),
+    disableMfa: builder.mutation<MfaStatus, { otpCode: string }>({
+      query: (body) => ({ url: "/auth/mfa/disable", method: "POST", body }),
+      invalidatesTags: ["User", "Audit"],
+    }),
+    getSecurityQuestions: builder.query<SecurityQuestionList, void>({
+      query: () => "/auth/security-questions",
+    }),
+    saveSecurityQuestions: builder.mutation<MfaStatus, { answers: SecurityAnswerInput[] }>({
+      query: (body) => ({ url: "/auth/security-questions", method: "POST", body }),
+      invalidatesTags: ["User", "Audit"],
+    }),
+    recoverMfa: builder.mutation<unknown, MfaRecoverRequest>({
+      query: (body) => ({ url: "/auth/mfa/recover", method: "POST", body }),
+      invalidatesTags: ["User", "Audit"],
     }),
     requestPasswordReset: builder.mutation<unknown, PasswordResetRequest>({
       query: (body) => ({ url: "/auth/password-reset/request", method: "POST", body }),
@@ -38,6 +74,14 @@ export const {
   useLogoutMutation,
   useGetMeQuery,
   useGetPermissionsQuery,
+  useRequestOtpMutation,
+  useLoginWithOtpMutation,
+  useGetMfaStatusQuery,
+  useEnableMfaMutation,
+  useDisableMfaMutation,
+  useGetSecurityQuestionsQuery,
+  useSaveSecurityQuestionsMutation,
+  useRecoverMfaMutation,
   useRequestPasswordResetMutation,
   useResetPasswordMutation,
 } = authEndpoints

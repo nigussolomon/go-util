@@ -11,6 +11,7 @@ import {
   useGetMeQuery,
   useGetPermissionsQuery,
   useLoginMutation,
+  useLoginWithOtpMutation,
   useLogoutMutation,
   setAuthFailureHandler,
   markSessionValid,
@@ -28,6 +29,10 @@ type AuthContextValue = {
   logout: () => Promise<void>
   validateSession: () => Promise<boolean>
   hasPermission: (permission: string) => boolean
+  mfaRequired: boolean
+  mfaEmail: string
+  completeMfa: (email: string, code: string) => Promise<void>
+  cancelMfa: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -41,7 +46,10 @@ function extractPermissions(payload: unknown): string[] {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("checking")
+  const [mfaRequired, setMfaRequired] = useState(false)
+  const [mfaEmail, setMfaEmail] = useState("")
   const [loginRequest] = useLoginMutation()
+  const [loginWithOtp] = useLoginWithOtpMutation()
   const [logoutRequest] = useLogoutMutation()
   const { data: me, isLoading: meLoading, isError: meError, refetch } = useGetMeQuery()
   const { data: perms } = useGetPermissionsQuery(undefined, {
@@ -59,12 +67,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
-      await loginRequest({ email, password }).unwrap()
+      const result = (await loginRequest({ email, password }).unwrap()) as {
+        mfaRequired?: boolean
+      }
+      if (result?.mfaRequired) {
+        setMfaEmail(email)
+        setMfaRequired(true)
+        return
+      }
       markSessionValid()
+      setMfaRequired(false)
       setStatus("checking")
     },
     [loginRequest],
   )
+
+  const completeMfa = useCallback(
+    async (email: string, code: string) => {
+      await loginWithOtp({ email, otpCode: code }).unwrap()
+      markSessionValid()
+      setMfaRequired(false)
+      setMfaEmail("")
+      setStatus("checking")
+    },
+    [loginWithOtp],
+  )
+
+  const cancelMfa = useCallback(() => {
+    setMfaRequired(false)
+    setMfaEmail("")
+  }, [])
 
   const logout = useCallback(async () => {
     await logoutRequest().unwrap().catch(() => undefined)
@@ -104,8 +136,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ status, user: me?.data ?? null, permissions, login, logout, validateSession, hasPermission }),
-    [status, me, permissions, login, logout, validateSession, hasPermission],
+    () => ({
+      status, user: me?.data ?? null, permissions, login, logout, validateSession,
+      hasPermission, mfaRequired, mfaEmail, completeMfa, cancelMfa,
+    }),
+    [status, me, permissions, login, logout, validateSession, hasPermission,
+      mfaRequired, mfaEmail, completeMfa, cancelMfa],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

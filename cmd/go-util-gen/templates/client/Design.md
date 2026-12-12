@@ -66,7 +66,7 @@ loads it with `resolveJsonModule` and exports the typed `clientConfig` plus
 | `phone` | `defaultCountry`, `visibleCountryCount`, `restrictCountry` |
 | `formatting` | `locale`, `currency`, `timeZone` defaults for `@workspace/ui/lib/format` |
 | `statusBadges` | user status labels and tones |
-| `features` | hide admin areas (`userManagement`, `accessControl`, `auditLog`, `fileUpload`) and the multi-session settings section (`multiSession`) |
+| `features` | hide admin areas (`userManagement`, `accessControl`, `auditLog`, `fileUpload`), MFA/security-question settings (`mfa`, `securityQuestions`) and the multi-session section (`multiSession`) |
 | `userMenu` | theme-toggle/logout visibility and shortcut |
 
 `isRouteEnabled()` in `client-config.ts` drives both sidebar visibility and route
@@ -95,7 +95,8 @@ the full function table and signatures.
   never use a plain `<a href>` for app routes — that causes a full reload.
 - `AppShell` (SidebarProvider + header + breadcrumb) is mounted **once** in
   `App.tsx`. Pages return only their content. Do not add another shell.
-- Public auth routes `/forgot-password` and `/reset-password` bypass the
+- Public auth routes `/forgot-password`, `/reset-password` and `/recover-mfa`
+  bypass the
   session guard; all other invalid sessions redirect to `/`.
 - Route changes revalidate the session and redirect to `/` when it is invalid.
 - Auth failures call `markSessionInvalid()`; successful login calls
@@ -183,7 +184,8 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
   tabbed detail dialog (Overview, Request, Response, Changes, Raw).
 - `/files`: upload via `FileUpload`, list, download (presigned URL), delete.
 - `/keys`: create (secret shown once), list, revoke, role assignment. Only **api** roles can be attached to a key.
-- `/settings`: profile (`PATCH /auth/me`), password change, and — only when
+- `/settings`: profile (`PATCH /auth/me`), password change, optional MFA and
+  hashed security questions (gated by feature flags), and — only when
   `features.multiSession` is enabled — session list/revoke and sign out everywhere.
   In single-session mode the whole section is hidden.
 - Users page also has row detail, hard delete, CSV export, and bulk

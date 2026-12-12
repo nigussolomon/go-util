@@ -11,6 +11,7 @@ export type AppRoute =
   | "/settings"
   | "/forgot-password"
   | "/reset-password"
+  | "/recover-mfa"
   | "/signout"
 
 function readRoute(): AppRoute {
@@ -25,6 +26,7 @@ function readRoute(): AppRoute {
   if (path === "/settings") return "/settings"
   if (path === "/forgot-password") return "/forgot-password"
   if (path === "/reset-password") return "/reset-password"
+  if (path === "/recover-mfa") return "/recover-mfa"
   return "/"
 }
 

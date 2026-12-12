@@ -1,13 +1,17 @@
 import { useState, type FormEvent } from "react"
+
+import { Button } from "@workspace/ui/components/button"
+import { ContainedField } from "@workspace/ui/components/contained-field"
 import { LoginForm } from "@workspace/ui/components/login-form"
 import { useAuth } from "./context"
 
 export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string } = {}) {
-  const { login } = useAuth()
+  const { login, mfaRequired, mfaEmail, completeMfa, cancelMfa } = useAuth()
   const [email, setEmail] = useState("admin@example.com")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [code, setCode] = useState("")
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -20,6 +24,56 @@ export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string 
     } finally {
       setBusy(false)
     }
+  }
+
+  async function onSubmitCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError("")
+    try {
+      await completeMfa(mfaEmail, code)
+    } catch {
+      setError("Invalid or expired code")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (mfaRequired) {
+    return (
+      <div className="flex min-h-svh items-center justify-center p-6">
+        <form onSubmit={onSubmitCode} className="w-full max-w-sm space-y-5">
+          <div className="space-y-1 text-center">
+            <h1 className="text-2xl font-bold">Two-factor verification</h1>
+            <p className="text-sm text-muted-foreground">
+              Enter the code sent to {mfaEmail}
+            </p>
+          </div>
+          <ContainedField
+            id="mfa-code"
+            label="Verification code"
+            required
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="6-digit code"
+            inputMode="numeric"
+          />
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button type="submit" className="w-full" disabled={busy || !code}>
+            {busy ? "Verifying…" : "Verify and sign in"}
+          </Button>
+          <Button type="button" variant="ghost" className="w-full" onClick={cancelMfa}>
+            Back to login
+          </Button>
+          <a
+            href="/recover-mfa"
+            className="block text-center text-sm text-muted-foreground underline-offset-4 hover:underline"
+          >
+            Lost access to your code?
+          </a>
+        </form>
+      </div>
+    )
   }
 
   return (

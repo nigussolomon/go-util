@@ -48,6 +48,9 @@ type UserFields struct {
 	LoginAttempts    int        `gorm:"column:login_attempts" json:"-"`
 	LoginLockedUntil *time.Time `gorm:"column:login_locked_until" json:"-"`
 
+	// MFA enrollment (email OTP step-up after password login).
+	MFAEnabled bool `gorm:"column:mfa_enabled" json:"-"`
+
 	// Direct permissions and active flag.
 	IsActive    bool     `gorm:"column:is_active" json:"-"`
 	Permissions []string `gorm:"column:permissions;type:jsonb;serializer:json" json:"-"`

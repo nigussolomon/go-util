@@ -16,6 +16,7 @@ import { ApiKeysPage } from "./pages/api-keys-page"
 import { AuditLogsPage } from "./pages/audit-logs-page"
 import { DashboardPage } from "./pages/dashboard-page"
 import { ForgotPasswordPage } from "./pages/forgot-password-page"
+import { RecoverMfaPage } from "./pages/recover-mfa-page"
 import { ResetPasswordPage } from "./pages/reset-password-page"
 import { FilesPage } from "./pages/files-page"
 import { SettingsPage } from "./pages/settings-page"
@@ -34,9 +35,12 @@ const TITLES = {
   "/settings": "Account Settings",
   "/forgot-password": "Forgot Password",
   "/reset-password": "Reset Password",
+  "/recover-mfa": "Recover Account",
 } as const
 
-const PUBLIC_ROUTES = ["/", "/signout", "/forgot-password", "/reset-password"]
+const PUBLIC_ROUTES = [
+  "/", "/signout", "/forgot-password", "/reset-password", "/recover-mfa",
+]
 
 function isPublicRoute(route: AppRoute) {
   return PUBLIC_ROUTES.includes(route)
@@ -70,6 +74,7 @@ function AppRoutes() {
   }
   if (route === "/forgot-password") return <ForgotPasswordPage />
   if (route === "/reset-password") return <ResetPasswordPage />
+  if (route === "/recover-mfa") return <RecoverMfaPage />
 
   let content
   if (!isRouteEnabled(route)) {

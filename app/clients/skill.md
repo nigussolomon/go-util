@@ -46,7 +46,7 @@ packages; UI helpers are subpath imports (`@workspace/ui/lib/format`,
 
 Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
 `/keys`, `/settings`, `/signout`, plus public `/forgot-password` and
-`/reset-password`. New admin areas need a feature flag in `client.config.json`
+`/reset-password`, `/recover-mfa`. New admin areas need a feature flag in `client.config.json`
 and an `isRouteEnabled` mapping.
 
 Password reset uses `useRequestPasswordResetMutation` and
@@ -304,6 +304,18 @@ Exports `cn` only — use it for conditional class names.
 ### Add a filter to a table
 1. Build a `ContainedField`/`ContainedSelect` control (with a label).
 2. Put it in `DataTableConfig.filters`; page-level buttons go in `actions`.
+
+### MFA and security questions
+
+Email OTP is the second factor. `login` returns `{ mfaRequired: true }` instead
+of tokens when MFA is enrolled; `AuthProvider` exposes `mfaRequired`,
+`completeMfa(email, code)` and `cancelMfa()`. `LoginPage` renders the code step.
+
+- Setup lives in Settings: request a code, then `enableMfa` / `disableMfa`.
+- Recovery questions use a preset catalog; answers are hashed server-side.
+  `/recover-mfa` verifies one answer and turns MFA off, then the user signs in.
+- Server routes only exist when `OTP_ENABLED=true`; client visibility is
+  controlled by `features.mfa` and `features.securityQuestions`.
 
 ### Role types
 

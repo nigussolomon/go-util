@@ -66,44 +66,7 @@ func (s *Service) RequestOTP(c *gin.Context) error {
 		return err
 	}
 
-	codeField, expiresField, attemptsField, lastSentField, lockField, _ := s.otpFields()
-	opts := s.opts.OTP
-	now := time.Now().UTC()
-
-	if lock := s.schema.timeField(user, lockField); lock != nil && now.Before(*lock) {
-		return nil
-	}
-	if last := s.schema.timeField(user, lastSentField); last != nil &&
-		now.Sub(*last) < time.Duration(opts.CooldownSeconds)*time.Second {
-		return nil
-	}
-	_ = s.schema.setInt(user, attemptsField, 0)
-
-	code, err := generateCode(opts.CodeLength)
-	if err != nil {
-		return err
-	}
-	hash, err := hashSecret(code)
-	if err != nil {
-		return err
-	}
-	expiresAt := now.Add(time.Duration(opts.TTLSeconds) * time.Second)
-	_ = s.schema.setString(user, codeField, hash)
-	_ = s.schema.setTime(user, expiresField, &expiresAt)
-	_ = s.schema.setTime(user, lastSentField, &now)
-	if err := s.db.Save(user).Error; err != nil {
-		return err
-	}
-
-	context := deliveryContext(map[string]any{}, identifier, user, opts.BuildDeliveryContext)
-	return opts.DeliverCode(OTPDelivery{
-		Identifier: identifier,
-		Code:       code,
-		Channel:    opts.Channel,
-		ExpiresAt:  expiresAt,
-		Metadata:   opts.Metadata,
-		Context:    context,
-	})
+	return s.sendOTP(user, identifier)
 }
 
 // LoginWithOTP validates a code and issues tokens, clearing the OTP state.
@@ -167,4 +130,72 @@ func (s *Service) LoginWithOTP(c *gin.Context) (Tokens, error) {
 	}
 	s.setAuditUser(c, user)
 	return s.issueTokens(user)
+}
+
+// sendOTP generates and delivers an email code, storing only its hash on the
+// consumer user. Shared by the public OTP endpoint and the MFA login challenge.
+func (s *Service) sendOTP(user any, identifier string) error {
+	opts := s.opts.OTP
+	codeField, expiresField, attemptsField, lastSentField, lockField, _ := s.otpFields()
+	now := time.Now().UTC()
+	if lock := s.schema.timeField(user, lockField); lock != nil && now.Before(*lock) {
+		return nil
+	}
+	if last := s.schema.timeField(user, lastSentField); last != nil &&
+		now.Sub(*last) < time.Duration(opts.CooldownSeconds)*time.Second {
+		return nil
+	}
+	_ = s.schema.setInt(user, attemptsField, 0)
+	code, err := generateCode(opts.CodeLength)
+	if err != nil {
+		return err
+	}
+	hash, err := hashSecret(code)
+	if err != nil {
+		return err
+	}
+	expiresAt := now.Add(time.Duration(opts.TTLSeconds) * time.Second)
+	_ = s.schema.setString(user, codeField, hash)
+	_ = s.schema.setTime(user, expiresField, &expiresAt)
+	_ = s.schema.setTime(user, lastSentField, &now)
+	if err := s.db.Save(user).Error; err != nil {
+		return err
+	}
+	context := deliveryContext(map[string]any{}, identifier, user, opts.BuildDeliveryContext)
+	return opts.DeliverCode(OTPDelivery{
+		Identifier: identifier,
+		Code:       code,
+		Channel:    opts.Channel,
+		ExpiresAt:  expiresAt,
+		Metadata:   opts.Metadata,
+		Context:    context,
+	})
+}
+
+// verifyAndConsumeOTP validates a code and clears the OTP state on success.
+func (s *Service) verifyAndConsumeOTP(user any, code string) bool {
+	opts := s.opts.OTP
+	codeField, expiresField, attemptsField, _, lockField, _ := s.otpFields()
+	now := time.Now().UTC()
+	if lock := s.schema.timeField(user, lockField); lock != nil && now.Before(*lock) {
+		return false
+	}
+	if expires := s.schema.timeField(user, expiresField); expires == nil || now.After(*expires) {
+		return false
+	}
+	if !secretMatches(s.schema.stringField(user, codeField), code) {
+		attempts := s.schema.intField(user, attemptsField) + 1
+		_ = s.schema.setInt(user, attemptsField, attempts)
+		if attempts >= int64(opts.MaxAttempts) {
+			locked := now.Add(time.Duration(opts.LockSeconds) * time.Second)
+			_ = s.schema.setTime(user, lockField, &locked)
+		}
+		_ = s.db.Save(user).Error
+		return false
+	}
+	_ = s.schema.setString(user, codeField, "")
+	_ = s.schema.setTime(user, expiresField, nil)
+	_ = s.schema.setInt(user, attemptsField, 0)
+	_ = s.schema.setTime(user, lockField, nil)
+	return s.db.Save(user).Error == nil
 }

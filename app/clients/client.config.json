@@ -103,6 +103,8 @@
     "accessControl": true,
     "userManagement": true,
     "fileUpload": true,
+    "mfa": true,
+    "securityQuestions": true,
     "multiSession": false
   }
 }

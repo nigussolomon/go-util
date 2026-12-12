@@ -1,6 +1,7 @@
 package goauth
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -45,6 +46,9 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	}
 
 	if s.opts.OTP != nil && s.opts.OTP.Enabled {
+		rg.GET("/mfa", jwt, s.handleMFAStatus)
+		rg.POST("/mfa/enable", jwt, s.handleEnableMFA)
+		rg.POST("/mfa/disable", jwt, s.handleDisableMFA)
 		if enabled(s, "otp/request") {
 			rg.POST("/otp/request", s.rateLimitMiddleware("otp/request", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.OTPRequest })), s.handleRequestOTP)
 		}
@@ -52,6 +56,10 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 			rg.POST("/otp/login", s.rateLimitMiddleware("otp/login", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.OTPLogin })), s.handleOTPLogin)
 		}
 	}
+
+	rg.GET("/security-questions", s.handleSecurityQuestions)
+	rg.POST("/security-questions", jwt, s.handleSaveSecurityAnswers)
+	rg.POST("/mfa/recover", s.handleRecoverMFA)
 
 	if s.opts.PasswordReset != nil && s.opts.PasswordReset.Enabled {
 		if enabled(s, "password-reset/request") {
@@ -181,6 +189,11 @@ func (s *Service) handleRegister(c *gin.Context) {
 // @Router       /auth/login [post]
 func (s *Service) handleLogin(c *gin.Context) {
 	tokens, err := s.Login(c)
+	if errors.Is(err, ErrMFARequired) {
+		s.emitAudit(c, "login.mfa", true)
+		respond(c, http.StatusOK, "MFA verification required", map[string]any{"mfaRequired": true})
+		return
+	}
 	if err != nil {
 		s.emitAudit(c, "login", false)
 		abortError(c, err)

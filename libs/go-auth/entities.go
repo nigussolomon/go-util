@@ -107,5 +107,5 @@ func (Session) TableName() string { return "sessions" }
 // AutoMigrate creates the library-owned tables. The consumer's user table is
 // migrated by the application.
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(&Role{}, &UserRole{}, &APIKey{}, &APIKeyRole{}, &OnboardingAttempt{}, &Session{})
+	return db.AutoMigrate(&Role{}, &UserRole{}, &APIKey{}, &APIKeyRole{}, &OnboardingAttempt{}, &Session{}, &SecurityAnswer{})
 }

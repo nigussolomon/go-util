@@ -20,6 +20,7 @@ import { Skeleton } from "@workspace/ui/components/skeleton"
 import { useToast } from "@workspace/ui/components/toaster"
 import { formatDateTime, formatRelativeTime } from "@workspace/ui/lib/format"
 
+import { SecuritySettings } from "@/components/security-settings"
 import { clientConfig } from "@/config/client-config"
 
 function Section({
@@ -183,6 +184,12 @@ export function SettingsPage() {
         </form>
       </Section>
 
+      {clientConfig.features.mfa || clientConfig.features.securityQuestions ? (
+        <SecuritySettings
+          showMfa={clientConfig.features.mfa}
+          showQuestions={clientConfig.features.securityQuestions}
+        />
+      ) : null}
       {clientConfig.features.multiSession ? (
         <Section
           title="Active sessions"

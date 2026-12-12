@@ -36,7 +36,7 @@ func (s *Service) sensitiveFields() map[string]bool {
 		"password_reset_lock_until", "password_reset_last_request_at",
 		"is_verified", "verified_at", "verification_code_hash", "verification_expires_at",
 		"verification_attempts", "verification_last_sent_at", "verification_lock_until",
-		"login_attempts", "login_locked_until",
+		"login_attempts", "login_locked_until", "mfa_enabled",
 	}
 	for _, f := range defaultSensitive {
 		if resolved, ok := s.schema.resolve(f); ok {
