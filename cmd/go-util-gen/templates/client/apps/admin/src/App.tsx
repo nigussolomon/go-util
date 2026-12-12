@@ -1,7 +1,12 @@
 import { useEffect } from "react"
 
 import {
+  AccountSettingsPage,
   AuthProvider,
+  ForbiddenPage,
+  ForgotPasswordPage,
+  RecoverMfaPage,
+  ResetPasswordPage,
   useCan,
   ProtectedRoute,
   RequirePermission,
@@ -17,14 +22,9 @@ import { AccessControlPage } from "./pages/access-control-page"
 import { ApiKeysPage } from "./pages/api-keys-page"
 import { AuditLogsPage } from "./pages/audit-logs-page"
 import { DashboardPage } from "./pages/dashboard-page"
-import { ForgotPasswordPage } from "./pages/forgot-password-page"
-import { RecoverMfaPage } from "./pages/recover-mfa-page"
-import { ResetPasswordPage } from "./pages/reset-password-page"
 import { FilesPage } from "./pages/files-page"
-import { ForbiddenPage } from "./pages/forbidden-page"
-import { SettingsPage } from "./pages/settings-page"
 import { UsersPage } from "./pages/users-page"
-import { isRouteEnabled } from "./config/client-config"
+import { clientConfig, isRouteEnabled } from "./config/client-config"
 import { sidebarConfig } from "./config/sidebar"
 import { useAppRoute, type AppRoute } from "./router"
 
@@ -85,13 +85,13 @@ function AppRoutes() {
   if (route === "/signout") {
     return <SignOutPage onSignedIn={() => navigate("/")} />
   }
-  if (route === "/forgot-password") return <ForgotPasswordPage />
-  if (route === "/reset-password") return <ResetPasswordPage />
-  if (route === "/recover-mfa") return <RecoverMfaPage />
+  if (route === "/forgot-password") return <ForgotPasswordPage onBack={() => navigate("/")} />
+  if (route === "/reset-password") return <ResetPasswordPage onBack={() => navigate("/")} />
+  if (route === "/recover-mfa") return <RecoverMfaPage onBack={() => navigate("/")} onRecovered={() => navigate("/")} />
 
   let content
   if (!isRouteEnabled(route) || !canPage) {
-    content = <ForbiddenPage />
+    content = <ForbiddenPage onBack={() => navigate("/dashboard")} />
   } else if (route === "/users") {
     content = (
       <RequirePermission permission="admin.access">
@@ -123,7 +123,16 @@ function AppRoutes() {
       </RequirePermission>
     )
   } else if (route === "/settings") {
-    content = <SettingsPage />
+    content = (
+      <AccountSettingsPage
+        phone={{
+          defaultCountry: clientConfig.phone.defaultCountry,
+          visibleCountryCount: clientConfig.phone.visibleCountryCount,
+          restrictCountry: clientConfig.phone.restrictCountry,
+        }}
+        features={clientConfig.features}
+      />
+    )
   } else {
     content = <DashboardPage />
   }

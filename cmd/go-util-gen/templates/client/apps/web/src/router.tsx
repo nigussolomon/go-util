@@ -1,11 +1,22 @@
 import { useCallback, useSyncExternalStore } from "react"
 
-export type AppRoute = "/" | "/dashboard" | "/settings" | "/register" | "/signout"
+export type AppRoute =
+  | "/"
+  | "/dashboard"
+  | "/settings"
+  | "/register"
+  | "/forgot-password"
+  | "/reset-password"
+  | "/recover-mfa"
+  | "/signout"
 
 function readRoute(): AppRoute {
   const path = window.location.pathname
   if (path === "/settings") return "/settings"
   if (path === "/register") return "/register"
+  if (path === "/forgot-password") return "/forgot-password"
+  if (path === "/reset-password") return "/reset-password"
+  if (path === "/recover-mfa") return "/recover-mfa"
   if (path === "/signout") return "/signout"
   if (path === "/dashboard") return "/dashboard"
   return "/"

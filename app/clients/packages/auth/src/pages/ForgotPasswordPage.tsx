@@ -7,11 +7,8 @@ import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { useToast } from "@workspace/ui/components/toaster"
 
-import { useAppRoute } from "@/router"
-
-export function ForgotPasswordPage() {
+export function ForgotPasswordPage({ onBack }: { onBack?: () => void }) {
   const toast = useToast()
-  const { navigate } = useAppRoute()
   const [email, setEmail] = useState("")
   const [requestReset, { isLoading, isSuccess }] = useRequestPasswordResetMutation()
 
@@ -55,7 +52,7 @@ export function ForgotPasswordPage() {
           type="button"
           variant="ghost"
           className="w-full"
-          onClick={() => navigate("/")}
+          onClick={() => onBack?.()}
         >
           Back to login
         </Button>

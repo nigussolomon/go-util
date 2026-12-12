@@ -314,6 +314,14 @@ Exports `cn` only — use it for conditional class names.
 1. Build a `ContainedField`/`ContainedSelect` control (with a label).
 2. Put it in `DataTableConfig.filters`; page-level buttons go in `actions`.
 
+### Shared pages
+
+`@workspace/auth` exports the pages that are identical in both portals:
+`ForgotPasswordPage`, `ResetPasswordPage`, `RecoverMfaPage`, `ForbiddenPage`
+(props: `onBack` / `onRecovered`), and `AccountSettingsPage` (props: `phone`,
+`features`). Apps keep only their own routes and admin-only pages; do not copy
+these pages into an app.
+
 ### Registration
 
 `RegisterPage` (packages/auth) + `RegisterForm` (packages/ui) call the

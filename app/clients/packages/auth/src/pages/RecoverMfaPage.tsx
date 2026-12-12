@@ -11,11 +11,8 @@ import { ContainedField } from "@workspace/ui/components/contained-field"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
 import { useToast } from "@workspace/ui/components/toaster"
 
-import { useAppRoute } from "@/router"
-
-export function RecoverMfaPage() {
+export function RecoverMfaPage({ onBack, onRecovered }: { onBack?: () => void; onRecovered?: () => void }) {
   const toast = useToast()
-  const { navigate } = useAppRoute()
   const [email, setEmail] = useState("")
   const [questionKey, setQuestionKey] = useState("")
   const [answer, setAnswer] = useState("")
@@ -27,7 +24,7 @@ export function RecoverMfaPage() {
     try {
       await recover({ email, questionKey, answer }).unwrap()
       toast.success("MFA disabled", "Sign in again with your password.")
-      navigate("/")
+      onRecovered?.()
     } catch {
       toast.error("Could not verify that answer")
     }
@@ -70,7 +67,7 @@ export function RecoverMfaPage() {
         <Button type="submit" className="w-full" disabled={isLoading || !email || !questionKey || !answer}>
           {isLoading ? "Verifying…" : "Recover account"}
         </Button>
-        <Button type="button" variant="ghost" className="w-full" onClick={() => navigate("/")}>
+        <Button type="button" variant="ghost" className="w-full" onClick={() => onBack?.()}>
           Back to login
         </Button>
       </form>

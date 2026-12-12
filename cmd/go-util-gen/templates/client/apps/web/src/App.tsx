@@ -1,7 +1,11 @@
 import { useEffect } from "react"
 
 import {
+  AccountSettingsPage,
   AuthProvider,
+  ForgotPasswordPage,
+  RecoverMfaPage,
+  ResetPasswordPage,
   LoginPage,
   ProtectedRoute,
   RegisterPage,
@@ -13,7 +17,7 @@ import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
 import { AppShell } from "./components/app-shell"
 import { webTeams } from "./config/sidebar"
-import { SettingsPage } from "./pages/settings-page"
+import { clientConfig } from "./config/client-config"
 import { useAppRoute } from "./router"
 
 const TITLES = {
@@ -21,6 +25,9 @@ const TITLES = {
   "/dashboard": "Dashboard",
   "/settings": "Account Settings",
   "/register": "Register",
+  "/forgot-password": "Forgot Password",
+  "/reset-password": "Reset Password",
+  "/recover-mfa": "Recover Account",
   "/signout": "Sign out",
 } as const
 
@@ -36,13 +43,25 @@ function Routes() {
   }, [status, route, logout, navigate])
 
   if (status === "out") {
+    if (route === "/forgot-password") return <ForgotPasswordPage onBack={() => navigate("/")} />
+    if (route === "/reset-password") return <ResetPasswordPage onBack={() => navigate("/")} />
+    if (route === "/recover-mfa") return <RecoverMfaPage onBack={() => navigate("/")} onRecovered={() => navigate("/")} />
     if (route === "/register") return <RegisterPage />
     return <LoginPage forgotPasswordHref="/forgot-password" />
   }
 
   return (
     <ProtectedRoute>
-      <AppShell title={TITLES[route]}>{route === "/settings" ? <SettingsPage /> : <SettingsPage />}</AppShell>
+      <AppShell title={TITLES[route]}>
+        <AccountSettingsPage
+          phone={{
+            defaultCountry: clientConfig.phone.defaultCountry,
+            visibleCountryCount: clientConfig.phone.visibleCountryCount,
+            restrictCountry: clientConfig.phone.restrictCountry,
+          }}
+          features={clientConfig.features}
+        />
+      </AppShell>
     </ProtectedRoute>
   )
 }

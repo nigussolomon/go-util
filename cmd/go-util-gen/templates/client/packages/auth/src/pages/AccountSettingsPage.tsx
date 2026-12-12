@@ -9,7 +9,8 @@ import {
   useUpdatePasswordMutation,
   useUpdateProfileMutation,
 } from "@workspace/api"
-import { useAuth } from "@workspace/auth"
+import { useAuth } from "../context"
+import { SecuritySettings } from "../SecuritySettings"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { LogoutIcon, TrashIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
@@ -19,9 +20,6 @@ import { Separator } from "@workspace/ui/components/separator"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { useToast } from "@workspace/ui/components/toaster"
 import { formatDateTime, formatRelativeTime } from "@workspace/ui/lib/format"
-
-import { SecuritySettings } from "@workspace/auth"
-import { clientConfig } from "@/config/client-config"
 
 function Section({
   title,
@@ -43,7 +41,21 @@ function Section({
   )
 }
 
-export function SettingsPage() {
+export type AccountSettingsProps = {
+  phone: {
+    defaultCountry: string
+    visibleCountryCount: number
+    restrictCountry: string | null
+  }
+  features: {
+    mfa?: boolean
+    securityQuestions?: boolean
+    socialLogin?: boolean
+    multiSession?: boolean
+  }
+}
+
+export function AccountSettingsPage({ phone: phoneConfig, features }: AccountSettingsProps) {
   const { user } = useAuth()
   const toast = useToast()
   const userId = user?.id ?? ""
@@ -144,9 +156,9 @@ export function SettingsPage() {
             label="Phone"
             value={phone}
             onChange={setPhone}
-            defaultCountry={clientConfig.phone.defaultCountry}
-            restrictCountry={clientConfig.phone.restrictCountry}
-            visibleCountryCount={clientConfig.phone.visibleCountryCount}
+            defaultCountry={phoneConfig.defaultCountry}
+            restrictCountry={phoneConfig.restrictCountry}
+            visibleCountryCount={phoneConfig.visibleCountryCount}
           />
           <div className="flex items-end md:justify-end">
             <Button type="submit" disabled={savingProfile}>
@@ -184,14 +196,14 @@ export function SettingsPage() {
         </form>
       </Section>
 
-      {clientConfig.features.mfa || clientConfig.features.securityQuestions ? (
+      {features.mfa || features.securityQuestions ? (
         <SecuritySettings
-          showMfa={clientConfig.features.mfa}
-          showQuestions={clientConfig.features.securityQuestions}
-          showSocial={clientConfig.features.socialLogin}
+          showMfa={features.mfa ?? false}
+          showQuestions={features.securityQuestions ?? false}
+          showSocial={features.socialLogin ?? false}
         />
       ) : null}
-      {clientConfig.features.multiSession ? (
+      {features.multiSession ? (
         <Section
           title="Active sessions"
           description="Revoke a device or sign out everywhere."

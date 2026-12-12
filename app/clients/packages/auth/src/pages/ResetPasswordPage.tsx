@@ -7,16 +7,13 @@ import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { useToast } from "@workspace/ui/components/toaster"
 
-import { useAppRoute } from "@/router"
-
 function tokenFromLocation() {
   if (typeof window === "undefined") return ""
   return new URLSearchParams(window.location.search).get("token") ?? ""
 }
 
-export function ResetPasswordPage() {
+export function ResetPasswordPage({ onBack }: { onBack?: () => void }) {
   const toast = useToast()
-  const { navigate } = useAppRoute()
   const [token, setToken] = useState(tokenFromLocation)
   const [newPassword, setNewPassword] = useState("")
   const [resetPassword, { isLoading, isSuccess }] = useResetPasswordMutation()
@@ -68,7 +65,7 @@ export function ResetPasswordPage() {
           type="button"
           variant="ghost"
           className="w-full"
-          onClick={() => navigate("/")}
+          onClick={() => onBack?.()}
         >
           Back to login
         </Button>
