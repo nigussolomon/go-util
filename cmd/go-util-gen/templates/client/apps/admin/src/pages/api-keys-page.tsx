@@ -16,6 +16,7 @@ import { Button } from "@workspace/ui/components/button"
 import { Checkbox } from "@workspace/ui/components/checkbox"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
+import { DatePicker } from "@workspace/ui/components/date-picker"
 import {
   DataTable,
   type DataTableColumn,
@@ -217,12 +218,12 @@ export function ApiKeysPage() {
                 onChange={(event) => setName(event.target.value)}
                 placeholder="ci-deploy-key"
               />
-              <ContainedField
+              <DatePicker
                 label="Expires at"
-                type="datetime-local"
-                value={expiresAt}
-                onChange={(event) => setExpiresAt(event.target.value)}
+                value={expiresAt || undefined}
+                onChange={(value) => setExpiresAt(value)}
                 placeholder="Optional"
+                withTime
               />
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground">Roles</p>

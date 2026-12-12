@@ -341,6 +341,13 @@ Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
 the admin app filters its picker to user-role portals, and the server rejects
 mismatched role/portal pairs.
 
+### Date and time inputs
+
+Use `@workspace/ui/components/date-picker` (`DatePicker`, with `withTime` for
+date-time values) instead of native `type="date"` / `datetime-local`. It uses
+the shadcn Calendar in a Popover and keeps the contained input style; values
+are ISO strings. Add new Calendar-based fields through this component.
+
 ### Social login
 
 Google OIDC is opt-in: set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
