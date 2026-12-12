@@ -40,9 +40,12 @@ export function AppShell({
     })),
     user: user
       ? {
-          name: user.name ?? user.email ?? "User",
+          name: user.name?.trim() ? user.name : (user.email ?? "User"),
           email: user.email ?? "",
-          fallback: formatInitials(user.name ?? user.email, "U"),
+          fallback: formatInitials(
+            user.name?.trim() ? user.name : (user.email ?? ""),
+            "U",
+          ),
         }
       : null,
   }

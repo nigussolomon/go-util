@@ -6,7 +6,7 @@ import {
   useUpdatePasswordMutation,
   useUpdateProfileMutation,
 } from "@workspace/api"
-import { useAuth } from "@workspace/auth"
+import { SecuritySettings, useAuth } from "@workspace/auth"
 import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { PhoneInput } from "@workspace/ui/components/phone-input"
@@ -78,6 +78,11 @@ export function SettingsPage() {
         </form>
       </section>
       <Separator />
+      <SecuritySettings
+        showMfa={clientConfig.features.mfa}
+        showQuestions={clientConfig.features.securityQuestions}
+        showSocial={clientConfig.features.socialLogin}
+      />
       <section className="space-y-4 rounded-lg border border-border p-5">
         <h3 className="font-medium">Password</h3>
         <form onSubmit={savePassword} className="grid gap-3 md:grid-cols-2">

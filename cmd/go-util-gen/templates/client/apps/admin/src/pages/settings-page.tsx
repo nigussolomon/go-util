@@ -20,7 +20,7 @@ import { Skeleton } from "@workspace/ui/components/skeleton"
 import { useToast } from "@workspace/ui/components/toaster"
 import { formatDateTime, formatRelativeTime } from "@workspace/ui/lib/format"
 
-import { SecuritySettings } from "@/components/security-settings"
+import { SecuritySettings } from "@workspace/auth"
 import { clientConfig } from "@/config/client-config"
 
 function Section({

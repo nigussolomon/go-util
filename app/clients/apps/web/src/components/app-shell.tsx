@@ -28,6 +28,7 @@ import {
   SidebarTrigger,
 } from "@workspace/ui/components/sidebar"
 import { ImpersonationBanner } from "@workspace/auth"
+import { formatInitials } from "@workspace/ui/lib/format"
 import { clientConfig } from "@/config/client-config"
 
 import { portalConfig } from "@/config/client-config"
@@ -75,9 +76,12 @@ export function AppShell({ title, children }: { title: string; children?: ReactN
               <Separator />
               <NavUser
                 user={{
-                  name: user.name ?? user.email ?? "User",
+                  name: user.name?.trim() ? user.name : (user.email ?? "User"),
                   email: user.email ?? "",
-                  fallback: (user.name ?? user.email ?? "U").slice(0, 2).toUpperCase(),
+                  fallback: formatInitials(
+                    user.name?.trim() ? user.name : (user.email ?? ""),
+                    "U",
+                  ),
                 }}
                 onLogout={() => void logout().then(() => navigate("/"))}
                 onNavigate={(url) => navigate(url as never)}

@@ -175,8 +175,9 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 			if err := s.opts.RegisterHooks.BeforeRegister(hookContext); err != nil {
 				return err
 			}
-			s.applyPayload(user, hookContext.Payload)
 		}
+		// Always copy safe profile fields (name, phone, ...) from the payload.
+		s.applyPayload(user, hookContext.Payload)
 
 		if err := s.schema.setString(user, s.identifierGoName, identifier); err != nil {
 			return err
