@@ -45,8 +45,14 @@ packages; UI helpers are subpath imports (`@workspace/ui/lib/format`,
 `@workspace/ui/components/button`).
 
 Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
-`/api-keys`, `/settings`, `/signout`. New admin areas need a feature flag in
-`client.config.json` and an `isRouteEnabled` mapping.
+`/api-keys`, `/settings`, `/signout`, plus public `/forgot-password` and
+`/reset-password`. New admin areas need a feature flag in `client.config.json`
+and an `isRouteEnabled` mapping.
+
+Password reset uses `useRequestPasswordResetMutation` and
+`useResetPasswordMutation`. The token is delivered by the backend (dev logs it);
+`/reset-password?token=…` pre-fills the field. The backend must enable
+`PASSWORD_RESET_ENABLED=true` for these endpoints to exist.
 
 ---
 

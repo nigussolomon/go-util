@@ -15,11 +15,13 @@ import { AccessControlPage } from "./pages/access-control-page"
 import { ApiKeysPage } from "./pages/api-keys-page"
 import { AuditLogsPage } from "./pages/audit-logs-page"
 import { DashboardPage } from "./pages/dashboard-page"
+import { ForgotPasswordPage } from "./pages/forgot-password-page"
+import { ResetPasswordPage } from "./pages/reset-password-page"
 import { FilesPage } from "./pages/files-page"
 import { SettingsPage } from "./pages/settings-page"
 import { UsersPage } from "./pages/users-page"
 import { isRouteEnabled } from "./config/client-config"
-import { useAppRoute } from "./router"
+import { useAppRoute, type AppRoute } from "./router"
 
 const TITLES = {
   "/": "Dashboard",
@@ -30,7 +32,15 @@ const TITLES = {
   "/files": "Files",
   "/api-keys": "API Keys",
   "/settings": "Account Settings",
+  "/forgot-password": "Forgot Password",
+  "/reset-password": "Reset Password",
 } as const
+
+const PUBLIC_ROUTES = ["/", "/signout", "/forgot-password", "/reset-password"]
+
+function isPublicRoute(route: AppRoute) {
+  return PUBLIC_ROUTES.includes(route)
+}
 
 function AppRoutes() {
   const { route, navigate } = useAppRoute()
@@ -45,12 +55,12 @@ function AppRoutes() {
   // A session can expire between pages; re-check the cookie on every route
   // change and send the user back to the login page when it is no longer valid.
   useEffect(() => {
-    if (status !== "in" || route === "/" || route === "/signout") return
+    if (status !== "in" || isPublicRoute(route)) return
     void validateSession()
   }, [status, route, validateSession])
 
   useEffect(() => {
-    if (status === "out" && route !== "/" && route !== "/signout") {
+    if (status === "out" && !isPublicRoute(route)) {
       navigate("/", true)
     }
   }, [status, route, navigate])
@@ -58,6 +68,8 @@ function AppRoutes() {
   if (route === "/signout") {
     return <SignOutPage onSignedIn={() => navigate("/")} />
   }
+  if (route === "/forgot-password") return <ForgotPasswordPage />
+  if (route === "/reset-password") return <ResetPasswordPage />
 
   let content
   if (!isRouteEnabled(route)) {
@@ -99,7 +111,7 @@ function AppRoutes() {
   }
 
   return (
-    <ProtectedRoute>
+    <ProtectedRoute forgotPasswordHref="/forgot-password">
       <AppShell title={TITLES[route]}>{content}</AppShell>
     </ProtectedRoute>
   )

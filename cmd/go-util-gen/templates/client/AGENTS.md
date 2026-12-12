@@ -19,7 +19,8 @@ Read the companion docs before making changes:
 - Zod schemas in `packages/schemas` mirror generated DTOs; do not hand-edit them.
 - The Vite dev proxy targets `VITE_API_TARGET`; never hardcode a backend origin.
 - Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
-  `/api-keys`, `/settings`, `/signout`. Keep navigation in
+  `/api-keys`, `/settings`, `/signout`, plus public `/forgot-password` and
+  `/reset-password`. Keep navigation in
   `apps/web/src/router.tsx`. `AppShell` is mounted once in `App.tsx`; page
   components return only content. New admin areas need a feature flag in the
   root config and an `isRouteEnabled` mapping.

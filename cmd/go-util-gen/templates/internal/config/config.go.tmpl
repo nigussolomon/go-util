@@ -39,6 +39,8 @@ type Config struct {
 	// SessionMaxSessions caps concurrent sessions per user when SessionMulti is
 	// true (0 = unlimited).
 	SessionMaxSessions int
+	// PasswordResetEnabled turns on /auth/password-reset/* routes.
+	PasswordResetEnabled bool
 }
 
 // Load reads configuration from the environment. Outside APP_ENV=dev, required
@@ -65,6 +67,7 @@ func Load() (Config, error) {
 		S3SecretKey:        os.Getenv("AWS_SECRET_ACCESS_KEY"),
 		S3PublicURL:        os.Getenv("S3_PUBLIC_URL"),
 		SessionMulti:       os.Getenv("SESSION_MULTI") == "true",
+		PasswordResetEnabled: os.Getenv("PASSWORD_RESET_ENABLED") == "true",
 		SessionMaxSessions: intEnv("SESSION_MAX", 0),
 	}
 

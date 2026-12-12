@@ -12,6 +12,7 @@ type LoginFormProps = ComponentProps<"form"> & {
   onPasswordChange: (value: string) => void
   error?: string
   busy?: boolean
+  forgotPasswordHref?: string
 }
 
 export function LoginForm({
@@ -22,6 +23,7 @@ export function LoginForm({
   onPasswordChange,
   error,
   busy,
+  forgotPasswordHref = "#",
   ...props
 }: LoginFormProps) {
   return (
@@ -46,9 +48,8 @@ export function LoginForm({
         <div className="space-y-1.5">
           <div className="flex justify-end">
             <a
-              href="#"
+              href={forgotPasswordHref}
               className="ml-auto text-sm underline-offset-4 hover:underline"
-              onClick={(event) => event.preventDefault()}
             >
               Forgot your password?
             </a>

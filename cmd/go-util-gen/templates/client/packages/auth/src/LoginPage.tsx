@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react"
 import { LoginForm } from "@workspace/ui/components/login-form"
 import { useAuth } from "./context"
 
-export function LoginPage() {
+export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string } = {}) {
   const { login } = useAuth()
   const [email, setEmail] = useState("admin@example.com")
   const [password, setPassword] = useState("")
@@ -32,6 +32,7 @@ export function LoginPage() {
         onPasswordChange={setPassword}
         error={error}
         busy={busy}
+        forgotPasswordHref={forgotPasswordHref}
         onSubmit={onSubmit}
       />
     </div>

@@ -39,6 +39,8 @@ type Config struct {
 	// SessionMaxSessions caps concurrent sessions per user when SessionMulti is
 	// true (0 = unlimited).
 	SessionMaxSessions int
+	// PasswordResetEnabled turns on /auth/password-reset/* routes.
+	PasswordResetEnabled bool
 }
 
 // Load reads configuration from the environment. Outside APP_ENV=dev, required
@@ -48,24 +50,25 @@ func Load() (Config, error) {
 	isDev := appEnv == "dev" || appEnv == "development"
 
 	cfg := Config{
-		AppEnv:             appEnv,
-		Port:               env("PORT", "3000"),
-		Debug:              os.Getenv("DEBUG") == "true",
-		EnableSwagger:      os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
-		SeedDemoData:       os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
-		EnablePipe:         os.Getenv("ENABLE_PIPE") != "false",
-		PipeNamespaceDir:   os.Getenv("PIPE_NAMESPACE_DIR"),
-		DatabaseDSN:        os.Getenv("DATABASE_DSN"),
-		JWTSecret:          os.Getenv("JWT_SECRET"),
-		RefreshSecret:      os.Getenv("REFRESH_TOKEN_SECRET"),
-		S3Endpoint:         os.Getenv("S3_ENDPOINT"),
-		S3Region:           env("S3_REGION", "us-east-1"),
-		S3Bucket:           env("S3_BUCKET", "go-util"),
-		S3AccessKey:        os.Getenv("AWS_ACCESS_KEY_ID"),
-		S3SecretKey:        os.Getenv("AWS_SECRET_ACCESS_KEY"),
-		S3PublicURL:        os.Getenv("S3_PUBLIC_URL"),
-		SessionMulti:       os.Getenv("SESSION_MULTI") == "true",
-		SessionMaxSessions: intEnv("SESSION_MAX", 0),
+		AppEnv:               appEnv,
+		Port:                 env("PORT", "3000"),
+		Debug:                os.Getenv("DEBUG") == "true",
+		EnableSwagger:        os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
+		SeedDemoData:         os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
+		EnablePipe:           os.Getenv("ENABLE_PIPE") != "false",
+		PipeNamespaceDir:     os.Getenv("PIPE_NAMESPACE_DIR"),
+		DatabaseDSN:          os.Getenv("DATABASE_DSN"),
+		JWTSecret:            os.Getenv("JWT_SECRET"),
+		RefreshSecret:        os.Getenv("REFRESH_TOKEN_SECRET"),
+		S3Endpoint:           os.Getenv("S3_ENDPOINT"),
+		S3Region:             env("S3_REGION", "us-east-1"),
+		S3Bucket:             env("S3_BUCKET", "go-util"),
+		S3AccessKey:          os.Getenv("AWS_ACCESS_KEY_ID"),
+		S3SecretKey:          os.Getenv("AWS_SECRET_ACCESS_KEY"),
+		S3PublicURL:          os.Getenv("S3_PUBLIC_URL"),
+		SessionMulti:         os.Getenv("SESSION_MULTI") == "true",
+		PasswordResetEnabled: os.Getenv("PASSWORD_RESET_ENABLED") == "true",
+		SessionMaxSessions:   intEnv("SESSION_MAX", 0),
 	}
 
 	if isDev {

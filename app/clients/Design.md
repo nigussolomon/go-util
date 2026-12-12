@@ -95,6 +95,8 @@ the full function table and signatures.
   never use a plain `<a href>` for app routes — that causes a full reload.
 - `AppShell` (SidebarProvider + header + breadcrumb) is mounted **once** in
   `App.tsx`. Pages return only their content. Do not add another shell.
+- Public auth routes `/forgot-password` and `/reset-password` bypass the
+  session guard; all other invalid sessions redirect to `/`.
 - Route changes revalidate the session and redirect to `/` when it is invalid.
 - Auth failures call `markSessionInvalid()`; successful login calls
   `markSessionValid()`. Keep both sides in sync.

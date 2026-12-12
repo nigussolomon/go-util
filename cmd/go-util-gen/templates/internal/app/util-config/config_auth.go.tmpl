@@ -64,7 +64,7 @@ func NewAuthService(
 		OTP:                &goauth.OTPOptions{DeliverCode: deliverOTP},
 		Verification:       &goauth.VerificationOptions{DeliverCode: deliverOTP},
 		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
-		PasswordReset:      &goauth.PasswordResetOptions{DeliverToken: deliverReset},
+		PasswordReset:      &goauth.PasswordResetOptions{Enabled: cfg.PasswordResetEnabled, DeliverToken: deliverReset},
 		RateLimit:          rateLimit,
 		LoginAttempts:      loginAttempts,
 		APIKey:             &goauth.APIKeyOptions{},

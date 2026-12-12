@@ -9,6 +9,8 @@ export type AppRoute =
   | "/files"
   | "/api-keys"
   | "/settings"
+  | "/forgot-password"
+  | "/reset-password"
   | "/signout"
 
 function readRoute(): AppRoute {
@@ -21,6 +23,8 @@ function readRoute(): AppRoute {
   if (path === "/files") return "/files"
   if (path === "/api-keys") return "/api-keys"
   if (path === "/settings") return "/settings"
+  if (path === "/forgot-password") return "/forgot-password"
+  if (path === "/reset-password") return "/reset-password"
   return "/"
 }
 
