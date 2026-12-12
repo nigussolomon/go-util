@@ -33,7 +33,9 @@ Read the companion docs before making changes:
   Use `selectable` + `onSelectionChange` for bulk operations.
 - Every mutation must give feedback through `useToast()` from
   `@workspace/ui/components/toaster` (provider mounted once in `App.tsx`).
-- MFA is an email OTP step-up after password login; answers to security
+- MFA is an OTP step-up after password login (email or phone channel from
+  `OTP_CHANNEL`); send the generic `identifier`, never a hardcoded email field.
+  Answers to security
   questions are hashed server-side and used only for account recovery.
 - API key secrets are shown once at creation — never store or display them
   again. Download links come from `/files/:id/download`, never a hardcoded URL.

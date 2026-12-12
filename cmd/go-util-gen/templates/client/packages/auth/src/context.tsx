@@ -30,7 +30,7 @@ type AuthContextValue = {
   validateSession: () => Promise<boolean>
   hasPermission: (permission: string) => boolean
   mfaRequired: boolean
-  mfaEmail: string
+  mfaIdentifier: string
   completeMfa: (email: string, code: string) => Promise<void>
   cancelMfa: () => void
 }
@@ -47,7 +47,7 @@ function extractPermissions(payload: unknown): string[] {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("checking")
   const [mfaRequired, setMfaRequired] = useState(false)
-  const [mfaEmail, setMfaEmail] = useState("")
+  const [mfaIdentifier, setMfaIdentifier] = useState("")
   const [loginRequest] = useLoginMutation()
   const [loginWithOtp] = useLoginWithOtpMutation()
   const [logoutRequest] = useLogoutMutation()
@@ -71,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         mfaRequired?: boolean
       }
       if (result?.mfaRequired) {
-        setMfaEmail(email)
+        setMfaIdentifier(email)
         setMfaRequired(true)
         return
       }
@@ -84,10 +84,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const completeMfa = useCallback(
     async (email: string, code: string) => {
-      await loginWithOtp({ email, otpCode: code }).unwrap()
+      await loginWithOtp({ identifier: email, otpCode: code }).unwrap()
       markSessionValid()
       setMfaRequired(false)
-      setMfaEmail("")
+      setMfaIdentifier("")
       setStatus("checking")
     },
     [loginWithOtp],
@@ -95,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const cancelMfa = useCallback(() => {
     setMfaRequired(false)
-    setMfaEmail("")
+    setMfaIdentifier("")
   }, [])
 
   const logout = useCallback(async () => {
@@ -138,10 +138,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       status, user: me?.data ?? null, permissions, login, logout, validateSession,
-      hasPermission, mfaRequired, mfaEmail, completeMfa, cancelMfa,
+      hasPermission, mfaRequired, mfaIdentifier, completeMfa, cancelMfa,
     }),
     [status, me, permissions, login, logout, validateSession, hasPermission,
-      mfaRequired, mfaEmail, completeMfa, cancelMfa],
+      mfaRequired, mfaIdentifier, completeMfa, cancelMfa],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

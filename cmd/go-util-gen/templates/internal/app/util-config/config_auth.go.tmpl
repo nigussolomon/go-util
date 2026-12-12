@@ -61,7 +61,7 @@ func NewAuthService(
 		},
 		PermissionRegistry: registry,
 		RBAC:               &goauth.RBACOptions{SuperAdminPermission: "admin.access"},
-		OTP:                &goauth.OTPOptions{Enabled: cfg.OTPEnabled, DeliverCode: deliverOTP},
+		OTP:                &goauth.OTPOptions{Enabled: cfg.OTPEnabled, Channel: cfg.OTPChannel, DeliverCode: deliverOTP},
 		Verification:       &goauth.VerificationOptions{DeliverCode: deliverOTP},
 		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
 		PasswordReset:      &goauth.PasswordResetOptions{Enabled: cfg.PasswordResetEnabled, DeliverToken: deliverReset},

@@ -312,6 +312,10 @@ of tokens when MFA is enrolled; `AuthProvider` exposes `mfaRequired`,
 `completeMfa(email, code)` and `cancelMfa()`. `LoginPage` renders the code step.
 
 - Setup lives in Settings: request a code, then `enableMfa` / `disableMfa`.
+- OTP is channel-agnostic: the shared `/auth/otp/*` routes accept `identifier`
+  (or `email`/`phone`) and use `OTP_CHANNEL` (email or phone/SMS). The client
+  reads `GET /auth/config` to label the challenge correctly; `AuthProvider`
+  carries an `mfaIdentifier`, not an email.
 - Recovery questions use a preset catalog; answers are hashed server-side.
   `/recover-mfa` verifies one answer and turns MFA off, then the user signs in.
 - Server routes only exist when `OTP_ENABLED=true`; client visibility is

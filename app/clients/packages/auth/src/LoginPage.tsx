@@ -2,11 +2,13 @@ import { useState, type FormEvent } from "react"
 
 import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
+import { useGetAuthConfigQuery } from "@workspace/api"
 import { LoginForm } from "@workspace/ui/components/login-form"
 import { useAuth } from "./context"
 
 export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string } = {}) {
-  const { login, mfaRequired, mfaEmail, completeMfa, cancelMfa } = useAuth()
+  const { login, mfaRequired, mfaIdentifier, completeMfa, cancelMfa } = useAuth()
+  const { data: authConfig } = useGetAuthConfigQuery()
   const [email, setEmail] = useState("admin@example.com")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
@@ -31,7 +33,7 @@ export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string 
     setBusy(true)
     setError("")
     try {
-      await completeMfa(mfaEmail, code)
+      await completeMfa(mfaIdentifier, code)
     } catch {
       setError("Invalid or expired code")
     } finally {
@@ -46,7 +48,7 @@ export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string 
           <div className="space-y-1 text-center">
             <h1 className="text-2xl font-bold">Two-factor verification</h1>
             <p className="text-sm text-muted-foreground">
-              Enter the code sent to {mfaEmail}
+              Enter the code sent via {authConfig?.data?.otpChannel ?? "email"} to {mfaIdentifier}
             </p>
           </div>
           <ContainedField

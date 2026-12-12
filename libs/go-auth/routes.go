@@ -57,6 +57,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 		}
 	}
 
+	rg.GET("/config", s.handleAuthConfig)
 	rg.GET("/security-questions", s.handleSecurityQuestions)
 	rg.POST("/security-questions", jwt, s.handleSaveSecurityAnswers)
 	rg.POST("/mfa/recover", s.handleRecoverMFA)

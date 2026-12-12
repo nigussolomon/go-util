@@ -4,7 +4,8 @@ export type MeResponse = { data?: { id?: string; email?: string; name?: string }
 export type PermissionsResponse = { data?: string[] }
 export type PasswordResetRequest = { email: string }
 export type PasswordResetConfirm = { token: string; newPassword: string }
-export type OtpLoginRequest = { email: string; otpCode: string }
+export type OtpLoginRequest = { identifier: string; otpCode: string }
+export type AuthConfig = { data?: { otpChannel: string; otpEnabled: boolean } }
 export type MfaStatus = { data?: { enabled: boolean; questions: string[] } }
 export type SecurityQuestion = { key: string; prompt: string }
 export type SecurityQuestionList = { data?: SecurityQuestion[] }
@@ -21,7 +22,10 @@ export const authEndpoints = api.injectEndpoints({
       query: () => ({ url: "/auth/logout", method: "POST" }),
       invalidatesTags: ["Auth", "User", "Audit"],
     }),
-    requestOtp: builder.mutation<unknown, { email: string }>({
+    getAuthConfig: builder.query<AuthConfig, void>({
+      query: () => "/auth/config",
+    }),
+    requestOtp: builder.mutation<unknown, { identifier: string }>({
       query: (body) => ({ url: "/auth/otp/request", method: "POST", body }),
     }),
     loginWithOtp: builder.mutation<unknown, OtpLoginRequest>({
@@ -74,6 +78,7 @@ export const {
   useLogoutMutation,
   useGetMeQuery,
   useGetPermissionsQuery,
+  useGetAuthConfigQuery,
   useRequestOtpMutation,
   useLoginWithOtpMutation,
   useGetMfaStatusQuery,

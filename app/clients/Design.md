@@ -184,6 +184,8 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
   tabbed detail dialog (Overview, Request, Response, Changes, Raw).
 - `/files`: upload via `FileUpload`, list, download (presigned URL), delete.
 - `/keys`: create (secret shown once), list, revoke, role assignment. Only **api** roles can be attached to a key.
+- MFA uses the shared email/phone OTP routes with a generic `identifier`; the
+  channel comes from `GET /auth/config`, never from a hardcoded label.
 - `/settings`: profile (`PATCH /auth/me`), password change, optional MFA and
   hashed security questions (gated by feature flags), and — only when
   `features.multiSession` is enabled — session list/revoke and sign out everywhere.

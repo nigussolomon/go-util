@@ -46,7 +46,7 @@ export function SecuritySettings({
 
   async function sendCode() {
     try {
-      await requestOtp({ email: user?.email ?? "" }).unwrap()
+      await requestOtp({ identifier: user?.email ?? "" }).unwrap()
       setSent(true)
       toast.success("Code sent", "Check your email for the verification code.")
     } catch {

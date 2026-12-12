@@ -12,12 +12,16 @@ import (
 )
 
 type OTPRequestDTO struct {
-	Email string `json:"email" validate:"required" example:"jane@example.com"`
+	Email      string `json:"email" example:"jane@example.com"`
+	Phone      string `json:"phone" example:"+251912345678"`
+	Identifier string `json:"identifier" example:"jane@example.com"`
 }
 
 type OTPLoginDTO struct {
-	Email string `json:"email" validate:"required" example:"jane@example.com"`
-	Code  string `json:"otpCode" validate:"required" example:"482913"`
+	Email      string `json:"email" example:"jane@example.com"`
+	Phone      string `json:"phone" example:"+251912345678"`
+	Identifier string `json:"identifier" example:"jane@example.com"`
+	Code       string `json:"otpCode" validate:"required" example:"482913"`
 }
 
 type OTPDeliveryDTO struct {
@@ -48,12 +52,7 @@ func (s *Service) RequestOTP(c *gin.Context) error {
 	}
 	var dto OTPRequestDTO
 	_ = json.Unmarshal(body, &dto)
-	identifier := dto.Email
-	if identifier == "" {
-		if value, ok := dtoMap(body)["email"].(string); ok {
-			identifier = value
-		}
-	}
+	identifier := otpIdentifier(dto.Email, dto.Phone, dto.Identifier, body)
 	if identifier == "" {
 		return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
@@ -77,12 +76,7 @@ func (s *Service) LoginWithOTP(c *gin.Context) (Tokens, error) {
 	}
 	var dto OTPLoginDTO
 	_ = json.Unmarshal(body, &dto)
-	identifier := dto.Email
-	if identifier == "" {
-		if value, ok := dtoMap(body)["email"].(string); ok {
-			identifier = value
-		}
-	}
+	identifier := otpIdentifier(dto.Email, dto.Phone, dto.Identifier, body)
 	code := dto.Code
 	if code == "" {
 		if value, ok := dtoMap(body)["otpCode"].(string); ok {
@@ -198,4 +192,21 @@ func (s *Service) verifyAndConsumeOTP(user any, code string) bool {
 	_ = s.schema.setInt(user, attemptsField, 0)
 	_ = s.schema.setTime(user, lockField, nil)
 	return s.db.Save(user).Error == nil
+}
+
+// otpIdentifier accepts any supported identifier field so the same OTP routes
+// work for email, phone/SMS or a generic identifier configured by the host app.
+func otpIdentifier(email, phone, identifier string, body []byte) string {
+	values := dtoMap(body)
+	for _, candidate := range []string{identifier, email, phone} {
+		if candidate != "" {
+			return candidate
+		}
+	}
+	for _, key := range []string{"identifier", "email", "phone"} {
+		if value, ok := values[key].(string); ok && value != "" {
+			return value
+		}
+	}
+	return ""
 }

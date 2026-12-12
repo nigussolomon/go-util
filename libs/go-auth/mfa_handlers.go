@@ -149,3 +149,19 @@ func (s *Service) handleRecoverMFA(c *gin.Context) {
 	}
 	respond(c, http.StatusOK, "MFA disabled, sign in to continue", nil)
 }
+
+// handleAuthConfig exposes non-sensitive client-facing auth settings.
+func (s *Service) handleAuthConfig(c *gin.Context) {
+	channel := "email"
+	otpEnabled := false
+	if s.opts.OTP != nil {
+		otpEnabled = s.opts.OTP.Enabled
+		if s.opts.OTP.Channel != "" {
+			channel = s.opts.OTP.Channel
+		}
+	}
+	respond(c, http.StatusOK, "Auth config fetched", map[string]any{
+		"otpChannel": channel,
+		"otpEnabled": otpEnabled,
+	})
+}
