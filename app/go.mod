@@ -4,12 +4,12 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.11.0
-	github.com/nigussolomon/go-util/libs/go-audit v0.1.2
-	github.com/nigussolomon/go-util/libs/go-auth v0.1.2
-	github.com/nigussolomon/go-util/libs/go-crud v0.1.2
-	github.com/nigussolomon/go-util/libs/go-error v0.1.2
-	github.com/nigussolomon/go-util/libs/go-file v0.1.2
-	github.com/nigussolomon/go-util/libs/go-pipe v0.1.2
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.3
+	github.com/nigussolomon/go-util/libs/go-auth v0.1.3
+	github.com/nigussolomon/go-util/libs/go-crud v0.1.3
+	github.com/nigussolomon/go-util/libs/go-error v0.1.3
+	github.com/nigussolomon/go-util/libs/go-file v0.1.3
+	github.com/nigussolomon/go-util/libs/go-pipe v0.1.3
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
 	github.com/swaggo/swag v1.16.6
@@ -41,7 +41,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0 // indirect
 	github.com/aws/smithy-go v1.28.11 // indirect
-	github.com/bytedance/gopkg v0.1.3 // indirect
+	github.com/bytedance/gopkg v0.1.2 // indirect
 	github.com/bytedance/sonic v1.15.0 // indirect
 	github.com/bytedance/sonic/loader v0.5.0 // indirect
 	github.com/cloudwego/base64x v0.1.6 // indirect

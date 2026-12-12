@@ -102,6 +102,7 @@
     "auditLog": true,
     "accessControl": true,
     "userManagement": true,
-    "fileUpload": true
+    "fileUpload": true,
+    "multiSession": false
   }
 }

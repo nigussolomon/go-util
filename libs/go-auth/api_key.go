@@ -148,6 +148,9 @@ func (s *Service) CreateAPIKey(c *gin.Context) (*APIKeyWithRaw, error) {
 			return err
 		}
 		for _, roleID := range dto.RoleIDs {
+			if err := s.roleOfType(tx, roleID, RoleTypeAPI); err != nil {
+				return err
+			}
 			if err := tx.Create(&APIKeyRole{APIKeyID: record.ID, RoleID: roleID}).Error; err != nil {
 				return err
 			}
@@ -186,6 +189,9 @@ func (s *Service) RevokeAPIKey(userID, keyID any) error {
 }
 
 func (s *Service) AssignRoleToAPIKey(keyID, roleID any) error {
+	if err := s.ValidateAPIKeyRole(roleID); err != nil {
+		return err
+	}
 	return s.db.Where("api_key_id = ? AND role_id = ?", uintID(keyID), uintID(roleID)).
 		FirstOrCreate(&APIKeyRole{APIKeyID: uintID(keyID), RoleID: uintID(roleID)}).Error
 }

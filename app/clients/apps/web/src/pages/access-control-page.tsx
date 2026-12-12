@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from "@workspace/ui/components/dialog"
 import { Separator } from "@workspace/ui/components/separator"
+import { StatusBadge } from "@workspace/ui/components/status-badge"
 import { RoleFormDialog } from "@/components/role-form-dialog"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
 
@@ -139,6 +140,17 @@ export function AccessControlPage() {
       header: "Role",
       value: (row) => row.name,
       render: (row) => <span className="font-medium">{row.name}</span>,
+    },
+    {
+      key: "type",
+      header: "Type",
+      value: (row) => row.type ?? "user",
+      render: (row) => (
+        <StatusBadge
+          label={row.type ?? "user"}
+          tone={(row.type ?? "user") === "system" ? "info" : (row.type ?? "user") === "api" ? "warning" : "neutral"}
+        />
+      ),
     },
     {
       key: "count",

@@ -37,7 +37,7 @@ export function UserRolesDialog({
   const [assignRole] = useAssignUserRoleMutation()
   const [removeRole] = useRemoveUserRoleMutation()
 
-  const roles = allRoles?.data ?? []
+  const roles = (allRoles?.data ?? []).filter((role) => role.type !== "api")
   const current = (assigned?.data ?? []).map((role) => role.id)
 
   useEffect(() => {

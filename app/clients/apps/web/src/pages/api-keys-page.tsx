@@ -40,12 +40,12 @@ export function ApiKeysPage() {
   const [createdKey, setCreatedKey] = useState<string | null>(null)
 
   const { data, isLoading } = useListApiKeysQuery()
-  const { data: roles } = useGetRolesQuery()
+  const { data: roles } = useGetRolesQuery({ type: "api" })
   const [createKey, { isLoading: creating }] = useCreateApiKeyMutation()
   const [revokeKey, { isLoading: revoking }] = useRevokeApiKeyMutation()
 
   const rows = data?.data ?? []
-  const availableRoles = roles?.data ?? []
+  const availableRoles = (roles?.data ?? []).filter((role) => role.type === "api")
 
   async function create(event: FormEvent) {
     event.preventDefault()

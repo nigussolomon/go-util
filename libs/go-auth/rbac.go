@@ -67,15 +67,70 @@ func (s *Service) ResolvePermissions(user *AuthUser) []string {
 }
 
 func (s *Service) CreateRole(name string, permissions []string) (*Role, error) {
+	// Backwards compatibility: a role created with admin.access is an
+	// administrative role unless a type is supplied explicitly.
+	roleType := RoleTypeUser
+	for _, permission := range permissions {
+		if permission == "admin.access" {
+			roleType = RoleTypeSystem
+			break
+		}
+	}
+	return s.CreateRoleWithType(name, permissions, string(roleType))
+}
+
+// CreateRoleWithType creates a role scoped to one of the three role types. Only
+// system roles may carry admin.access, so a non-system role never grants access
+// to the admin dashboard even if a caller supplies that permission.
+func (s *Service) CreateRoleWithType(name string, permissions []string, roleType string) (*Role, error) {
 	var existing Role
 	if err := s.db.Where("name = ?", name).First(&existing).Error; err == nil {
 		return nil, goerror.Keyed(http.StatusConflict, goerror.AuthRoleAlreadyExists, nil)
 	}
-	role := &Role{Name: name, Permissions: permissions}
+	kind := NormalizeRoleType(roleType)
+	scoped := make([]string, 0, len(permissions))
+	for _, permission := range permissions {
+		if permission == "admin.access" && kind != RoleTypeSystem {
+			continue
+		}
+		scoped = append(scoped, permission)
+	}
+	role := &Role{Name: name, Permissions: scoped, Type: string(kind)}
 	if err := s.db.Create(role).Error; err != nil {
 		return nil, err
 	}
 	return role, nil
+}
+
+// roleOfType loads a role and verifies its type. A missing role or wrong type
+// yields a permission-denied error without leaking which one failed.
+func (s *Service) roleOfType(tx *gorm.DB, roleID any, expected RoleType) error {
+	var role Role
+	if err := tx.First(&role, roleID).Error; err != nil {
+		return goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil)
+	}
+	if NormalizeRoleType(role.Type) != expected {
+		return goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil)
+	}
+	return nil
+}
+
+// ValidateUserRole allows system (administrative) and user roles, but never
+// api roles, which exist only for API keys.
+func (s *Service) ValidateUserRole(roleID any) error {
+	var role Role
+	if err := s.db.First(&role, roleID).Error; err != nil {
+		return goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil)
+	}
+	if NormalizeRoleType(role.Type) == RoleTypeAPI {
+		return goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil)
+	}
+	return nil
+}
+
+// ValidateAPIKeyRole accepts only roles created specifically for API keys.
+func (s *Service) ValidateAPIKeyRole(roleID any) error {
+	return s.roleOfType(s.db, roleID, RoleTypeAPI)
 }
 
 func (s *Service) GetAllRoles() ([]Role, error) {
@@ -90,7 +145,11 @@ func (s *Service) AssignPermissionsToRole(roleID any, permissions []string) erro
 		return err
 	}
 	merged := append([]string{}, role.Permissions...)
+	canAdmin := NormalizeRoleType(role.Type) == RoleTypeSystem
 	for _, permission := range permissions {
+		if permission == "admin.access" && !canAdmin {
+			continue
+		}
 		found := false
 		for _, existing := range merged {
 			if existing == permission {
@@ -128,6 +187,9 @@ func (s *Service) RemovePermissionsFromRole(roleID any, permissions []string) er
 }
 
 func (s *Service) AssignRoleToUser(userID, roleID any) error {
+	if err := s.ValidateUserRole(roleID); err != nil {
+		return err
+	}
 	link := UserRole{UserID: fmt.Sprint(userID), RoleID: uintID(roleID)}
 	return s.db.Where("user_id = ? AND role_id = ?", link.UserID, link.RoleID).
 		FirstOrCreate(&link).Error

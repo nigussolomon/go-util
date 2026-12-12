@@ -101,7 +101,7 @@ export function DashboardPage() {
         />
         <StatCard
           label="Files"
-          value={Number(files?.data?.meta?.total ?? 0)}
+          value={Number(files?.meta?.total ?? 0)}
           icon={File01Icon}
           loading={filesLoading}
           onClick={() => navigate("/files")}

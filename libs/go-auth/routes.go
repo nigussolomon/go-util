@@ -566,7 +566,7 @@ func (s *Service) handleCreateRole(c *gin.Context) {
 		return
 	}
 	dto := rawDTO.(*CreateRoleDTO)
-	role, err := s.CreateRole(dto.Name, dto.Permissions)
+	role, err := s.CreateRoleWithType(dto.Name, dto.Permissions, dto.Type)
 	if err != nil {
 		s.emitManagementAudit(c, "role.create", "role", "", false, nil)
 		abortError(c, err)
@@ -593,16 +593,19 @@ func (s *Service) handleListRoles(c *gin.Context) {
 		abortError(c, err)
 		return
 	}
-	if q := strings.TrimSpace(c.Query("q")); q != "" {
-		filtered := make([]Role, 0, len(roles))
-		for _, role := range roles {
-			if strings.Contains(strings.ToLower(role.Name), strings.ToLower(q)) {
-				filtered = append(filtered, role)
-			}
+	filtered := make([]Role, 0, len(roles))
+	for _, role := range roles {
+		if q := strings.TrimSpace(c.Query("q")); q != "" &&
+			!strings.Contains(strings.ToLower(role.Name), strings.ToLower(q)) {
+			continue
 		}
-		roles = filtered
+		if kind := strings.TrimSpace(c.Query("type")); kind != "" &&
+			string(NormalizeRoleType(kind)) != kind {
+			continue
+		}
+		filtered = append(filtered, role)
 	}
-	respond(c, http.StatusOK, "Roles fetched successfully", roles)
+	respond(c, http.StatusOK, "Roles fetched successfully", filtered)
 }
 
 // handleAssignRolePermissions godoc

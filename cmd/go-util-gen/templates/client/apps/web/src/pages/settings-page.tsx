@@ -117,7 +117,7 @@ export function SettingsPage() {
       <div>
         <h2 className="text-lg font-semibold">Account settings</h2>
         <p className="text-sm text-muted-foreground">
-          Manage your profile, password and active sessions.
+          Manage your profile and password.
         </p>
       </div>
 
@@ -183,49 +183,51 @@ export function SettingsPage() {
         </form>
       </Section>
 
-      <Section
-        title="Active sessions"
-        description="Revoke a device or sign out everywhere."
-      >
-        <div className="space-y-2">
-          {sessionsLoading ? (
-            <Skeleton className="h-12 w-full" />
-          ) : rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No active sessions.</p>
-          ) : (
-            rows.map((session) => (
-              <div
-                key={session.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
-              >
-                <div className="min-w-0 text-sm">
-                  <p className="font-mono text-xs">{session.id.slice(0, 12)}…</p>
-                  <p className="text-xs text-muted-foreground">
-                    Started {formatDateTime(session.createdAt)} ·{" "}
-                    {formatRelativeTime(session.lastUsedAt ?? session.createdAt)}
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  title="Revoke session"
-                  disabled={revoking}
-                  onClick={() => revoke(session.id)}
+      {clientConfig.features.multiSession ? (
+        <Section
+          title="Active sessions"
+          description="Revoke a device or sign out everywhere."
+        >
+          <div className="space-y-2">
+            {sessionsLoading ? (
+              <Skeleton className="h-12 w-full" />
+            ) : rows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No active sessions.</p>
+            ) : (
+              rows.map((session) => (
+                <div
+                  key={session.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
                 >
-                  <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
-                </Button>
-              </div>
-            ))
-          )}
-        </div>
-        <Separator />
-        <div className="flex justify-end">
-          <Button variant="outline" onClick={logoutEverywhere} disabled={loggingOutAll}>
-            <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} className="size-4" />
-            {loggingOutAll ? "Signing out…" : "Sign out everywhere"}
-          </Button>
-        </div>
-      </Section>
+                  <div className="min-w-0 text-sm">
+                    <p className="font-mono text-xs">{session.id.slice(0, 12)}…</p>
+                    <p className="text-xs text-muted-foreground">
+                      Started {formatDateTime(session.createdAt)} ·{" "}
+                      {formatRelativeTime(session.lastUsedAt ?? session.createdAt)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    title="Revoke session"
+                    disabled={revoking}
+                    onClick={() => revoke(session.id)}
+                  >
+                    <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+          <Separator />
+          <div className="flex justify-end">
+            <Button variant="outline" onClick={logoutEverywhere} disabled={loggingOutAll}>
+              <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} className="size-4" />
+              {loggingOutAll ? "Signing out…" : "Sign out everywhere"}
+            </Button>
+          </div>
+        </Section>
+      ) : null}
     </div>
   )
 }

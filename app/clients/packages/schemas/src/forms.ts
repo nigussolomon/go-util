@@ -23,6 +23,7 @@ export const updateUserSchema = z.object({
 export const createRoleSchema = z.object({
   name: z.string().trim().min(1, "Role name is required"),
   permissions: z.array(z.string().min(1)),
+  type: z.enum(["system", "user", "api"]).default("user"),
 })
 
 export const rolePermissionsSchema = z.object({

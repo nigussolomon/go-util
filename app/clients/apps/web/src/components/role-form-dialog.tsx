@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@workspace/ui/components/dialog"
 import { ContainedField } from "@workspace/ui/components/contained-field"
+import { ContainedSelect } from "@workspace/ui/components/contained-select"
 import { Label } from "@workspace/ui/components/label"
 import { Separator } from "@workspace/ui/components/separator"
 
@@ -26,6 +27,7 @@ export function RoleFormDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const [name, setName] = useState("")
+  const [roleType, setRoleType] = useState("user")
   const [permissions, setPermissions] = useState<string[]>([])
   const [error, setError] = useState("")
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
@@ -37,6 +39,7 @@ export function RoleFormDialog({
   useEffect(() => {
     if (!open) return
     setName("")
+    setRoleType("user")
     setPermissions([])
     setError("")
     setFieldErrors({})
@@ -47,7 +50,7 @@ export function RoleFormDialog({
     setBusy(true)
     setError("")
     setFieldErrors({})
-    const payload = createRoleSchema.safeParse({ name, permissions })
+    const payload = createRoleSchema.safeParse({ name, permissions, type: roleType })
     if (!payload.success) {
       setFieldErrors(payload.error.flatten().fieldErrors as Record<string, string[]>)
       setBusy(false)
@@ -86,6 +89,16 @@ export function RoleFormDialog({
               <p className="text-xs text-destructive">{fieldErrors.name[0]}</p>
             ) : null}
           </div>
+          <ContainedSelect
+            label="Role type"
+            value={roleType}
+            onValueChange={setRoleType}
+            options={[
+              { value: "system", label: "System — administrative users" },
+              { value: "user", label: "User — regular assignments" },
+              { value: "api", label: "API — API keys only" },
+            ]}
+          />
           <div className="space-y-2">
             <Label>Permissions</Label>
             <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-lg border p-3">

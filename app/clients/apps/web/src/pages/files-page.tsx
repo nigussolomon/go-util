@@ -33,7 +33,6 @@ import {
   truncate,
 } from "@workspace/ui/lib/format"
 
-import { FileUpload } from "@/components/file-upload"
 import { clientConfig } from "@/config/client-config"
 
 export function FilesPage() {
@@ -46,8 +45,8 @@ export function FilesPage() {
   const [getDownloadUrl, { isFetching: downloading }] = useLazyGetDownloadUrlQuery()
   const [deleteFile, { isLoading: deleting }] = useDeleteFileMutation()
 
-  const rows = data?.data?.data ?? []
-  const meta = data?.data?.meta ?? {}
+  const rows = data?.data ?? []
+  const meta = data?.meta ?? {}
 
   async function download(file: StoredFile) {
     try {
@@ -103,7 +102,7 @@ export function FilesPage() {
       render: (row) => (
         <StatusBadge
           label={row.status ?? "unknown"}
-          tone={row.status === "ready" ? "success" : "neutral"}
+          tone={row.status === "confirmed" ? "success" : "neutral"}
         />
       ),
     },
@@ -147,13 +146,9 @@ export function FilesPage() {
       <div>
         <h2 className="text-lg font-semibold">Files</h2>
         <p className="text-sm text-muted-foreground">
-          Upload, browse and manage workspace files.
+          Browse, download and manage workspace files.
         </p>
       </div>
-
-      <section className="rounded-lg border border-border p-4">
-        <FileUpload onUploaded={() => toast.success("Upload complete")} />
-      </section>
 
       {isLoading ? (
         <Skeleton className="h-64 w-full" />

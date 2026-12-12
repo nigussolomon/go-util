@@ -7,10 +7,32 @@ import (
 )
 
 // Role is a library-owned role with a list of permission strings.
+// Role types control where a role may be used:
+//   - system: administrative users, may carry admin.access
+//   - user:   regular user assignments, never admin.access
+//   - api:    API keys only, never assigned to users
+type RoleType string
+
+const (
+	RoleTypeSystem RoleType = "system"
+	RoleTypeUser   RoleType = "user"
+	RoleTypeAPI    RoleType = "api"
+)
+
+func NormalizeRoleType(value string) RoleType {
+	switch RoleType(value) {
+	case RoleTypeSystem, RoleTypeAPI:
+		return RoleType(value)
+	default:
+		return RoleTypeUser
+	}
+}
+
 type Role struct {
 	ID          uint     `gorm:"primaryKey" json:"id"`
 	Name        string   `gorm:"uniqueIndex" json:"name"`
 	Permissions []string `gorm:"type:jsonb;serializer:json" json:"permissions"`
+	Type        string   `gorm:"index;default:user" json:"type"`
 }
 
 func (Role) TableName() string { return "roles" }

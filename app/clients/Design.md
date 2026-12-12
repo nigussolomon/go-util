@@ -66,7 +66,7 @@ loads it with `resolveJsonModule` and exports the typed `clientConfig` plus
 | `phone` | `defaultCountry`, `visibleCountryCount`, `restrictCountry` |
 | `formatting` | `locale`, `currency`, `timeZone` defaults for `@workspace/ui/lib/format` |
 | `statusBadges` | user status labels and tones |
-| `features` | hide admin areas: `userManagement`, `accessControl`, `auditLog`, `fileUpload` |
+| `features` | hide admin areas (`userManagement`, `accessControl`, `auditLog`, `fileUpload`) and the multi-session settings section (`multiSession`) |
 | `userMenu` | theme-toggle/logout visibility and shortcut |
 
 `isRouteEnabled()` in `client-config.ts` drives both sidebar visibility and route
@@ -173,12 +173,17 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
   `userRolesSchema`.
 - `/access-control`: roles, permissions, create role, grant/revoke permissions;
   filters come from `/auditlogs/filters`-style server facets.
+- Roles have one of three types: **system** (administrative users, may carry
+  `admin.access`), **user** (regular assignments, never `admin.access`), **api**
+  (API keys only, never assignable to users). The server enforces the rules;
+  the UI only offers valid roles.
 - `/audit-logs`: entity/action/status filters from `GET /auditlogs/filters`,
   tabbed detail dialog (Overview, Request, Response, Changes, Raw).
 - `/files`: upload via `FileUpload`, list, download (presigned URL), delete.
-- `/api-keys`: create (secret shown once), list, revoke, role assignment.
-- `/settings`: profile (`PATCH /auth/me`), password change, session list/revoke,
-  sign out everywhere.
+- `/api-keys`: create (secret shown once), list, revoke, role assignment. Only **api** roles can be attached to a key.
+- `/settings`: profile (`PATCH /auth/me`), password change, and — only when
+  `features.multiSession` is enabled — session list/revoke and sign out everywhere.
+  In single-session mode the whole section is hidden.
 - Users page also has row detail, hard delete, CSV export, and bulk
   activate/deactivate/delete.
 - Keep auth/user/role mutations action-only and pseudonymous. Never send email,

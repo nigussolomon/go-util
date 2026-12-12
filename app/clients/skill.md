@@ -126,7 +126,7 @@ Rules for endpoints:
 Existing slices: `auth.ts`, `admin.ts`, `files.ts`, `settings.ts`, `api-keys.ts`.
 Exported hooks live at the bottom of each slice.
 
-- `admin.ts` — users, roles, permissions, audit logs + filter facets
+- `admin.ts` — users, roles (by `type`), permissions, audit logs + facets
 - `files.ts` — upload ticket, confirm, list, mine, metadata, download URL, delete
 - `settings.ts` — profile update, password change, logout-all, user sessions,
   get/delete user
@@ -298,6 +298,17 @@ Exports `cn` only — use it for conditional class names.
 ### Add a filter to a table
 1. Build a `ContainedField`/`ContainedSelect` control (with a label).
 2. Put it in `DataTableConfig.filters`; page-level buttons go in `actions`.
+
+### Role types
+
+Roles are typed `system` / `user` / `api`:
+
+- Only system roles may carry `admin.access` (the existing admin-dashboard gate).
+- Users may be assigned system or user roles, never api roles.
+- API keys may only be assigned api roles, including at key creation.
+
+Use `useGetRolesQuery({ type: "api" })` for key role pickers and filter out api
+roles in user-role pickers. The server rejects invalid assignments.
 
 ### Add a formatter
 1. Add a pure function to `packages/ui/src/lib/format.ts`.

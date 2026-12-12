@@ -27,7 +27,8 @@ export type StoredFile = {
 }
 
 export type FileListResponse = {
-  data?: { data?: StoredFile[]; meta?: Record<string, unknown> }
+  data?: StoredFile[]
+  meta?: { page?: number; limit?: number; total?: number; totalPages?: number }
 }
 
 export type MyFilesResponse = { data?: StoredFile[] }

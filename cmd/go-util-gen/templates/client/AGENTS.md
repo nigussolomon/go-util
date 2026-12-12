@@ -35,6 +35,9 @@ Read the companion docs before making changes:
 - API key secrets are shown once at creation — never store or display them
   again. Download links come from `/files/:id/download`, never a hardcoded URL.
 - Every admin mutation invalidates the `Audit` tag along with its own tags.
+- Role types are `system` (admin users, may carry `admin.access`), `user`
+  (regular users, never `admin.access`) and `api` (API keys only). Never assign
+  an api role to a user or a non-api role to a key.
 - File uploads go through `components/file-upload.tsx` and `putObject` from
   `@workspace/api`; do not reimplement the presigned PUT flow.
 - Phone fields must use `@workspace/ui/components/phone-input` and the helpers
