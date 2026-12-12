@@ -105,6 +105,7 @@
     "fileUpload": true,
     "mfa": true,
     "securityQuestions": true,
+    "socialLogin": true,
     "multiSession": false
   }
 }

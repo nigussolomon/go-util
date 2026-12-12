@@ -45,6 +45,11 @@ type Config struct {
 	OTPEnabled bool
 	// OTPChannel is the delivery channel ("email" or "phone").
 	OTPChannel string
+	// Google OAuth credentials. Empty values disable the provider.
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURL  string
+	GoogleClientURL    string
 }
 
 // Load reads configuration from the environment. Outside APP_ENV=dev, required
@@ -74,6 +79,10 @@ func Load() (Config, error) {
 		PasswordResetEnabled: os.Getenv("PASSWORD_RESET_ENABLED") == "true",
 		OTPEnabled:           os.Getenv("OTP_ENABLED") == "true",
 		OTPChannel:           env("OTP_CHANNEL", "email"),
+		GoogleClientID:       os.Getenv("GOOGLE_CLIENT_ID"),
+		GoogleClientSecret:   os.Getenv("GOOGLE_CLIENT_SECRET"),
+		GoogleRedirectURL:    os.Getenv("GOOGLE_REDIRECT_URL"),
+		GoogleClientURL:      os.Getenv("GOOGLE_CLIENT_URL"),
 		SessionMaxSessions:   intEnv("SESSION_MAX", 0),
 	}
 

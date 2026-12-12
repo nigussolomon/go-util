@@ -5,7 +5,11 @@ export type PermissionsResponse = { data?: string[] }
 export type PasswordResetRequest = { email: string }
 export type PasswordResetConfirm = { token: string; newPassword: string }
 export type OtpLoginRequest = { identifier: string; otpCode: string }
-export type AuthConfig = { data?: { otpChannel: string; otpEnabled: boolean } }
+export type AuthConfig = {
+  data?: { otpChannel: string; otpEnabled: boolean; googleEnabled: boolean }
+}
+export type OAuthConnection = { provider: string; email: string }
+export type OAuthConnectionList = { data?: OAuthConnection[] }
 export type MfaStatus = { data?: { enabled: boolean; questions: string[] } }
 export type SecurityQuestion = { key: string; prompt: string }
 export type SecurityQuestionList = { data?: SecurityQuestion[] }
@@ -24,6 +28,17 @@ export const authEndpoints = api.injectEndpoints({
     }),
     getAuthConfig: builder.query<AuthConfig, void>({
       query: () => "/auth/config",
+    }),
+    getOAuthConnections: builder.query<OAuthConnectionList, void>({
+      query: () => "/auth/oauth/connections",
+      providesTags: ["User"],
+    }),
+    unlinkOAuth: builder.mutation<unknown, string>({
+      query: (provider) => ({
+        url: `/auth/oauth/connections/${provider}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["User", "Audit"],
     }),
     requestOtp: builder.mutation<unknown, { identifier: string }>({
       query: (body) => ({ url: "/auth/otp/request", method: "POST", body }),
@@ -79,6 +94,8 @@ export const {
   useGetMeQuery,
   useGetPermissionsQuery,
   useGetAuthConfigQuery,
+  useGetOAuthConnectionsQuery,
+  useUnlinkOAuthMutation,
   useRequestOtpMutation,
   useLoginWithOtpMutation,
   useGetMfaStatusQuery,

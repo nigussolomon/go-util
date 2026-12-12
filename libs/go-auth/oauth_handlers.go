@@ -1,0 +1,125 @@
+package goauth
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
+)
+
+func (s *Service) setOAuthStateCookie(c *gin.Context, state string) {
+	cfg, ok := s.cookieConfig()
+	path := "/"
+	secure := false
+	if ok {
+		path = cfg.Path
+		secure = cfg.Secure
+	}
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(oauthStateCookie, state, oauthStateTTL, path, "", secure, true)
+}
+
+func (s *Service) clearOAuthStateCookie(c *gin.Context) {
+	cfg, ok := s.cookieConfig()
+	path := "/"
+	secure := false
+	if ok {
+		path = cfg.Path
+		secure = cfg.Secure
+	}
+	c.SetCookie(oauthStateCookie, "", -1, path, "", secure, true)
+}
+
+func (s *Service) oauthClientURL(c *gin.Context, query string) string {
+	target := "/"
+	if s.googleEnabled() && s.opts.OAuth.Google.ClientURL != "" {
+		target = s.opts.OAuth.Google.ClientURL
+	}
+	if query != "" {
+		separator := "?"
+		if strings.Contains(target, "?") {
+			separator = "&"
+		}
+		target += separator + query
+	}
+	return target
+}
+
+func (s *Service) handleGoogleStart(c *gin.Context) {
+	if !s.googleEnabled() {
+		abortError(c, goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil))
+		return
+	}
+	state, err := randomToken(32)
+	if err != nil {
+		abortError(c, err)
+		return
+	}
+	s.setOAuthStateCookie(c, state)
+	c.Redirect(http.StatusFound, s.googleAuthURL(state))
+}
+
+func (s *Service) handleGoogleCallback(c *gin.Context) {
+	if !s.googleEnabled() {
+		abortError(c, goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil))
+		return
+	}
+	state, err := c.Cookie(oauthStateCookie)
+	if err != nil || state == "" || c.Query("state") != state {
+		s.clearOAuthStateCookie(c)
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=invalid_state"))
+		return
+	}
+	s.clearOAuthStateCookie(c)
+	if c.Query("error") != "" || c.Query("code") == "" {
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=denied"))
+		return
+	}
+	accessToken, err := s.exchangeGoogleCode(c.Request.Context(), c.Query("code"))
+	if err != nil {
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=exchange_failed"))
+		return
+	}
+	info, err := s.googleUser(c.Request.Context(), accessToken)
+	if err != nil || info.ID == "" || info.Email == "" || !info.VerifiedEmail {
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=unverified"))
+		return
+	}
+	user, err := s.linkOAuthUser(info)
+	if err != nil {
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=link_failed"))
+		return
+	}
+	s.setAuditUser(c, user)
+	tokens, err := s.issueTokens(user)
+	if err != nil {
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=session_failed"))
+		return
+	}
+	s.setSessionCookies(c, tokens)
+	c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=success"))
+}
+
+func (s *Service) handleOAuthConnections(c *gin.Context) {
+	auth := CurrentUser(c)
+	if auth == nil {
+		abortError(c, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
+		return
+	}
+	respond(c, http.StatusOK, "Connections fetched", s.OAuthConnections(fmt.Sprint(auth.ID)))
+}
+
+func (s *Service) handleUnlinkOAuth(c *gin.Context) {
+	auth := CurrentUser(c)
+	if auth == nil {
+		abortError(c, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
+		return
+	}
+	if err := s.UnlinkOAuth(fmt.Sprint(auth.ID), c.Param("provider")); err != nil {
+		abortError(c, err)
+		return
+	}
+	respond(c, http.StatusOK, "Connection removed", s.OAuthConnections(fmt.Sprint(auth.ID)))
+}

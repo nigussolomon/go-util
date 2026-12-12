@@ -5,13 +5,18 @@ import { useState, type FormEvent } from "react"
 import {
   useDisableMfaMutation,
   useEnableMfaMutation,
+  useGetAuthConfigQuery,
   useGetMfaStatusQuery,
+  useGetOAuthConnectionsQuery,
   useGetSecurityQuestionsQuery,
   useRequestOtpMutation,
   useSaveSecurityQuestionsMutation,
+  useUnlinkOAuthMutation,
 } from "@workspace/api"
 import { useAuth } from "@workspace/auth"
-import { Button } from "@workspace/ui/components/button"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { GoogleIcon } from "@hugeicons/core-free-icons"
+import { Button, buttonVariants } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
 import { StatusBadge } from "@workspace/ui/components/status-badge"
@@ -20,9 +25,11 @@ import { useToast } from "@workspace/ui/components/toaster"
 export function SecuritySettings({
   showMfa = true,
   showQuestions = true,
+  showSocial = true,
 }: {
   showMfa?: boolean
   showQuestions?: boolean
+  showSocial?: boolean
 }) {
   const toast = useToast()
   const { user } = useAuth()
@@ -39,6 +46,9 @@ export function SecuritySettings({
   const [enableMfa, { isLoading: enabling }] = useEnableMfaMutation()
   const [disableMfa, { isLoading: disabling }] = useDisableMfaMutation()
   const [saveAnswers, { isLoading: saving }] = useSaveSecurityQuestionsMutation()
+  const { data: authConfig } = useGetAuthConfigQuery()
+  const { data: connections } = useGetOAuthConnectionsQuery()
+  const [unlink, { isLoading: unlinking }] = useUnlinkOAuthMutation()
 
   const enabled = status?.data?.enabled ?? false
   const configured = status?.data?.questions ?? []
@@ -163,6 +173,46 @@ export function SecuritySettings({
           </div>
         </form>
       </section>
+      ) : null}
+
+      {showSocial && authConfig?.data?.googleEnabled ? (
+        <section className="space-y-4 rounded-lg border border-border p-5">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold">Connected accounts</h2>
+            <p className="text-sm text-muted-foreground">
+              Sign in with a linked provider.
+            </p>
+          </div>
+          {connections?.data?.length ? (
+            <div className="space-y-2">
+              {connections.data.map((connection) => (
+                <div
+                  key={connection.provider}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm"
+                >
+                  <span>
+                    <span className="font-medium capitalize">{connection.provider}</span>
+                    <span className="ml-2 text-muted-foreground">{connection.email}</span>
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={unlinking}
+                    onClick={() => unlink(connection.provider).then(() => toast.success("Account disconnected")).catch(() => toast.error("Could not disconnect"))}
+                  >
+                    Disconnect
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">No connected accounts.</p>
+          )}
+          <a href="/api/auth/oauth/google" className={buttonVariants({ variant: "outline" })}>
+            <HugeiconsIcon icon={GoogleIcon} strokeWidth={2} className="size-4" />
+            Connect Google
+          </a>
+        </section>
       ) : null}
     </>
   )

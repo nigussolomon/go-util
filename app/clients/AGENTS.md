@@ -37,6 +37,8 @@ Read the companion docs before making changes:
   `OTP_CHANNEL`); send the generic `identifier`, never a hardcoded email field.
   Answers to security
   questions are hashed server-side and used only for account recovery.
+- Google social login is opt-in via env credentials; buttons must stay hidden
+  when `googleEnabled` is false, and linking is by verified email only.
 - API key secrets are shown once at creation — never store or display them
   again. Download links come from `/files/:id/download`, never a hardcoded URL.
 - Every admin mutation invalidates the `Audit` tag along with its own tags.

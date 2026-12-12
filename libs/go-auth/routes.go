@@ -57,6 +57,12 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 		}
 	}
 
+	if s.googleEnabled() {
+		rg.GET("/oauth/google", s.handleGoogleStart)
+		rg.GET("/oauth/google/callback", s.handleGoogleCallback)
+	}
+	rg.GET("/oauth/connections", jwt, s.handleOAuthConnections)
+	rg.DELETE("/oauth/connections/:provider", jwt, s.handleUnlinkOAuth)
 	rg.GET("/config", s.handleAuthConfig)
 	rg.GET("/security-questions", s.handleSecurityQuestions)
 	rg.POST("/security-questions", jwt, s.handleSaveSecurityAnswers)

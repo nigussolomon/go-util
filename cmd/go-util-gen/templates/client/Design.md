@@ -68,6 +68,7 @@ loads it with `resolveJsonModule` and exports the typed `clientConfig` plus
 | `statusBadges` | user status labels and tones |
 | `features` | hide admin areas (`userManagement`, `accessControl`, `auditLog`, `fileUpload`), MFA/security-question settings (`mfa`, `securityQuestions`) and the multi-session section (`multiSession`) |
 | `userMenu` | theme-toggle/logout visibility and shortcut |
+| `features.socialLogin` | connected-accounts section in Settings (buttons still need server credentials) |
 
 `isRouteEnabled()` in `client-config.ts` drives both sidebar visibility and route
 gating, so a disabled feature cannot be reached by typing its URL.
@@ -186,6 +187,8 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
 - `/keys`: create (secret shown once), list, revoke, role assignment. Only **api** roles can be attached to a key.
 - MFA uses the shared email/phone OTP routes with a generic `identifier`; the
   channel comes from `GET /auth/config`, never from a hardcoded label.
+- Social login presents a Google button on the login page only when the server
+  reports `googleEnabled`; Settings lists and disconnects linked accounts.
 - `/settings`: profile (`PATCH /auth/me`), password change, optional MFA and
   hashed security questions (gated by feature flags), and — only when
   `features.multiSession` is enabled — session list/revoke and sign out everywhere.

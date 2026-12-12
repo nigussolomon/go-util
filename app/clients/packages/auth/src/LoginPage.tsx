@@ -89,6 +89,7 @@ export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string 
         error={error}
         busy={busy}
         forgotPasswordHref={forgotPasswordHref}
+        googleEnabled={authConfig?.data?.googleEnabled ?? false}
         onSubmit={onSubmit}
       />
     </div>

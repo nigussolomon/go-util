@@ -161,7 +161,8 @@ func (s *Service) handleAuthConfig(c *gin.Context) {
 		}
 	}
 	respond(c, http.StatusOK, "Auth config fetched", map[string]any{
-		"otpChannel": channel,
-		"otpEnabled": otpEnabled,
+		"otpChannel":    channel,
+		"otpEnabled":    otpEnabled,
+		"googleEnabled": s.googleEnabled(),
 	})
 }

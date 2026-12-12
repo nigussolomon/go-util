@@ -188,6 +188,7 @@ export function SettingsPage() {
         <SecuritySettings
           showMfa={clientConfig.features.mfa}
           showQuestions={clientConfig.features.securityQuestions}
+          showSocial={clientConfig.features.socialLogin}
         />
       ) : null}
       {clientConfig.features.multiSession ? (

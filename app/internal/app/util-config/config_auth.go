@@ -35,6 +35,11 @@ func NewAuthService(
 		loginAttempts = &goauth.LoginAttemptOptions{}
 	}
 
+	var otp *goauth.OTPOptions
+	if cfg.OTPEnabled {
+		otp = &goauth.OTPOptions{Channel: cfg.OTPChannel, DeliverCode: deliverOTP}
+	}
+
 	var svc *goauth.Service
 	var err error
 	svc, err = goauth.New(goauth.Options{
@@ -61,7 +66,8 @@ func NewAuthService(
 		},
 		PermissionRegistry: registry,
 		RBAC:               &goauth.RBACOptions{SuperAdminPermission: "admin.access"},
-		OTP:                &goauth.OTPOptions{Enabled: cfg.OTPEnabled, Channel: cfg.OTPChannel, DeliverCode: deliverOTP},
+		OTP:                otp,
+		OAuth:              googleOptions(cfg),
 		Verification:       &goauth.VerificationOptions{DeliverCode: deliverOTP},
 		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
 		PasswordReset:      &goauth.PasswordResetOptions{Enabled: cfg.PasswordResetEnabled, DeliverToken: deliverReset},
@@ -86,4 +92,16 @@ func NewAuthService(
 		return nil, err
 	}
 	return svc, nil
+}
+
+func googleOptions(cfg config.Config) *goauth.OAuthOptions {
+	if cfg.GoogleClientID == "" || cfg.GoogleClientSecret == "" {
+		return nil
+	}
+	return &goauth.OAuthOptions{Google: &goauth.GoogleOptions{
+		ClientID:     cfg.GoogleClientID,
+		ClientSecret: cfg.GoogleClientSecret,
+		RedirectURL:  cfg.GoogleRedirectURL,
+		ClientURL:    cfg.GoogleClientURL,
+	}}
 }

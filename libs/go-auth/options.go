@@ -46,6 +46,7 @@ type Options struct {
 	PermissionRegistry *PermissionRegistry
 
 	OTP           *OTPOptions
+	OAuth         *OAuthOptions
 	PasswordReset *PasswordResetOptions
 	Verification  *VerificationOptions
 	Onboarding    *OnboardingOptions

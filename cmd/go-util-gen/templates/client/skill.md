@@ -305,6 +305,17 @@ Exports `cn` only — use it for conditional class names.
 1. Build a `ContainedField`/`ContainedSelect` control (with a label).
 2. Put it in `DataTableConfig.filters`; page-level buttons go in `actions`.
 
+### Social login
+
+Google OIDC is opt-in: set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`GOOGLE_REDIRECT_URL` and `GOOGLE_CLIENT_URL`. Empty credentials hide the
+buttons. `GET /auth/oauth/google` starts the flow with a CSRF state cookie;
+`/auth/oauth/google/callback` exchanges the code, verifies the email, links by
+verified email (creating only unprivileged users) and sets the normal session
+cookies. `GET/DELETE /auth/oauth/connections` manage links in Settings.
+`features.socialLogin` gates the Settings section; `GET /auth/config` exposes
+`googleEnabled` to the login form.
+
 ### MFA and security questions
 
 Email OTP is the second factor. `login` returns `{ mfaRequired: true }` instead

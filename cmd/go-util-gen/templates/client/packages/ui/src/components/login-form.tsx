@@ -1,9 +1,11 @@
 import type { ComponentProps } from "react"
 import { cn } from "cn"
 
-import { Button } from "@workspace/ui/components/button"
+import { Button, buttonVariants } from "@workspace/ui/components/button"
 import { Field, FieldGroup } from "@workspace/ui/components/field"
 import { ContainedField } from "@workspace/ui/components/contained-field"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { GoogleIcon } from "@hugeicons/core-free-icons"
 
 type LoginFormProps = ComponentProps<"form"> & {
   email: string
@@ -13,6 +15,8 @@ type LoginFormProps = ComponentProps<"form"> & {
   error?: string
   busy?: boolean
   forgotPasswordHref?: string
+  googleEnabled?: boolean
+  googleAuthUrl?: string
 }
 
 export function LoginForm({
@@ -24,6 +28,8 @@ export function LoginForm({
   error,
   busy,
   forgotPasswordHref = "#",
+  googleEnabled = false,
+  googleAuthUrl = "/api/auth/oauth/google",
   ...props
 }: LoginFormProps) {
   return (
@@ -66,6 +72,19 @@ export function LoginForm({
           />
         </div>
         {error ? <p className="text-destructive text-sm text-center">{error}</p> : null}
+        {googleEnabled ? (
+          <>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              or continue with
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <a href={googleAuthUrl} className={buttonVariants({ variant: "outline", className: "w-full" })}>
+              <HugeiconsIcon icon={GoogleIcon} strokeWidth={2} className="size-4" />
+              Google
+            </a>
+          </>
+        ) : null}
         <Field>
           <Button type="submit" disabled={busy}>
             {busy ? "Signing in…" : "Login"}
