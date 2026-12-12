@@ -1,0 +1,227 @@
+"use client"
+
+import { useState, type FormEvent } from "react"
+
+import {
+  useCreateApiKeyMutation,
+  useGetRolesQuery,
+  useListApiKeysQuery,
+  useRevokeApiKeyMutation,
+  type ApiKey,
+} from "@workspace/api"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { PlusSignIcon, TrashIcon } from "@hugeicons/core-free-icons"
+import { Button } from "@workspace/ui/components/button"
+import { Checkbox } from "@workspace/ui/components/checkbox"
+import { ContainedField } from "@workspace/ui/components/contained-field"
+import {
+  DataTable,
+  type DataTableColumn,
+} from "@workspace/ui/components/data-table"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
+import { Skeleton } from "@workspace/ui/components/skeleton"
+import { useToast } from "@workspace/ui/components/toaster"
+import { clientConfig } from "@/config/client-config"
+import { formatDateTime, formatEmpty } from "@workspace/ui/lib/format"
+
+export function ApiKeysPage() {
+  const toast = useToast()
+  const [formOpen, setFormOpen] = useState(false)
+  const [name, setName] = useState("")
+  const [expiresAt, setExpiresAt] = useState("")
+  const [roleIds, setRoleIds] = useState<number[]>([])
+  const [createdKey, setCreatedKey] = useState<string | null>(null)
+
+  const { data, isLoading } = useListApiKeysQuery()
+  const { data: roles } = useGetRolesQuery()
+  const [createKey, { isLoading: creating }] = useCreateApiKeyMutation()
+  const [revokeKey, { isLoading: revoking }] = useRevokeApiKeyMutation()
+
+  const rows = data?.data ?? []
+  const availableRoles = roles?.data ?? []
+
+  async function create(event: FormEvent) {
+    event.preventDefault()
+    try {
+      const result = await createKey({
+        name,
+        roleIds,
+        ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+      }).unwrap()
+      setCreatedKey(result.data?.key ?? null)
+      setName("")
+      setExpiresAt("")
+      setRoleIds([])
+      toast.success("API key created — copy the secret now")
+    } catch {
+      toast.error("Could not create API key")
+    }
+  }
+
+  async function revoke(key: ApiKey) {
+    try {
+      await revokeKey(key.id).unwrap()
+      toast.success("API key revoked")
+    } catch {
+      toast.error("Could not revoke API key")
+    }
+  }
+
+  const columns: DataTableColumn<ApiKey>[] = [
+    {
+      key: "name",
+      header: "Name",
+      value: (row) => row.name,
+    },
+    {
+      key: "prefix",
+      header: "Prefix",
+      value: (row) => row.prefix,
+      render: (row) => <span className="font-mono text-xs">{row.prefix}…</span>,
+    },
+    {
+      key: "createdAt",
+      header: "Created",
+      value: (row) => row.createdAt,
+      render: (row) => formatDateTime(row.createdAt),
+    },
+    {
+      key: "expiresAt",
+      header: "Expires",
+      value: (row) => row.expiresAt ?? "",
+      render: (row) => formatEmpty(formatDateTime(row.expiresAt), "Never"),
+    },
+    {
+      key: "actions",
+      header: "",
+      render: (row) => (
+        <div className="flex justify-end">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Revoke key"
+            aria-label="Revoke API key"
+            disabled={revoking}
+            onClick={() => revoke(row)}
+          >
+            <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <div className="w-full space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold">API keys</h2>
+        <p className="text-sm text-muted-foreground">
+          Create and revoke keys for server-to-server access.
+        </p>
+      </div>
+
+      {isLoading ? (
+        <Skeleton className="h-64 w-full" />
+      ) : (
+        <DataTable
+          data={rows}
+          config={{
+            columns,
+            getRowId: (row) => row.id,
+            searchable: false,
+            emptyMessage: clientConfig.table.emptyMessage,
+            actions: (
+              <Button onClick={() => setFormOpen(true)}>
+                <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
+                Add key
+              </Button>
+            ),
+          }}
+        />
+      )}
+
+      <Dialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setFormOpen(false)
+            setCreatedKey(null)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{createdKey ? "API key created" : "Create API key"}</DialogTitle>
+            <DialogDescription>
+              {createdKey
+                ? "Copy this secret now — it will not be shown again."
+                : "The secret is shown once after creation."}
+            </DialogDescription>
+          </DialogHeader>
+          {createdKey ? (
+            <div className="space-y-3">
+              <code className="block break-all rounded-md border border-border bg-muted p-3 text-xs">
+                {createdKey}
+              </code>
+              <DialogFooter>
+                <Button onClick={() => setCreatedKey(null)}>Done</Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <form onSubmit={create} className="space-y-4">
+              <ContainedField
+                label="Name"
+                required
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="ci-deploy-key"
+              />
+              <ContainedField
+                label="Expires at"
+                type="datetime-local"
+                value={expiresAt}
+                onChange={(event) => setExpiresAt(event.target.value)}
+                placeholder="Optional"
+              />
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground">Roles</p>
+                <div className="max-h-40 space-y-2 overflow-y-auto">
+                  {availableRoles.map((role) => (
+                    <label key={role.id} className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={roleIds.includes(role.id)}
+                        onCheckedChange={(checked) =>
+                          setRoleIds((current) =>
+                            checked
+                              ? [...current, role.id]
+                              : current.filter((id) => id !== role.id),
+                          )
+                        }
+                      />
+                      {role.name}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={creating || !name}>
+                  {creating ? "Creating…" : "Create key"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

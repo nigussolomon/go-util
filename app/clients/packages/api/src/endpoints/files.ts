@@ -30,6 +30,10 @@ export type FileListResponse = {
   data?: { data?: StoredFile[]; meta?: Record<string, unknown> }
 }
 
+export type MyFilesResponse = { data?: StoredFile[] }
+export type FileResponse = { data?: StoredFile }
+export type DownloadUrlResponse = { data?: { downloadUrl: string } }
+
 export const fileEndpoints = api.injectEndpoints({
   endpoints: (builder) => ({
     requestUpload: builder.mutation<UploadResponse, UploadRequest>({
@@ -43,6 +47,18 @@ export const fileEndpoints = api.injectEndpoints({
       query: (args) => ({ url: "/files", params: args ?? undefined }),
       providesTags: ["File"],
     }),
+    getMyFiles: builder.query<MyFilesResponse, void>({
+      query: () => "/files/mine",
+      providesTags: ["File"],
+    }),
+    getFile: builder.query<FileResponse, string>({
+      query: (id) => `/files/${id}`,
+      providesTags: ["File"],
+    }),
+    getDownloadUrl: builder.query<DownloadUrlResponse, string>({
+      query: (id) => `/files/${id}/download`,
+      providesTags: ["File"],
+    }),
     deleteFile: builder.mutation<unknown, string>({
       query: (id) => ({ url: `/files/${id}`, method: "DELETE" }),
       invalidatesTags: ["File", "Audit"],
@@ -54,5 +70,9 @@ export const {
   useRequestUploadMutation,
   useConfirmUploadMutation,
   useGetFilesQuery,
+  useGetMyFilesQuery,
+  useGetFileQuery,
+  useGetDownloadUrlQuery,
+  useLazyGetDownloadUrlQuery,
   useDeleteFileMutation,
 } = fileEndpoints

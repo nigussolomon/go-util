@@ -9,6 +9,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { EyeIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
 import { formatDateTime } from "@workspace/ui/lib/format"
+import { clientConfig } from "@/config/client-config"
 import {
   DataTable,
   type DataTableColumn,
@@ -103,7 +104,7 @@ function FilterSelect({
 
 export function AuditLogsPage() {
   const [page, setPage] = useState(1)
-  const [limit, setLimit] = useState(10)
+  const [limit, setLimit] = useState(clientConfig.table.defaultPageSize)
   const [entity, setEntity] = useState<string | undefined>()
   const [action, setAction] = useState<string | undefined>()
   const [status, setStatus] = useState<string | undefined>()
@@ -197,6 +198,7 @@ export function AuditLogsPage() {
           columns,
           getRowId: (row) => row.id,
           searchable: false,
+          pageSizeOptions: clientConfig.table.pageSizeOptions,
           manual: true,
           pagination: {
             page,
@@ -209,7 +211,9 @@ export function AuditLogsPage() {
               setPage(1)
             },
           },
-          emptyMessage: isLoading ? "Loading…" : "No audit entries found.",
+          emptyMessage: isLoading
+            ? clientConfig.table.loadingMessage
+            : clientConfig.table.emptyMessage,
           filters: (
             <div className="flex flex-wrap items-center gap-2">
               <FilterSelect

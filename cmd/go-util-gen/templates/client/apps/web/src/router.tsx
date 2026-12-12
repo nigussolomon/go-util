@@ -6,6 +6,9 @@ export type AppRoute =
   | "/users"
   | "/access-control"
   | "/audit-logs"
+  | "/files"
+  | "/api-keys"
+  | "/settings"
   | "/signout"
 
 function readRoute(): AppRoute {
@@ -15,6 +18,9 @@ function readRoute(): AppRoute {
   if (path === "/users") return "/users"
   if (path === "/access-control") return "/access-control"
   if (path === "/audit-logs") return "/audit-logs"
+  if (path === "/files") return "/files"
+  if (path === "/api-keys") return "/api-keys"
+  if (path === "/settings") return "/settings"
   return "/"
 }
 

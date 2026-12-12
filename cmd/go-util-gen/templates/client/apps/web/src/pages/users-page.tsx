@@ -3,14 +3,35 @@ import { useEffect, useState } from "react"
 import {
   useActivateUserMutation,
   useDeactivateUserMutation,
+  useDeleteUserMutation,
   useGetUsersQuery,
   type AdminUser,
 } from "@workspace/api"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Cancel01Icon, Edit01Icon, PlusSignIcon, Shield01Icon, Tick01Icon, UserAdd01Icon, UserRemove01Icon } from "@hugeicons/core-free-icons"
+import {
+  Cancel01Icon,
+  Download01Icon,
+  Edit01Icon,
+  EyeIcon,
+  PlusSignIcon,
+  Shield01Icon,
+  Tick01Icon,
+  TrashIcon,
+  UserAdd01Icon,
+  UserRemove01Icon,
+} from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
-import { StatusBadge } from "@workspace/ui/components/status-badge"
-import { displayPhone } from "@workspace/ui/lib/phone"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
+import { StatusBadge, type StatusTone } from "@workspace/ui/components/status-badge"
+import { useToast } from "@workspace/ui/components/toaster"
+import { displayPhone } from "@workspace/ui/lib/format"
+import { clientConfig } from "@/config/client-config"
 import { UserFormDialog } from "@/components/user-form-dialog"
 import { UserRolesDialog } from "@/components/user-roles-dialog"
 import {
@@ -19,10 +40,13 @@ import {
 } from "@workspace/ui/components/data-table"
 
 export function UsersPage() {
+  const toast = useToast()
   const [input, setInput] = useState("")
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
-  const [limit, setLimit] = useState(10)
+  const [limit, setLimit] = useState(clientConfig.table.defaultPageSize)
+  const [selected, setSelected] = useState<AdminUser[]>([])
+  const [viewing, setViewing] = useState<AdminUser | null>(null)
   const [form, setForm] = useState<{ open: boolean; user?: AdminUser }>({
     open: false,
   })
@@ -45,9 +69,43 @@ export function UsersPage() {
   })
   const [activate] = useActivateUserMutation()
   const [deactivate] = useDeactivateUserMutation()
+  const [deleteUser] = useDeleteUserMutation()
 
   const rows = data?.data?.data ?? []
   const meta = data?.data?.meta ?? {}
+
+  async function bulk(operation: "activate" | "deactivate" | "delete") {
+    try {
+      for (const user of selected) {
+        if (operation === "activate") await activate(user.id).unwrap()
+        else if (operation === "deactivate") await deactivate(user.id).unwrap()
+        else await deleteUser(user.id).unwrap()
+      }
+      toast.success(`${selected.length} user${selected.length === 1 ? "" : "s"} updated`)
+      setSelected([])
+    } catch {
+      toast.error("Could not update every selected user")
+    }
+  }
+
+  function exportCsv() {
+    const headers = ["ID", "Name", "Email", "Phone", "Status"]
+    const lines = rows.map((user) =>
+      [user.id, user.name ?? "", user.email ?? "", user.phone ?? "", user.isActive ? "active" : "inactive"]
+        .map((value) => `"${String(value).replace(/"/g, '""')}"`)
+        .join(","),
+    )
+    const blob = new Blob([[headers.join(","), ...lines].join("\n")], {
+      type: "text/csv;charset=utf-8",
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "users.csv"
+    link.click()
+    URL.revokeObjectURL(url)
+    toast.success("Users exported")
+  }
 
   const columns: DataTableColumn<AdminUser>[] = [
     {
@@ -78,13 +136,13 @@ export function UsersPage() {
           value={row.isActive ? "active" : "inactive"}
           variants={{
             active: {
-              label: "Active",
-              tone: "success",
+              label: clientConfig.statusBadges.active?.label ?? "Active",
+              tone: (clientConfig.statusBadges.active?.tone ?? "success") as StatusTone,
               icon: <HugeiconsIcon icon={Tick01Icon} strokeWidth={2} />,
             },
             inactive: {
-              label: "Inactive",
-              tone: "neutral",
+              label: clientConfig.statusBadges.inactive?.label ?? "Inactive",
+              tone: (clientConfig.statusBadges.inactive?.tone ?? "neutral") as StatusTone,
               icon: <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />,
             },
           }}
@@ -96,6 +154,15 @@ export function UsersPage() {
       header: "",
       render: (row) => (
         <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            title={`View ${row.name ?? row.email}`}
+            aria-label={`View ${row.name ?? row.email}`}
+            onClick={() => setViewing(row)}
+          >
+            <HugeiconsIcon icon={EyeIcon} strokeWidth={2} className="size-4" />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -132,6 +199,16 @@ export function UsersPage() {
               className="size-4"
             />
           </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            title={`Delete ${row.name ?? row.email}`}
+            aria-label={`Delete ${row.name ?? row.email}`}
+            disabled={isFetching}
+            onClick={() => void deleteUser(row.id).then(() => toast.success("User deleted")).catch(() => toast.error("Could not delete user"))}
+          >
+            <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
+          </Button>
         </div>
       ),
     },
@@ -150,10 +227,13 @@ export function UsersPage() {
         config={{
           columns,
           getRowId: (row) => row.id,
+          selectable: true,
+          onSelectionChange: setSelected,
           search: input,
           onSearchChange: setInput,
           searchPlaceholder: "Search users…",
           manual: true,
+          pageSizeOptions: clientConfig.table.pageSizeOptions,
           pagination: {
             page,
             pageSize: limit,
@@ -165,12 +245,33 @@ export function UsersPage() {
               setPage(1)
             },
           },
-          emptyMessage: isLoading ? "Loading…" : "No users found.",
+          emptyMessage: isLoading
+            ? clientConfig.table.loadingMessage
+            : clientConfig.table.emptyMessage,
           actions: (
-            <Button onClick={() => setForm({ open: true })}>
-              <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
-              Add user
-            </Button>
+            <>
+              {selected.length > 0 ? (
+                <>
+                  <Button variant="outline" onClick={() => bulk("activate")}>
+                    Activate
+                  </Button>
+                  <Button variant="outline" onClick={() => bulk("deactivate")}>
+                    Deactivate
+                  </Button>
+                  <Button variant="destructive" onClick={() => bulk("delete")}>
+                    Delete
+                  </Button>
+                </>
+              ) : null}
+              <Button variant="outline" onClick={exportCsv}>
+                <HugeiconsIcon icon={Download01Icon} strokeWidth={2} className="size-4" />
+                Export
+              </Button>
+              <Button onClick={() => setForm({ open: true })}>
+                <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
+                Add user
+              </Button>
+            </>
           ),
         }}
       />
@@ -187,6 +288,26 @@ export function UsersPage() {
           setRolesForm({ open, user: open ? rolesForm.user : undefined })
         }
       />
+      <Dialog open={viewing !== null} onOpenChange={(open) => !open && setViewing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{viewing?.name ?? viewing?.email ?? "User"}</DialogTitle>
+            <DialogDescription>Account details</DialogDescription>
+          </DialogHeader>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dt className="text-muted-foreground">ID</dt>
+            <dd className="font-mono">{viewing?.id}</dd>
+            <dt className="text-muted-foreground">Email</dt>
+            <dd>{viewing?.email ?? "—"}</dd>
+            <dt className="text-muted-foreground">Name</dt>
+            <dd>{viewing?.name ?? "—"}</dd>
+            <dt className="text-muted-foreground">Phone</dt>
+            <dd>{viewing?.phone ? displayPhone(viewing.phone) : "—"}</dd>
+            <dt className="text-muted-foreground">Status</dt>
+            <dd>{viewing?.isActive ? "Active" : "Inactive"}</dd>
+          </dl>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

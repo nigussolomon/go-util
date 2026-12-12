@@ -34,11 +34,14 @@ apps/web/src/router.tsx         shared History API route store
 apps/web/src/components/        app-shell, app-sidebar, nav-main, nav-user,
                                 user-form-dialog, role-form-dialog,
                                 user-roles-dialog, sign-out-page
-apps/web/src/pages/             dashboard (empty), users, access-control,
-                                audit-logs
-apps/web/src/config/            client-config.ts (typed loader + applyClientConfig),
-                                sidebar.tsx (derived from config), sidebar-types.ts
-packages/api/                   RTK Query store, slices, upload helper
+apps/web/src/pages/             dashboard (KPIs + recent activity), users,
+                                access-control, audit-logs, files, api-keys,
+                                settings
+apps/web/src/config/            client-config.ts (typed loader + applyClientConfig
+                                + isRouteEnabled), sidebar.tsx (derived from config),
+                                sidebar-types.ts
+packages/api/                   RTK Query store, slices (admin, auth, files,
+                                settings, api-keys), upload helper
 packages/auth/                  AuthProvider, guards, auth forms
 packages/ui/                    shared primitives and styles
 packages/schemas/               generated schemas + form validators
@@ -59,10 +62,15 @@ loads it with `resolveJsonModule` and exports the typed `clientConfig` plus
 | `theme.defaultTheme` / `theme.storageKey` | `ThemeProvider` defaults |
 | `navigation[]` | sidebar sections, item titles, routes, icons |
 | `login` / `userMenu` | login copy and popup menu options |
-| `table` | default page size, page-size options, empty/loading text |
+| `table` | default page size, page-size options, empty/loading text (all tables) |
 | `phone` | `defaultCountry`, `visibleCountryCount`, `restrictCountry` |
 | `formatting` | `locale`, `currency`, `timeZone` defaults for `@workspace/ui/lib/format` |
-| `statusBadges` / `features` | badge labels/tones and page visibility |
+| `statusBadges` | user status labels and tones |
+| `features` | hide admin areas: `userManagement`, `accessControl`, `auditLog`, `fileUpload` |
+| `userMenu` | theme-toggle/logout visibility and shortcut |
+
+`isRouteEnabled()` in `client-config.ts` drives both sidebar visibility and route
+gating, so a disabled feature cannot be reached by typing its URL.
 
 `theme.primaryColor` accepts any CSS color (e.g. `#0d9488`). Icons in the JSON
 are names resolved through the map in `sidebar.tsx`; add an icon there rather
@@ -122,7 +130,7 @@ user: null                                // AppShell injects the authenticated 
 
 - Multiple `workspaces` entries turn the switcher into a dropdown; a single
   entry renders a static header. Set `logoUrl` to use an image instead of an icon.
-- Keep the dashboard page **empty**; navigation lives in config.
+- The dashboard shows KPI cards and recent audit activity; navigation lives in config.
 - `icon` is required on every item and team so icon-only mode stays usable.
 - Workspace description is a single line: `truncate whitespace-nowrap`.
 - Expandable groups expand inline when open and show a hover flyout when
@@ -151,7 +159,12 @@ do not loosen the visual consistency between inputs and dropdowns.
 `onSearchChange`, `pagination`, `manual`, `searchServerSide`. Column config lives
 in the page, never in the table component. Empty cells render the N/A badge.
 Filter controls above tables use `ContainedField` / `ContainedSelect` with proper
-labels. Every mutation invalidates its own tags **and** `Audit`.
+labels. `filters` and `actions` control the toolbar; enable `selectable` with
+`onSelectionChange` for bulk operations. Every mutation invalidates its own tags
+**and** `Audit`.
+
+Mutations give feedback through `useToast()` from `@workspace/ui/components/toaster`
+(provider mounted once in `App.tsx`). Never leave an action silent.
 
 ## Admin pages
 
@@ -162,8 +175,15 @@ labels. Every mutation invalidates its own tags **and** `Audit`.
   filters come from `/auditlogs/filters`-style server facets.
 - `/audit-logs`: entity/action/status filters from `GET /auditlogs/filters`,
   tabbed detail dialog (Overview, Request, Response, Changes, Raw).
+- `/files`: upload via `FileUpload`, list, download (presigned URL), delete.
+- `/api-keys`: create (secret shown once), list, revoke, role assignment.
+- `/settings`: profile (`PATCH /auth/me`), password change, session list/revoke,
+  sign out everywhere.
+- Users page also has row detail, hard delete, CSV export, and bulk
+  activate/deactivate/delete.
 - Keep auth/user/role mutations action-only and pseudonymous. Never send email,
-  phone, body, headers, tokens, or raw identifiers to analytics/audit.
+  phone, body, headers, tokens, or raw identifiers to analytics/audit. API key
+  secrets are shown once and never stored.
 
 ## Adding things
 
@@ -176,6 +196,8 @@ labels. Every mutation invalidates its own tags **and** `Audit`.
 - New filter: put a labelled `ContainedField` / `ContainedSelect` in
   `DataTableConfig.filters`; page buttons go in `DataTableConfig.actions`.
 - New formatter: add a pure function to `packages/ui/src/lib/format.ts`.
+- New admin area: add a feature flag in `client.config.json`, a route in
+  `router.tsx`/`App.tsx`, and an `isRouteEnabled` mapping in `client-config.ts`.
 - New visual pattern: update the shared component, not one page.
 
 Step-by-step recipes and code examples live in `skill.md`.

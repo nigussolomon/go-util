@@ -7,9 +7,12 @@ import {
   UserIcon,
   Shield01Icon,
   HistoryIcon,
+  File01Icon,
+  Key01Icon,
+  Settings01Icon,
 } from "@hugeicons/core-free-icons"
 
-import { clientConfig } from "./client-config"
+import { clientConfig, isRouteEnabled } from "./client-config"
 import type { SidebarConfig } from "./sidebar-types"
 
 // Icon names in client.config.json resolve through this map. Add an icon here
@@ -22,6 +25,9 @@ const ICONS: Record<string, typeof LayoutBottomIcon> = {
   UserIcon,
   Shield01Icon,
   HistoryIcon,
+  File01Icon,
+  Key01Icon,
+  Settings01Icon,
 }
 
 function icon(name: string) {
@@ -38,13 +44,17 @@ export const sidebarConfig: SidebarConfig = {
       icon(workspace.logo)
     ),
   })),
-  sections: clientConfig.navigation.map((section) => ({
-    label: section.label,
-    items: section.items.map((item) => ({
-      title: item.title,
-      url: item.url,
-      icon: icon(item.icon),
-    })),
-  })),
+  sections: clientConfig.navigation
+    .map((section) => ({
+      label: section.label,
+      items: section.items
+        .filter((item) => isRouteEnabled(item.url))
+        .map((item) => ({
+          title: item.title,
+          url: item.url,
+          icon: icon(item.icon),
+        })),
+    }))
+    .filter((section) => section.items.length > 0),
   user: null,
 }

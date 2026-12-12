@@ -18,14 +18,22 @@ Read the companion docs before making changes:
 - Sessions are httpOnly cookies. Never store tokens in JS or `localStorage`.
 - Zod schemas in `packages/schemas` mirror generated DTOs; do not hand-edit them.
 - The Vite dev proxy targets `VITE_API_TARGET`; never hardcode a backend origin.
-- Keep routes and navigation in `apps/web/src/router.tsx`. `AppShell` is mounted
-  once in `App.tsx`; page components return only content.
+- Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
+  `/api-keys`, `/settings`, `/signout`. Keep navigation in
+  `apps/web/src/router.tsx`. `AppShell` is mounted once in `App.tsx`; page
+  components return only content. New admin areas need a feature flag in the
+  root config and an `isRouteEnabled` mapping.
 - The sidebar is derived from `client.config.json` via
   `apps/web/src/config/sidebar.tsx`. Keep the dashboard empty; every nav item
   and workspace needs an `icon` registered in that file's icon map.
 - Tables use `@workspace/ui/components/data-table.tsx`. Column config lives in
   the page; `filters` and `actions` are config fields. Keep server-driven
   search/pagination in `@workspace/api` endpoints. There is no column hider.
+  Use `selectable` + `onSelectionChange` for bulk operations.
+- Every mutation must give feedback through `useToast()` from
+  `@workspace/ui/components/toaster` (provider mounted once in `App.tsx`).
+- API key secrets are shown once at creation — never store or display them
+  again. Download links come from `/files/:id/download`, never a hardcoded URL.
 - Every admin mutation invalidates the `Audit` tag along with its own tags.
 - File uploads go through `components/file-upload.tsx` and `putObject` from
   `@workspace/api`; do not reimplement the presigned PUT flow.

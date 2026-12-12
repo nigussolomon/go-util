@@ -44,6 +44,10 @@ Never use npm/yarn/pnpm. Put the backend origin in `.env.local` as
 packages; UI helpers are subpath imports (`@workspace/ui/lib/format`,
 `@workspace/ui/components/button`).
 
+Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
+`/api-keys`, `/settings`, `/signout`. New admin areas need a feature flag in
+`client.config.json` and an `isRouteEnabled` mapping.
+
 ---
 
 ## 1. `@workspace/api` — the SDK
@@ -119,8 +123,17 @@ Rules for endpoints:
 4. Query args are either a typed object or `void`; use `params: args ?? undefined`.
 5. Never put a backend origin in a URL — relative `/api/...` only.
 
-Existing slices: `auth.ts`, `admin.ts`, `files.ts`. Exported hooks live at the
-bottom of each slice.
+Existing slices: `auth.ts`, `admin.ts`, `files.ts`, `settings.ts`, `api-keys.ts`.
+Exported hooks live at the bottom of each slice.
+
+- `admin.ts` — users, roles, permissions, audit logs + filter facets
+- `files.ts` — upload ticket, confirm, list, mine, metadata, download URL, delete
+- `settings.ts` — profile update, password change, logout-all, user sessions,
+  get/delete user
+- `api-keys.ts` — create (returns raw secret once), list, revoke, role assignment
+
+Every mutation invalidates `Audit`. Use `useLazy…Query` for imperative reads such
+as generating a download URL.
 
 ### Upload flow
 
@@ -185,6 +198,11 @@ Schemas derived from Go DTOs are generated — never hand-edit them.
 - Add `filters` (contained inputs/selects) and `actions` (buttons) to config;
   on desktop actions align right on the same row, on mobile each control gets
   its own row. There is no column hider.
+- `selectable: true` + `onSelectionChange` enables bulk operations; keep the
+  mutation loop in the page and report the result with a toast.
+- `@workspace/ui/components/toaster` exports `ToastProvider` (mounted once in
+  `App.tsx`) and `useToast()` → `toast`, `success`, `error`. Every mutation must
+  give feedback.
 
 ---
 
@@ -245,9 +263,12 @@ Exports `cn` only — use it for conditional class names.
   persist under `THEME_KEY`.
 - `client.config.json` at the monorepo root is the editable source for brand +
   defaults. `apps/web/src/config/client-config.ts` loads it (`resolveJsonModule`)
-  and exports typed `clientConfig` plus `applyClientConfig()`, called once in
-  `main.tsx` before render. It sets `--primary`, `--sidebar-primary`, `--radius`
-  and the formatter defaults.
+  and exports typed `clientConfig`, `applyClientConfig()` (called once in
+  `main.tsx` — sets `--primary`, `--sidebar-primary`, `--radius` and formatter
+  defaults), and `isRouteEnabled(route)` for feature-flag gating.
+- Live config keys: `theme.*`, `formatting.*`, `workspaces`, `navigation`,
+  `phone.*`, `table.*`, `statusBadges`, `features`, `userMenu`. Edit the JSON in
+  the preview and hard-reload the tab to see changes.
 - `apps/web/src/config/sidebar.tsx` derives `SidebarConfig` from the config via
   an **icon-name map**; add icons there, not in pages. Multiple `workspaces`
   entries make the switcher a dropdown. The dashboard page stays empty.
@@ -283,6 +304,14 @@ Exports `cn` only — use it for conditional class names.
 2. Use `Intl` and the module defaults; accept optional `locale`/`currency`.
 3. Handle `null`/`undefined` explicitly (return `—` or `N/A`).
 4. Document it in this file's table and re-export if needed.
+
+### Add an admin area
+1. Add the page under `apps/web/src/pages/` (content only).
+2. Add a route to `router.tsx` and a case/title to `App.tsx`.
+3. Add a feature flag to `client.config.json`, its nav entry and icon, and a
+   mapping in `isRouteEnabled`.
+4. Add an endpoint slice if the area needs new server calls; invalidate `Audit`.
+5. Give every mutation feedback with `useToast()`.
 
 ---
 

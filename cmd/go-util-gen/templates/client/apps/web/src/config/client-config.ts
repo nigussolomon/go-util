@@ -67,6 +67,20 @@ export type ClientConfig = {
 
 export const clientConfig = rawConfig as ClientConfig
 
+const ROUTE_FEATURES: Record<string, keyof ClientConfig["features"]> = {
+  "/users": "userManagement",
+  "/access-control": "accessControl",
+  "/api-keys": "accessControl",
+  "/audit-logs": "auditLog",
+  "/files": "fileUpload",
+}
+
+/** Feature flags can hide an admin area without touching routes or pages. */
+export function isRouteEnabled(route: string) {
+  const feature = ROUTE_FEATURES[route]
+  return feature ? clientConfig.features[feature] !== false : true
+}
+
 /** Apply the theme values from the root config to the document. Call once
  * before rendering so the generated client picks up brand changes. */
 export function applyClientConfig() {

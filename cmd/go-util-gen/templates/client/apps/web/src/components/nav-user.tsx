@@ -19,9 +19,17 @@ import {
   useSidebar,
 } from "@workspace/ui/components/sidebar"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { LogoutIcon, Moon01Icon, Sun01Icon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
+import {
+  LogoutIcon,
+  Moon01Icon,
+  Settings01Icon,
+  Sun01Icon,
+  UnfoldMoreIcon,
+} from "@hugeicons/core-free-icons"
 import type { SidebarUser } from "@/config/sidebar-types"
 import { useTheme } from "@/components/theme-provider"
+import { clientConfig } from "@/config/client-config"
+import { useAppRoute } from "@/router"
 
 export function NavUser({
   user,
@@ -31,6 +39,7 @@ export function NavUser({
   onLogout?: () => void
 }) {
   const { isMobile } = useSidebar()
+  const { navigate } = useAppRoute()
   const { theme, setTheme } = useTheme()
   const isDark =
     theme === "dark" ||
@@ -78,18 +87,26 @@ export function NavUser({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setTheme(isDark ? "light" : "dark")}>
-              <HugeiconsIcon
-                icon={isDark ? Sun01Icon : Moon01Icon}
-                strokeWidth={2}
-              />
-              {isDark ? "Light mode" : "Dark mode"}
-              <DropdownMenuShortcut>D</DropdownMenuShortcut>
+            <DropdownMenuItem onClick={() => navigate("/settings")}>
+              <HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
+              Account settings
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onLogout}>
-              <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} />
-              Log out
-            </DropdownMenuItem>
+            {clientConfig.userMenu.showThemeToggle ? (
+              <DropdownMenuItem onClick={() => setTheme(isDark ? "light" : "dark")}>
+                <HugeiconsIcon
+                  icon={isDark ? Sun01Icon : Moon01Icon}
+                  strokeWidth={2}
+                />
+                {isDark ? "Light mode" : "Dark mode"}
+                <DropdownMenuShortcut>{clientConfig.theme.themeToggleShortcut}</DropdownMenuShortcut>
+              </DropdownMenuItem>
+            ) : null}
+            {clientConfig.userMenu.showLogout ? (
+              <DropdownMenuItem onClick={onLogout}>
+                <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} />
+                Log out
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

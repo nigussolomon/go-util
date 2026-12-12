@@ -320,7 +320,7 @@ export function formatSlug(value: string | null | undefined) {
     .replace(/^-+|-+$/g, "")
 }
 
-export function formatEmpty(value: unknown, fallback = "N/A") {
+export function formatEmpty<T>(value: T, fallback = "N/A"): T | string {
   return value === null || value === undefined || value === "" ? fallback : value
 }
 

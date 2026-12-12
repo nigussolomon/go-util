@@ -59,7 +59,15 @@
       "items": [
         { "title": "Users", "url": "/users", "icon": "UserIcon" },
         { "title": "Access Control", "url": "/access-control", "icon": "Shield01Icon" },
-        { "title": "Audit Log", "url": "/audit-logs", "icon": "HistoryIcon" }
+        { "title": "Audit Log", "url": "/audit-logs", "icon": "HistoryIcon" },
+        { "title": "Files", "url": "/files", "icon": "File01Icon" },
+        { "title": "API Keys", "url": "/api-keys", "icon": "Key01Icon" }
+      ]
+    },
+    {
+      "label": "Account",
+      "items": [
+        { "title": "Settings", "url": "/settings", "icon": "Settings01Icon" }
       ]
     }
   ],

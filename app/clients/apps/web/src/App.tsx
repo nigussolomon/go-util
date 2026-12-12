@@ -6,14 +6,19 @@ import {
   RequirePermission,
   useAuth,
 } from "@workspace/auth"
+import { ToastProvider } from "@workspace/ui/components/toaster"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
 import { AppShell } from "./components/app-shell"
 import { SignOutPage } from "./components/sign-out-page"
 import { AccessControlPage } from "./pages/access-control-page"
+import { ApiKeysPage } from "./pages/api-keys-page"
 import { AuditLogsPage } from "./pages/audit-logs-page"
 import { DashboardPage } from "./pages/dashboard-page"
+import { FilesPage } from "./pages/files-page"
+import { SettingsPage } from "./pages/settings-page"
 import { UsersPage } from "./pages/users-page"
+import { isRouteEnabled } from "./config/client-config"
 import { useAppRoute } from "./router"
 
 const TITLES = {
@@ -22,6 +27,9 @@ const TITLES = {
   "/users": "User Management",
   "/access-control": "Access Control",
   "/audit-logs": "Audit Log",
+  "/files": "Files",
+  "/api-keys": "API Keys",
+  "/settings": "Account Settings",
 } as const
 
 function AppRoutes() {
@@ -52,7 +60,9 @@ function AppRoutes() {
   }
 
   let content
-  if (route === "/users") {
+  if (!isRouteEnabled(route)) {
+    content = <DashboardPage />
+  } else if (route === "/users") {
     content = (
       <RequirePermission permission="admin.access">
         <UsersPage />
@@ -70,6 +80,20 @@ function AppRoutes() {
         <AuditLogsPage />
       </RequirePermission>
     )
+  } else if (route === "/files") {
+    content = (
+      <RequirePermission permission="admin.access">
+        <FilesPage />
+      </RequirePermission>
+    )
+  } else if (route === "/api-keys") {
+    content = (
+      <RequirePermission permission="admin.access">
+        <ApiKeysPage />
+      </RequirePermission>
+    )
+  } else if (route === "/settings") {
+    content = <SettingsPage />
   } else {
     content = <DashboardPage />
   }
@@ -83,10 +107,12 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <TooltipProvider>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
-    </TooltipProvider>
+    <ToastProvider>
+      <TooltipProvider>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </TooltipProvider>
+    </ToastProvider>
   )
 }
