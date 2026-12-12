@@ -30,7 +30,7 @@ const TITLES = {
   "/access-control": "Access Control",
   "/audit-logs": "Audit Log",
   "/files": "Files",
-  "/api-keys": "API Keys",
+  "/keys": "API Keys",
   "/settings": "Account Settings",
   "/forgot-password": "Forgot Password",
   "/reset-password": "Reset Password",
@@ -98,7 +98,7 @@ function AppRoutes() {
         <FilesPage />
       </RequirePermission>
     )
-  } else if (route === "/api-keys") {
+  } else if (route === "/keys") {
     content = (
       <RequirePermission permission="admin.access">
         <ApiKeysPage />

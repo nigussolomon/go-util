@@ -61,7 +61,7 @@
         { "title": "Access Control", "url": "/access-control", "icon": "Shield01Icon" },
         { "title": "Audit Log", "url": "/audit-logs", "icon": "HistoryIcon" },
         { "title": "Files", "url": "/files", "icon": "File01Icon" },
-        { "title": "API Keys", "url": "/api-keys", "icon": "Key01Icon" }
+        { "title": "API Keys", "url": "/keys", "icon": "Key01Icon" }
       ]
     },
     {

@@ -182,7 +182,7 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
 - `/audit-logs`: entity/action/status filters from `GET /auditlogs/filters`,
   tabbed detail dialog (Overview, Request, Response, Changes, Raw).
 - `/files`: upload via `FileUpload`, list, download (presigned URL), delete.
-- `/api-keys`: create (secret shown once), list, revoke, role assignment. Only **api** roles can be attached to a key.
+- `/keys`: create (secret shown once), list, revoke, role assignment. Only **api** roles can be attached to a key.
 - `/settings`: profile (`PATCH /auth/me`), password change, and — only when
   `features.multiSession` is enabled — session list/revoke and sign out everywhere.
   In single-session mode the whole section is hidden.

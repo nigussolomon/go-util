@@ -14,6 +14,7 @@ import { PlusSignIcon, TrashIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
 import { Checkbox } from "@workspace/ui/components/checkbox"
 import { ContainedField } from "@workspace/ui/components/contained-field"
+import { ContainedSelect } from "@workspace/ui/components/contained-select"
 import {
   DataTable,
   type DataTableColumn,
@@ -38,13 +39,24 @@ export function ApiKeysPage() {
   const [expiresAt, setExpiresAt] = useState("")
   const [roleIds, setRoleIds] = useState<number[]>([])
   const [createdKey, setCreatedKey] = useState<string | null>(null)
+  const [search, setSearch] = useState("")
+  const [expiry, setExpiry] = useState("all")
 
   const { data, isLoading } = useListApiKeysQuery()
   const { data: roles } = useGetRolesQuery({ type: "api" })
   const [createKey, { isLoading: creating }] = useCreateApiKeyMutation()
   const [revokeKey, { isLoading: revoking }] = useRevokeApiKeyMutation()
 
-  const rows = data?.data ?? []
+  const allRows = data?.data ?? []
+  const now = Date.now()
+  const rows = allRows.filter((key) => {
+    if (!key.expiresAt) return expiry === "all" || expiry === "none"
+    if (expiry === "none") return false
+    const remaining = new Date(key.expiresAt).getTime() - now
+    if (expiry === "expired") return remaining <= 0
+    if (expiry === "soon") return remaining > 0 && remaining <= 7 * 86400000
+    return true
+  })
   const availableRoles = (roles?.data ?? []).filter((role) => role.type === "api")
 
   async function create(event: FormEvent) {
@@ -135,7 +147,24 @@ export function ApiKeysPage() {
           config={{
             columns,
             getRowId: (row) => row.id,
-            searchable: false,
+            searchable: true,
+            search,
+            onSearchChange: setSearch,
+            searchPlaceholder: "Search keys…",
+            filters: (
+              <ContainedSelect
+                className="w-full md:w-48"
+                label="Expiry"
+                value={expiry}
+                onValueChange={setExpiry}
+                options={[
+                  { value: "all", label: "All keys" },
+                  { value: "none", label: "No expiry" },
+                  { value: "soon", label: "Expiring in 7 days" },
+                  { value: "expired", label: "Expired" },
+                ]}
+              />
+            ),
             emptyMessage: clientConfig.table.emptyMessage,
             actions: (
               <Button onClick={() => setFormOpen(true)}>

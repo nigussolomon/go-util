@@ -11,6 +11,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Download01Icon, TrashIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
+import { ContainedSelect } from "@workspace/ui/components/contained-select"
 import {
   DataTable,
   type DataTableColumn,
@@ -40,13 +41,25 @@ export function FilesPage() {
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(clientConfig.table.defaultPageSize)
   const [pendingDelete, setPendingDelete] = useState<StoredFile | null>(null)
+  const [search, setSearch] = useState("")
+  const [status, setStatus] = useState("all")
+  const [kind, setKind] = useState("all")
 
   const { data, isLoading } = useGetFilesQuery({ page, limit })
   const [getDownloadUrl, { isFetching: downloading }] = useLazyGetDownloadUrlQuery()
   const [deleteFile, { isLoading: deleting }] = useDeleteFileMutation()
 
-  const rows = data?.data ?? []
+  const allRows = data?.data ?? []
   const meta = data?.meta ?? {}
+  const statuses = [...new Set(allRows.map((file) => file.status ?? "unknown"))].sort()
+  const rows = allRows.filter((file) => {
+    if (status !== "all" && (file.status ?? "unknown") !== status) return false
+    const mime = file.mimeType ?? ""
+    if (kind === "pdf" && !mime.includes("pdf")) return false
+    if (kind === "image" && !mime.startsWith("image/")) return false
+    if (kind === "other" && (mime.includes("pdf") || mime.startsWith("image/"))) return false
+    return true
+  })
 
   async function download(file: StoredFile) {
     try {
@@ -158,14 +171,43 @@ export function FilesPage() {
           config={{
             columns,
             getRowId: (row) => row.id,
-            searchable: false,
+            searchable: true,
+            search,
+            onSearchChange: setSearch,
+            searchPlaceholder: "Search files…",
+            filters: (
+              <div className="flex w-full flex-wrap items-end gap-2 md:w-auto">
+                <ContainedSelect
+                  className="w-full md:w-44"
+                  label="Status"
+                  value={status}
+                  onValueChange={setStatus}
+                  options={[
+                    { value: "all", label: "All statuses" },
+                    ...statuses.map((value) => ({ value, label: value })),
+                  ]}
+                />
+                <ContainedSelect
+                  className="w-full md:w-44"
+                  label="Type"
+                  value={kind}
+                  onValueChange={setKind}
+                  options={[
+                    { value: "all", label: "All types" },
+                    { value: "pdf", label: "PDF" },
+                    { value: "image", label: "Images" },
+                    { value: "other", label: "Other" },
+                  ]}
+                />
+              </div>
+            ),
             pageSize: limit,
             pageSizeOptions: clientConfig.table.pageSizeOptions,
             pagination: {
               page,
               pageSize: limit,
               total: Number(meta.total ?? rows.length),
-              pageCount: Number(meta.totalPages ?? 1),
+              pageCount: Math.max(1, Number(meta.totalPages ?? 1)),
               onPageChange: setPage,
               onPageSizeChange: (size) => {
                 setLimit(size)

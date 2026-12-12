@@ -70,7 +70,7 @@ export const clientConfig = rawConfig as ClientConfig
 const ROUTE_FEATURES: Record<string, keyof ClientConfig["features"]> = {
   "/users": "userManagement",
   "/access-control": "accessControl",
-  "/api-keys": "accessControl",
+  "/keys": "accessControl",
   "/audit-logs": "auditLog",
   "/files": "fileUpload",
 }
