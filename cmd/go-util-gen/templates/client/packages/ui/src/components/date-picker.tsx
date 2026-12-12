@@ -5,7 +5,6 @@ import { cn } from "cn"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Calendar03Icon } from "@hugeicons/core-free-icons"
 
-import { Button } from "./button"
 import { Calendar } from "./calendar"
 import {
   Popover,
@@ -115,16 +114,16 @@ export function DatePicker({
             />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" side="bottom" sideOffset={8} className="w-auto p-0">
+        <PopoverContent align="start" side="bottom" sideOffset={8} className="w-80 p-0">
           <Calendar mode="single" selected={selected} onSelect={select} autoFocus />
           {withTime ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-2">
               <div className="flex items-center gap-1.5">
                 <Select
                   value={String(time.hour)}
                   onValueChange={(hour) => changeTime({ ...time, hour: Number(hour) })}
                 >
-                  <SelectTrigger size="sm" className="w-16 rounded-lg border border-border bg-background">
+                  <SelectTrigger size="sm" className="w-20 rounded-lg border border-border bg-background">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -140,7 +139,7 @@ export function DatePicker({
                   value={String(time.minute).padStart(2, "0")}
                   onValueChange={(minute) => changeTime({ ...time, minute: Number(minute) })}
                 >
-                  <SelectTrigger size="sm" className="w-16 rounded-lg border border-border bg-background">
+                  <SelectTrigger size="sm" className="w-20 rounded-lg border border-border bg-background">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -151,20 +150,23 @@ export function DatePicker({
                     ))}
                   </SelectContent>
                 </Select>
-                <div className="flex items-center rounded-lg border border-border p-0.5">
-                  {(["AM", "PM"] as const).map((period) => (
-                    <Button
-                      key={period}
-                      type="button"
-                      size="sm"
-                      variant={time.period === period ? "default" : "ghost"}
-                      className="h-7 px-2"
-                      onClick={() => changeTime({ ...time, period })}
-                    >
-                      {period}
-                    </Button>
-                  ))}
-                </div>
+                <Select
+                  value={time.period}
+                  onValueChange={(period) =>
+                    changeTime({ ...time, period: period as "AM" | "PM" })
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-20 rounded-lg border border-border bg-background"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="AM">AM</SelectItem>
+                    <SelectItem value="PM">PM</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           ) : null}

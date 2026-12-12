@@ -20,6 +20,9 @@ function Calendar({
   classNames,
   showOutsideDays = true,
   captionLayout = "dropdown",
+  hideNavigation = true,
+  fromYear = new Date().getFullYear(),
+  toYear = new Date().getFullYear() + 100,
   buttonVariant = "ghost",
   formatters,
   components,
@@ -32,10 +35,10 @@ function Calendar({
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
-      className={cn("bg-background p-3", className)}
+      className={cn("w-full bg-background p-2", className)}
       classNames={{
-        months: "relative flex flex-col sm:flex-row gap-4",
-        month: "flex flex-col gap-4",
+        months: "relative flex w-full flex-col sm:flex-row gap-2",
+        month: "flex w-full flex-col gap-2",
         month_caption: cn(
           "flex h-7 items-center justify-center px-1",
           defaultClassNames.month_caption,
@@ -65,11 +68,11 @@ function Calendar({
         ),
         week: cn("flex w-full mt-2", defaultClassNames.week),
         day: cn(
-          "relative flex size-8 flex-1 items-center justify-center rounded-lg text-sm select-none",
+          "relative flex h-7 flex-1 items-center justify-center rounded-lg text-sm select-none",
           defaultClassNames.day,
         ),
         day_button: cn(
-          "size-8 cursor-pointer rounded-lg p-0 font-normal outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-selected:bg-primary data-selected:text-primary-foreground",
+          "h-7 w-full cursor-pointer rounded-lg p-0 font-normal outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-selected:bg-primary data-selected:text-primary-foreground",
           defaultClassNames.day_button,
         ),
         selected: cn("rounded-lg text-sm! font-medium!", defaultClassNames.selected),
@@ -119,6 +122,9 @@ function Calendar({
       }}
       formatters={formatters}
       captionLayout={captionLayout}
+      hideNavigation={hideNavigation}
+      fromYear={fromYear}
+      toYear={toYear}
       {...props}
     />
   )
