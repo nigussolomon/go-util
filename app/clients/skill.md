@@ -152,10 +152,10 @@ as generating a download URL.
 
 ### Upload flow
 
-`apps/admin/src/components/file-upload.tsx` is the only upload UI. It calls:
-`useRequestUploadMutation` → `putObject` (presigned PUT with XHR progress) →
-`useConfirmUploadMutation`. Reuse that component; do not reimplement the
-three-step flow in a page.
+`FileUpload` and `AttachmentManager` live in `@workspace/auth`. The flow is:
+`useRequestUploadMutation` (with SHA-256 checksum) → `putObject` (presigned PUT
+with XHR progress) → `useConfirmUploadMutation` → optional `attachFile` to link
+the file to an entity. Reuse those components; do not reimplement the flow.
 
 ### Redux hooks
 
@@ -438,6 +438,16 @@ roles in user-role pickers. The server rejects invalid assignments.
 ---
 
 ## Anti-patterns (never do these)
+
+- **Publish an upstream issue for workarounds.** If you find yourself adding a
+  workaround for something the libraries or the client template should support
+  natively — new props or parameters bolted onto an existing component, an
+  app-local copy of a shared primitive, hand-rolled logic that duplicates a
+  library helper, or a custom endpoint that belongs in go-auth/go-file — stop
+  and open an issue at https://github.com/nigussolomon/go-util/issues with a
+  minimal reproduction and the proposed API. Do not ship the workaround as the
+  permanent solution.
+
 
 - `fetch(...)` in an app or page — use an RTK Query hook.
 - Token storage in JS/localStorage — sessions are httpOnly cookies.

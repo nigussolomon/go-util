@@ -226,7 +226,18 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
 
 Step-by-step recipes and code examples live in `skill.md`.
 
-## File uploads
+## File uploads and attachments
 
-`components/file-upload.tsx` implements the three-step go-file flow via
-`putObject` in `@workspace/api`. Reuse it; do not reimplement presigned PUTs.
+`FileUpload` and `AttachmentManager` are shared components in `@workspace/auth`.
+Uploads send a SHA-256 checksum, which go-file verifies at confirm; mismatched
+objects are deleted. Attachments link confirmed files to any entity via
+`entityType` / `entityId` and are managed through `AttachmentManager`. Never
+reimplement the presigned PUT flow or a local file picker.
+
+## Upstream changes
+
+If a task needs a workaround that should really be supported by go-auth,
+go-file, or the client templates — extra parameters on existing components,
+app-local copies of shared primitives, or duplicated helpers — open an issue at
+https://github.com/nigussolomon/go-util/issues with a minimal reproduction and
+proposed API. Do not treat the workaround as the final design.

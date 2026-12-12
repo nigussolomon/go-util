@@ -21,3 +21,10 @@ Read `skill.md` in this directory for the full contract.
 - Admin pages use the shared `DataTable`; put column config in pages, server search in `@workspace/api`.
 - Zod schemas in `clients/packages/schemas` are generated; never hand-edit them.
 - When adding a module: service → controller → registry field → route file.
+
+- **Publish an upstream issue for workarounds.** If a change needs a workaround
+  that the libraries or the generator should support natively (new params on
+  existing components, app-local copies of shared primitives, duplicated
+  helpers, or a custom endpoint that belongs in a library), open an issue at
+  https://github.com/nigussolomon/go-util/issues with a minimal reproduction
+  and proposed API. Do not ship the workaround as the permanent solution.

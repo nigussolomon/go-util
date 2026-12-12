@@ -254,7 +254,7 @@ Rules:
 ## Generated project tools
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME.
-- `./tools/gen` is pinned to `v0.1.42` and runs the generator without
+- `./tools/gen` is pinned to `v0.1.43` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.
@@ -281,3 +281,10 @@ builds, runs, and watches source files in dev mode. `make dev-up`, `dev-down`,
 - files: yes (go-file)
 - pipes: yes (go-pipe + embedded UI)
 - swagger: yes
+
+- **Publish an upstream issue for workarounds.** If a change needs a workaround
+  that the libraries or the generator should support natively (new params on
+  existing components, app-local copies of shared primitives, duplicated
+  helpers, or a custom endpoint that belongs in a library), open an issue at
+  https://github.com/nigussolomon/go-util/issues with a minimal reproduction
+  and proposed API. Do not ship the workaround as the permanent solution.

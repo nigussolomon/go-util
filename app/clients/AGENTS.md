@@ -51,8 +51,10 @@ Read the companion docs before making changes:
 - Role types are `system` (admin users, may carry `admin.access`), `user`
   (regular users, never `admin.access`) and `api` (API keys only). Never assign
   an api role to a user or a non-api role to a key.
-- File uploads go through `components/file-upload.tsx` and `putObject` from
-  `@workspace/api`; do not reimplement the presigned PUT flow.
+- File uploads go through `FileUpload` and `AttachmentManager` from
+  `@workspace/auth` and `putObject` from `@workspace/api`; do not reimplement
+  the presigned PUT flow or a local file picker. Uploads carry a SHA-256
+  checksum verified server-side; attach files with `entityType`/`entityId`.
 - Phone fields must use `@workspace/ui/components/phone-input` and the helpers
   in `@workspace/ui/lib/phone` (or `@workspace/ui/lib/format`); use two-letter
   country codes and store E.164-style values.
@@ -63,5 +65,15 @@ Read the companion docs before making changes:
   `rounded-full` is reserved for circles and pills.
 - UI components belong in `packages/ui`, added with the shadcn CLI. Add shared
   helpers under `packages/ui/src/lib/` and export via `@workspace/ui/lib/*`.
+- **Publish an upstream issue for workarounds.** If you find yourself adding a
+  workaround for something the libraries or the client template should support
+  natively — new props or parameters bolted onto an existing component, an
+  app-local copy of a shared primitive, hand-rolled logic that duplicates a
+  library helper, or a custom endpoint that belongs in go-auth/go-file — stop
+  and open an issue at https://github.com/nigussolomon/go-util/issues with a
+  minimal reproduction and the proposed API. Do not ship the workaround as the
+  permanent solution.
+
+
 
 See `skill.md` for the full SDK guide and recipes.
