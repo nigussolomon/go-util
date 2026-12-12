@@ -50,14 +50,15 @@ func (UserRole) TableName() string { return "user_roles" }
 // APIKey stores only a SHA-256 digest of the raw key (key_hash, uniquely
 // indexed); the raw key is returned once at creation and never persisted.
 type APIKey struct {
-	ID        uint       `gorm:"primaryKey" json:"id"`
-	UserID    string     `gorm:"index" json:"userId"`
-	Name      string     `json:"name"`
-	KeyHash   string     `gorm:"uniqueIndex" json:"-"`
-	Prefix    string     `json:"prefix"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
-	RevokedAt *time.Time `json:"-"`
-	CreatedAt time.Time  `json:"createdAt"`
+	ID           uint       `gorm:"primaryKey" json:"id"`
+	UserID       string     `gorm:"index" json:"userId"`
+	Name         string     `json:"name"`
+	KeyHash      string     `gorm:"uniqueIndex" json:"-"`
+	Prefix       string     `json:"prefix"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	AllowedHosts []string   `gorm:"column:allowed_hosts;type:jsonb;serializer:json" json:"allowedHosts,omitempty"`
+	RevokedAt    *time.Time `json:"-"`
+	CreatedAt    time.Time  `json:"createdAt"`
 }
 
 func (APIKey) TableName() string { return "api_keys" }

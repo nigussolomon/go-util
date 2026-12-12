@@ -6,6 +6,7 @@ export type ApiKey = {
   prefix: string
   userId: string
   expiresAt?: string
+  allowedHosts?: string[]
   createdAt: string
 }
 
@@ -18,6 +19,7 @@ export type CreateApiKeyInput = {
   name: string
   roleIds?: number[]
   expiresAt?: string
+  allowedHosts?: string[]
 }
 
 export const apiKeyEndpoints = api.injectEndpoints({

@@ -65,6 +65,7 @@ func (s *Service) targetIsImpersonatable(user any, id, actorID any, portal strin
 func (s *Service) handleStartImpersonation(c *gin.Context) {
 	actor := CurrentUser(c)
 	if actor == nil || !hasPermission(actor, "admin.impersonate") {
+		s.emitAudit(c, "impersonation.start", false)
 		abortError(c, goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil))
 		return
 	}
@@ -83,6 +84,7 @@ func (s *Service) handleStartImpersonation(c *gin.Context) {
 		return
 	}
 	if err := s.targetIsImpersonatable(target, id, actor.ID, input.Portal); err != nil {
+		s.emitAudit(c, "impersonation.start", false)
 		abortError(c, err)
 		return
 	}
@@ -162,6 +164,7 @@ func (s *Service) handleStopImpersonation(c *gin.Context) {
 	}
 	var record Impersonation
 	if err := s.db.First(&record, user.SessionID).Error; err != nil {
+		s.emitAudit(c, "impersonation.stop", false)
 		abortError(c, err)
 		return
 	}

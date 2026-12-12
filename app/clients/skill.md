@@ -341,6 +341,14 @@ Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
 the admin app filters its picker to user-role portals, and the server rejects
 mismatched role/portal pairs.
 
+### API key restrictions and audits
+
+API keys accept optional `allowedHosts` (exact hosts or `*.example.com`
+wildcards). Empty means unrestricted. Validation resolves the caller host from
+Origin / Referer / X-Forwarded-Host / Host and rejects mismatches. API key
+mutations, security-question setup, OAuth connect/disconnect and MFA /
+impersonation failures are audited with pseudonymous IDs — never secrets.
+
 ### Date and time inputs
 
 Use `@workspace/ui/components/date-picker` (`DatePicker`, with `withTime` for

@@ -39,6 +39,7 @@ export function ApiKeysPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [name, setName] = useState("")
   const [expiresAt, setExpiresAt] = useState("")
+  const [allowedHosts, setAllowedHosts] = useState("")
   const [roleIds, setRoleIds] = useState<number[]>([])
   const [createdKey, setCreatedKey] = useState<string | null>(null)
   const [search, setSearch] = useState("")
@@ -68,10 +69,15 @@ export function ApiKeysPage() {
         name,
         roleIds,
         ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+        allowedHosts: allowedHosts
+          .split(",")
+          .map((host) => host.trim())
+          .filter(Boolean),
       }).unwrap()
       setCreatedKey(result.data?.key ?? null)
       setName("")
       setExpiresAt("")
+      setAllowedHosts("")
       setRoleIds([])
       toast.success("API key created — copy the secret now")
     } catch {
@@ -111,6 +117,15 @@ export function ApiKeysPage() {
       header: "Expires",
       value: (row) => row.expiresAt ?? "",
       render: (row) => formatEmpty(formatDateTime(row.expiresAt), "Never"),
+    },
+    {
+      key: "hosts",
+      header: "Allowed hosts",
+      value: (row) => (row.allowedHosts ?? []).join(" "),
+      render: (row) =>
+        row.allowedHosts?.length
+          ? row.allowedHosts.join(", ")
+          : "All hosts",
     },
     {
       key: "actions",
@@ -224,6 +239,12 @@ export function ApiKeysPage() {
                 onChange={(value) => setExpiresAt(value)}
                 placeholder="Optional"
                 withTime
+              />
+              <ContainedField
+                label="Allowed hosts"
+                value={allowedHosts}
+                onChange={(event) => setAllowedHosts(event.target.value)}
+                placeholder="example.com, *.example.org"
               />
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground">Roles</p>

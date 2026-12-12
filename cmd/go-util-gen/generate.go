@@ -105,13 +105,13 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		return nil, err
 	}
 	if p.LibsVersion == "" {
-		p.LibsVersion = "v0.1.9"
+		p.LibsVersion = "v0.1.10"
 	}
 	if p.DB == "" {
 		p.DB = "postgres"
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.37"
+		p.GenVersion = "v0.1.38"
 	}
 	var files []string
 	err := fs.WalkDir(templateFS, "templates", func(path string, d fs.DirEntry, err error) error {

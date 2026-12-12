@@ -120,9 +120,11 @@ func (s *Service) handleSaveSecurityAnswers(c *gin.Context) {
 	}
 	_ = json.Unmarshal(body, &dto)
 	if err := s.SaveSecurityAnswers(fmt.Sprint(auth.ID), dto.Answers); err != nil {
+		s.emitAudit(c, "security-questions.save", false)
 		abortError(c, err)
 		return
 	}
+	s.emitAudit(c, "security-questions.save", true)
 	respond(c, http.StatusOK, "Security questions saved", s.MFAStatus(fmt.Sprint(auth.ID)))
 }
 

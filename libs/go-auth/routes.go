@@ -2,6 +2,7 @@ package goauth
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -973,9 +974,11 @@ func (s *Service) handleUpdateMe(c *gin.Context) {
 func (s *Service) handleCreateAPIKey(c *gin.Context) {
 	key, err := s.CreateAPIKey(c)
 	if err != nil {
+		s.emitManagementAudit(c, "api-key.create", "api_key", "", false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "api-key.create", "api_key", fmt.Sprint(key.ID), true, nil)
 	respond(c, http.StatusCreated, "API key created successfully", key)
 }
 
@@ -1011,9 +1014,11 @@ func (s *Service) handleListAPIKeys(c *gin.Context) {
 func (s *Service) handleRevokeAPIKey(c *gin.Context) {
 	user := CurrentUser(c)
 	if err := s.RevokeAPIKey(user.ID, c.Param("keyId")); err != nil {
+		s.emitManagementAudit(c, "api-key.revoke", "api_key", c.Param("keyId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "api-key.revoke", "api_key", c.Param("keyId"), true, nil)
 	respond(c, http.StatusOK, "API key revoked successfully", nil)
 }
 
@@ -1029,9 +1034,11 @@ func (s *Service) handleRevokeAPIKey(c *gin.Context) {
 // @Router       /auth/api-keys/{keyId}/roles/{roleId} [post]
 func (s *Service) handleAssignAPIKeyRole(c *gin.Context) {
 	if err := s.AssignRoleToAPIKey(c.Param("keyId"), c.Param("roleId")); err != nil {
+		s.emitManagementAudit(c, "api-key.role.assign", "api_key", c.Param("keyId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "api-key.role.assign", "api_key", c.Param("keyId"), true, nil)
 	respond(c, http.StatusOK, "Role assigned successfully", nil)
 }
 
@@ -1047,9 +1054,11 @@ func (s *Service) handleAssignAPIKeyRole(c *gin.Context) {
 // @Router       /auth/api-keys/{keyId}/roles/{roleId} [delete]
 func (s *Service) handleRemoveAPIKeyRole(c *gin.Context) {
 	if err := s.RemoveRoleFromAPIKey(c.Param("keyId"), c.Param("roleId")); err != nil {
+		s.emitManagementAudit(c, "api-key.role.remove", "api_key", c.Param("keyId"), false, nil)
 		abortError(c, err)
 		return
 	}
+	s.emitManagementAudit(c, "api-key.role.remove", "api_key", c.Param("keyId"), true, nil)
 	respond(c, http.StatusOK, "Role removed successfully", nil)
 }
 

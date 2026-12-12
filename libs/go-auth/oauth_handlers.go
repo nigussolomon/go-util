@@ -98,6 +98,7 @@ func (s *Service) handleGoogleCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=session_failed"))
 		return
 	}
+	s.emitAudit(c, "oauth.connect", true)
 	s.setSessionCookies(c, tokens)
 	c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=success"))
 }

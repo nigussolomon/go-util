@@ -6,7 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -24,9 +27,10 @@ type APIKeyWithRaw struct {
 
 // CreateAPIKeyDTO is the request body for creating an API key.
 type CreateAPIKeyDTO struct {
-	Name      string `json:"name" validate:"required" example:"ci-deploy-key"`
-	RoleIDs   []uint `json:"roleIds" example:"1,2"`
-	ExpiresAt string `json:"expiresAt" example:"2027-12-31T23:59:59Z"`
+	Name         string   `json:"name" validate:"required" example:"ci-deploy-key"`
+	RoleIDs      []uint   `json:"roleIds" example:"1,2"`
+	ExpiresAt    string   `json:"expiresAt" example:"2027-12-31T23:59:59Z"`
+	AllowedHosts []string `json:"allowedHosts" example:"example.com,*.example.org"`
 }
 
 // hashAPIKey returns the deterministic, indexed digest of a raw API key. API keys
@@ -72,6 +76,9 @@ func (s *Service) validateAPIKey(c *gin.Context, raw string) (*AuthUser, error) 
 		return nil, errInvalidToken
 	}
 	if key.ExpiresAt != nil && time.Now().After(*key.ExpiresAt) {
+		return nil, errInvalidToken
+	}
+	if len(key.AllowedHosts) > 0 && !hostAllowed(c, key.AllowedHosts) {
 		return nil, errInvalidToken
 	}
 
@@ -130,11 +137,12 @@ func (s *Service) CreateAPIKey(c *gin.Context) (*APIKeyWithRaw, error) {
 	keyHash := s.hashAPIKey(raw)
 
 	record := &APIKey{
-		UserID:    fmt.Sprint(authUser.ID),
-		Name:      dto.Name,
-		KeyHash:   keyHash,
-		Prefix:    s.opts.APIKey.KeyPrefix,
-		CreatedAt: time.Now().UTC(),
+		UserID:       fmt.Sprint(authUser.ID),
+		Name:         dto.Name,
+		KeyHash:      keyHash,
+		Prefix:       s.opts.APIKey.KeyPrefix,
+		AllowedHosts: normalizeAllowedHosts(dto.AllowedHosts),
+		CreatedAt:    time.Now().UTC(),
 	}
 	if dto.ExpiresAt != "" {
 		parsed, err := time.Parse(time.RFC3339, dto.ExpiresAt)
@@ -214,4 +222,67 @@ func appendUnique(target []string, values ...string) []string {
 		}
 	}
 	return target
+}
+
+// normalizeAllowedHosts keeps only safe host patterns. A nil/empty list means
+// the key is unrestricted.
+func normalizeAllowedHosts(values []string) []string {
+	result := []string{}
+	seen := map[string]bool{}
+	for _, value := range values {
+		host := strings.ToLower(strings.TrimSpace(value))
+		host = strings.TrimSuffix(host, "/")
+		if strings.Contains(host, "://") {
+			parsed, err := url.Parse(host)
+			if err == nil {
+				host = parsed.Hostname()
+			}
+		}
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if host == "" || seen[host] || strings.ContainsAny(host, "?&@ ") {
+			continue
+		}
+		seen[host] = true
+		result = append(result, host)
+	}
+	return result
+}
+
+// hostAllowed resolves the caller host from Origin, Referer, X-Forwarded-Host
+// or the request Host and matches it against the key's allowed patterns.
+func hostAllowed(c *gin.Context, allowed []string) bool {
+	if c == nil || c.Request == nil {
+		return false
+	}
+	host := ""
+	for _, source := range []string{
+		c.GetHeader("Origin"), c.GetHeader("Referer"),
+		c.GetHeader("X-Forwarded-Host"), c.Request.Host,
+	} {
+		if source == "" {
+			continue
+		}
+		parsed, err := url.Parse(source)
+		if err == nil && parsed.Host != "" {
+			host = parsed.Host
+		} else {
+			host = source
+		}
+		break
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(host)
+	for _, pattern := range allowed {
+		if pattern == host {
+			return true
+		}
+		if strings.HasPrefix(pattern, "*.") && strings.HasSuffix(host, strings.TrimPrefix(pattern, "*")) {
+			return true
+		}
+	}
+	return false
 }
