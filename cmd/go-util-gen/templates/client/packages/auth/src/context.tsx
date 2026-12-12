@@ -69,8 +69,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string) => {
       const result = (await loginRequest({ email, password }).unwrap()) as {
         mfaRequired?: boolean
+        data?: { mfaRequired?: boolean }
       }
-      if (result?.mfaRequired) {
+      if (result?.data?.mfaRequired ?? result?.mfaRequired) {
         setMfaIdentifier(email)
         setMfaRequired(true)
         return
