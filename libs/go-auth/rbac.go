@@ -220,6 +220,13 @@ func (s *Service) assignRoleToUserByIDOrNameWithDB(db *gorm.DB, userID, roleIDOr
 	return assignRoleToUserWithDB(db, userID, role.ID)
 }
 
+// AssignRoleToUserWithDB links a role using the caller's transaction. Use it
+// inside RegisterHooks, where the service connection is already held by the
+// registration transaction.
+func (s *Service) AssignRoleToUserWithDB(db *gorm.DB, userID, roleID any) error {
+	return assignRoleToUserWithDB(db, userID, roleID)
+}
+
 func assignRoleToUserWithDB(db *gorm.DB, userID, roleID any) error {
 	link := UserRole{UserID: fmt.Sprint(userID), RoleID: uintID(roleID)}
 	return db.Where("user_id = ? AND role_id = ?", link.UserID, link.RoleID).

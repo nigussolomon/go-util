@@ -29,7 +29,9 @@ layout. Keep all three current and cross-referenced.
 
 ```
 client.config.json              root config — brand, workspaces, nav, defaults
-apps/admin/src/App.tsx            auth + router + AppShell, one mount
+apps/admin/                     admin portal (full admin suite)
+apps/web/                       web portal (sidebar + Settings + registration)
+apps/admin/src/App.tsx          auth + router + AppShell, one mount
 apps/admin/src/router.tsx         shared History API route store
 apps/admin/src/components/        app-shell, app-sidebar, nav-main, nav-user,
                                 user-form-dialog, role-form-dialog,
@@ -173,6 +175,11 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
 
 ## Admin pages
 
+- Portals are role-scoped: admin portal = system roles, web portal = user
+  roles, api roles cannot access any portal. The impersonation picker only
+  offers portals the target's role may enter.
+- The web portal is a slim app: only the Settings menu is available to
+  non-admin users, with self-service registration on `/register`.
 - Impersonation is read-only, 15 minutes max, transferred to the chosen portal
   via `portals[]`, with a persistent banner and Stop action.
 - `/users`: create/edit user, activate/deactivate, assign roles; phone uses

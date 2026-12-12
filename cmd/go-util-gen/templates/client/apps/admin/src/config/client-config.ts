@@ -17,6 +17,7 @@ export type ClientConfig = {
     name: string
     url: string
     permission: string
+    roleTypes: string[]
   }>
   formatting: {
     locale: string

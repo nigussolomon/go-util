@@ -44,6 +44,10 @@ Never use npm/yarn/pnpm. Put the backend origin in `.env.local` as
 packages; UI helpers are subpath imports (`@workspace/ui/lib/format`,
 `@workspace/ui/components/button`).
 
+Two apps ship by default: `apps/admin` (full admin portal, system roles only)
+and `apps/web` (slim portal for user roles, Settings only plus `/register`).
+API roles cannot access either portal.
+
 Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
 `/keys`, `/settings`, `/signout`, plus public `/forgot-password` and
 `/reset-password`, `/recover-mfa`. New admin areas need a feature flag in `client.config.json`
@@ -305,6 +309,12 @@ Exports `cn` only — use it for conditional class names.
 1. Build a `ContainedField`/`ContainedSelect` control (with a label).
 2. Put it in `DataTableConfig.filters`; page-level buttons go in `actions`.
 
+### Registration
+
+`RegisterPage` (packages/auth) + `RegisterForm` (packages/ui) call the
+`register` mutation, then sign in. The web portal exposes it at `/register`.
+Verification is disabled in the demo config so registration completes immediately.
+
 ### Impersonation
 
 Admins with `admin.impersonate` can impersonate non-system, active users from
@@ -314,7 +324,9 @@ browser to the chosen portal. `X-Portal-Id` must match the token's `portal`.
 `Can` hides mutation buttons and `useCan` denies mutations while impersonating.
 `AuthProvider` exposes `impersonating`, `startImpersonation`, `stopImpersonation`.
 Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
-`features.impersonation`.
+`features.impersonation`. Portal roleTypes live in root `client.config.json`;
+the admin app filters its picker to user-role portals, and the server rejects
+mismatched role/portal pairs.
 
 ### Social login
 

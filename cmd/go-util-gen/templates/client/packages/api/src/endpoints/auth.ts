@@ -1,5 +1,6 @@
 import { api } from "../api"
 export type LoginRequest = { email: string; password: string }
+export type RegisterRequest = { email: string; password: string; name?: string }
 export type MeResponse = { data?: { id?: string; email?: string; name?: string } }
 export type PermissionsResponse = { data?: string[] }
 export type PasswordResetRequest = { email: string }
@@ -20,6 +21,10 @@ export const authEndpoints = api.injectEndpoints({
   endpoints: (builder) => ({
     login: builder.mutation<unknown, LoginRequest>({
       query: (body) => ({ url: "/auth/login", method: "POST", body }),
+      invalidatesTags: ["Auth", "User", "Audit"],
+    }),
+    register: builder.mutation<unknown, RegisterRequest>({
+      query: (body) => ({ url: "/auth/register", method: "POST", body }),
       invalidatesTags: ["Auth", "User", "Audit"],
     }),
     logout: builder.mutation<unknown, void>({
@@ -90,6 +95,7 @@ export const authEndpoints = api.injectEndpoints({
 
 export const {
   useLoginMutation,
+  useRegisterMutation,
   useLogoutMutation,
   useGetMeQuery,
   useGetPermissionsQuery,

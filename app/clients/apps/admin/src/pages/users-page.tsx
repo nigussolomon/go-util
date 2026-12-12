@@ -47,7 +47,10 @@ export function UsersPage() {
   const toast = useToast()
   const { startImpersonation } = useAuth()
   const [impersonating, setImpersonating] = useState<AdminUser | null>(null)
-  const [portal, setPortal] = useState(clientConfig.portals[0]?.id ?? "admin")
+  const impersonationPortals = clientConfig.portals.filter((item) =>
+    item.roleTypes.includes("user"),
+  )
+  const [portal, setPortal] = useState(impersonationPortals[0]?.id ?? "web")
   const [impersonatingBusy, setImpersonatingBusy] = useState(false)
   const [input, setInput] = useState("")
   const [search, setSearch] = useState("")
@@ -351,7 +354,7 @@ export function UsersPage() {
               label="Portal"
               value={portal}
               onValueChange={setPortal}
-              options={clientConfig.portals.map((item) => ({ value: item.id, label: item.name }))}
+              options={impersonationPortals.map((item) => ({ value: item.id, label: item.name }))}
             />
             <DialogFooter>
               <Button variant="outline" onClick={() => setImpersonating(null)}>

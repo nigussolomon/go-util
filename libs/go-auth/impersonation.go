@@ -227,3 +227,19 @@ func (s *Service) allowImpersonated(c *gin.Context, user *AuthUser) bool {
 	}
 	return true
 }
+
+// portalAllowsRoleType maps portals to the role types that may enter them.
+// API roles never access a portal.
+func portalAllowsRoleType(portal string, roleType RoleType) bool {
+	if roleType == RoleTypeAPI {
+		return false
+	}
+	switch portal {
+	case "admin":
+		return roleType == RoleTypeSystem
+	case "web":
+		return roleType == RoleTypeUser
+	default:
+		return false
+	}
+}

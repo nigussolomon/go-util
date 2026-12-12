@@ -31,7 +31,7 @@ func (s *Service) adminURL() string {
 	return "/"
 }
 
-func (s *Service) targetIsImpersonatable(user any, id, actorID any) error {
+func (s *Service) targetIsImpersonatable(user any, id, actorID any, portal string) error {
 	if !s.isActive(user) {
 		return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
@@ -43,9 +43,13 @@ func (s *Service) targetIsImpersonatable(user any, id, actorID any) error {
 		return err
 	}
 	for _, link := range links {
-		if link.Role != nil && NormalizeRoleType(link.Role.Type) == RoleTypeSystem {
+		roleType := NormalizeRoleType(link.Role.Type)
+		if roleType == RoleTypeSystem {
 			return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 		}
+	}
+	if len(links) > 0 && !portalAllowsRoleType(portal, NormalizeRoleType(links[0].Role.Type)) {
+		return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
 	if _, err := s.activeImpersonation(fmt.Sprint(id)); err == nil {
 		return goerror.Keyed(http.StatusConflict, goerror.ValidationFailed, nil)
@@ -78,7 +82,7 @@ func (s *Service) handleStartImpersonation(c *gin.Context) {
 		abortError(c, err)
 		return
 	}
-	if err := s.targetIsImpersonatable(target, id, actor.ID); err != nil {
+	if err := s.targetIsImpersonatable(target, id, actor.ID, input.Portal); err != nil {
 		abortError(c, err)
 		return
 	}

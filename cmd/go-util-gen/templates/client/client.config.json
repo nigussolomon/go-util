@@ -71,19 +71,24 @@
       "id": "admin",
       "name": "Admin Portal",
       "url": "http://admin.example.com:5199",
-      "permission": "admin.access"
+      "permission": "admin.access",
+      "roleTypes": [
+        "system"
+      ]
     },
     {
       "id": "business",
       "name": "Business Portal",
       "url": "http://business.example.com:5199",
-      "permission": "portal.business.access"
+      "permission": "portal.business.access",
+      "roleTypes": []
     },
     {
       "id": "support",
       "name": "Support Portal",
       "url": "http://support.example.com:5199",
-      "permission": "portal.support.access"
+      "permission": "portal.support.access",
+      "roleTypes": []
     }
   ]
 }

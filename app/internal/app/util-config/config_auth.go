@@ -63,14 +63,13 @@ func NewAuthService(
 				if userRoleID == 0 {
 					return nil
 				}
-				return svc.AssignRoleToUser(ctx.UserID, userRoleID)
+				return svc.AssignRoleToUserWithDB(ctx.DB, ctx.UserID, userRoleID)
 			},
 		},
 		PermissionRegistry: registry,
 		RBAC:               &goauth.RBACOptions{SuperAdminPermission: "admin.access"},
 		OTP:                otp,
 		OAuth:              googleOptions(cfg),
-		Verification:       &goauth.VerificationOptions{DeliverCode: deliverOTP},
 		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
 		PasswordReset:      &goauth.PasswordResetOptions{Enabled: cfg.PasswordResetEnabled, DeliverToken: deliverReset},
 		RateLimit:          rateLimit,
