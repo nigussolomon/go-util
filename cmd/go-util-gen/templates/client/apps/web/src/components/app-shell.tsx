@@ -61,7 +61,7 @@ export function AppShell({ title, children }: { title: string; children?: ReactN
                         {item.icon === "Settings01Icon" ? (
                           <HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
                         ) : null}
-                        <span>{item.title}</span>
+                        <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   )),
