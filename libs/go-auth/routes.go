@@ -600,7 +600,7 @@ func (s *Service) handleListRoles(c *gin.Context) {
 			continue
 		}
 		if kind := strings.TrimSpace(c.Query("type")); kind != "" &&
-			string(NormalizeRoleType(kind)) != kind {
+			NormalizeRoleType(role.Type) != NormalizeRoleType(kind) {
 			continue
 		}
 		filtered = append(filtered, role)
