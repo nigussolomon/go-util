@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react"
 
-import { useCan } from "./Can"
+import { useAuth } from "./context"
 
 type RouteAccessValue = {
   /** True when the current user may open the path. */
@@ -41,7 +41,7 @@ export function RouteAccessProvider({
   publicPaths?: string[]
   children: ReactNode
 }) {
-  const can = useCan
+  const { hasPermission } = useAuth()
 
   const permissionFor = useCallback(
     (path: string) => permissions[path],
@@ -53,9 +53,9 @@ export function RouteAccessProvider({
       if (publicPaths.includes(path)) return true
       const permission = permissions[path]
       if (!permission) return true
-      return can(permission)
+      return hasPermission(permission)
     },
-    [can, permissions, publicPaths],
+    [hasPermission, permissions, publicPaths],
   )
 
   useEffect(() => {

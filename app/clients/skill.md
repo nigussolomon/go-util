@@ -361,6 +361,10 @@ decide which pages and sidebar items are visible once signed in.
 the router's `navigate`, so denied in-app navigation is a no-op; `App.tsx`
 renders `ForbiddenPage` for denied deep links; sidebars filter menu items with
 the same `canRoute` check. Add new routes to the map, never as ad-hoc checks.
+The guard installed into the router must be a plain callback built from
+`useAuth()` values — never call a hook (such as `useCan`) inside it, or the
+click handler will throw outside React's render phase and navigation silently
+fails.
 Do not wrap pages in `RequirePermission` — that creates a second, conflicting
 permission source. The API permission for a page's endpoints must match the
 route's declared permission (for example `users.read` for `/users`).
