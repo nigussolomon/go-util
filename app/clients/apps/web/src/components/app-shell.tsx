@@ -48,7 +48,7 @@ export function AppShell({ title, children }: { title: string; children?: ReactN
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            <SidebarGroupLabel>{portalConfig.name}</SidebarGroupLabel>
+            <SidebarGroupLabel>Account</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {portalConfig.navigation.flatMap((section) =>
