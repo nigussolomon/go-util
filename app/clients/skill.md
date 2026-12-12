@@ -353,8 +353,11 @@ Roles carry a `description` shown in role forms, lists and selectors.
 API keys accept optional `allowedHosts` (exact hosts or `*.example.com`
 wildcards). Empty means unrestricted. Validation resolves the caller host from
 Origin / Referer / X-Forwarded-Host / Host and rejects mismatches. API key
-mutations, security-question setup, OAuth connect/disconnect and MFA /
-impersonation failures are audited with pseudonymous IDs — never secrets.
+mutations (including rotation), security-question setup, OAuth
+connect/disconnect and MFA / impersonation failures are audited with
+pseudonymous IDs — never secrets. The audit redactor drops any field named
+`key` / `rawKey` from captured bodies; rotate a key with
+`POST /auth/api-keys/:keyId/rotate` (old secret immediately invalid).
 
 ### Date and time inputs
 

@@ -7,10 +7,11 @@ import {
   useGetRolesQuery,
   useListApiKeysQuery,
   useRevokeApiKeyMutation,
+  useRotateApiKeyMutation,
   type ApiKey,
 } from "@workspace/api"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { PlusSignIcon, TrashIcon } from "@hugeicons/core-free-icons"
+import { PlusSignIcon, Refresh01Icon, TrashIcon } from "@hugeicons/core-free-icons"
 import { Can } from "@workspace/auth"
 import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
@@ -42,6 +43,7 @@ export function ApiKeysPage() {
   const [allowedHosts, setAllowedHosts] = useState("")
   const [roleIds, setRoleIds] = useState<number[]>([])
   const [createdKey, setCreatedKey] = useState<string | null>(null)
+  const [rotatedKey, setRotatedKey] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [expiry, setExpiry] = useState("all")
 
@@ -49,6 +51,7 @@ export function ApiKeysPage() {
   const { data: roles } = useGetRolesQuery({ type: "api" })
   const [createKey, { isLoading: creating }] = useCreateApiKeyMutation()
   const [revokeKey, { isLoading: revoking }] = useRevokeApiKeyMutation()
+  const [rotateKey, { isLoading: rotating }] = useRotateApiKeyMutation()
 
   const allRows = data?.data ?? []
   const now = Date.now()
@@ -132,6 +135,26 @@ export function ApiKeysPage() {
       header: "",
       render: (row) => (
         <div className="flex justify-end">
+          <Can permission="admin.access" mutation>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Rotate key"
+              aria-label="Rotate API key"
+              disabled={rotating}
+              onClick={async () => {
+                try {
+                  const result = await rotateKey(row.id).unwrap()
+                  setRotatedKey(result.data?.key ?? null)
+                  toast.success("Key rotated", "Copy the new secret now.")
+                } catch {
+                  toast.error("Could not rotate key")
+                }
+              }}
+            >
+              <HugeiconsIcon icon={Refresh01Icon} strokeWidth={2} className="size-4" />
+            </Button>
+          </Can>
           <Can permission="admin.access" mutation>
             <Button
               variant="ghost"
@@ -267,6 +290,22 @@ export function ApiKeysPage() {
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={rotatedKey !== null} onOpenChange={(open) => !open && setRotatedKey(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>New API key secret</DialogTitle>
+            <DialogDescription>
+              Copy this secret now — it will not be shown again.
+            </DialogDescription>
+          </DialogHeader>
+          <code className="block break-all rounded-lg border border-border bg-muted p-3 text-xs">
+            {rotatedKey}
+          </code>
+          <DialogFooter>
+            <Button onClick={() => setRotatedKey(null)}>Done</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

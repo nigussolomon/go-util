@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
 // RegisterRoutes wires the auth endpoints onto a gin router group.
@@ -48,6 +49,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 
 	if s.opts.OTP != nil && s.opts.OTP.Enabled {
 		rg.GET("/mfa", jwt, s.handleMFAStatus)
+		rg.POST("/api-keys/:keyId/rotate", jwt, s.handleRotateAPIKey)
 		rg.POST("/mfa/enable", jwt, s.handleEnableMFA)
 		rg.POST("/mfa/disable", jwt, s.handleDisableMFA)
 		if enabled(s, "otp/request") {
@@ -980,6 +982,27 @@ func (s *Service) handleCreateAPIKey(c *gin.Context) {
 	}
 	s.emitManagementAudit(c, "api-key.create", "api_key", fmt.Sprint(key.ID), true, nil)
 	respond(c, http.StatusCreated, "API key created successfully", key)
+}
+
+// handleRotateAPIKey godoc
+// @Summary      Rotate an API key secret
+// @Tags         api-keys
+// @Security     Bearer
+// @Router       /auth/api-keys/{keyId}/rotate [post]
+func (s *Service) handleRotateAPIKey(c *gin.Context) {
+	user := CurrentUser(c)
+	if user == nil {
+		abortError(c, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
+		return
+	}
+	rotated, err := s.RotateAPIKey(user.ID, c.Param("keyId"))
+	if err != nil {
+		s.emitManagementAudit(c, "api-key.rotate", "api_key", c.Param("keyId"), false, nil)
+		abortError(c, err)
+		return
+	}
+	s.emitManagementAudit(c, "api-key.rotate", "api_key", c.Param("keyId"), true, nil)
+	respond(c, http.StatusOK, "API key rotated", rotated)
 }
 
 // handleListAPIKeys godoc

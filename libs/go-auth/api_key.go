@@ -286,3 +286,26 @@ func hostAllowed(c *gin.Context, allowed []string) bool {
 	}
 	return false
 }
+
+// RotateAPIKey replaces a key's secret while preserving its metadata. The new
+// raw secret is returned once and is never persisted.
+func (s *Service) RotateAPIKey(userID, keyID any) (*APIKeyWithRaw, error) {
+	var key APIKey
+	if err := s.db.Where("id = ? AND user_id = ? AND revoked_at IS NULL",
+		keyID, fmt.Sprint(userID)).First(&key).Error; err != nil {
+		return nil, err
+	}
+	secret, err := randomToken(48)
+	if err != nil {
+		return nil, err
+	}
+	raw := s.opts.APIKey.KeyPrefix + secret
+	if err := s.db.Model(&APIKey{}).Where("id = ?", key.ID).
+		Update("key_hash", s.hashAPIKey(raw)).Error; err != nil {
+		return nil, err
+	}
+	return &APIKeyWithRaw{
+		ID: key.ID, Name: key.Name, Prefix: key.Prefix,
+		Key: raw, ExpiresAt: key.ExpiresAt,
+	}, nil
+}

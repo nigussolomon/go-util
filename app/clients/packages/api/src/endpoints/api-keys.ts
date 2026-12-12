@@ -32,6 +32,10 @@ export const apiKeyEndpoints = api.injectEndpoints({
       query: (body) => ({ url: "/auth/api-keys", method: "POST", body }),
       invalidatesTags: ["User", "Audit"],
     }),
+    rotateApiKey: builder.mutation<ApiKeyCreateResponse, number | string>({
+      query: (id) => ({ url: `/auth/api-keys/${id}/rotate`, method: "POST" }),
+      invalidatesTags: ["User", "Audit"],
+    }),
     revokeApiKey: builder.mutation<unknown, number | string>({
       query: (id) => ({ url: `/auth/api-keys/${id}`, method: "DELETE" }),
       invalidatesTags: ["User", "Audit"],
@@ -62,6 +66,7 @@ export const apiKeyEndpoints = api.injectEndpoints({
 export const {
   useListApiKeysQuery,
   useCreateApiKeyMutation,
+  useRotateApiKeyMutation,
   useRevokeApiKeyMutation,
   useAssignApiKeyRoleMutation,
   useRemoveApiKeyRoleMutation,

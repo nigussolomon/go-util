@@ -306,6 +306,7 @@ var defaultRedactedKeys = map[string]bool{
 	"passwordhash": true, "token": true, "refreshtoken": true, "accesstoken": true,
 	"apikey": true, "xapikey": true, "secret": true, "clientsecret": true,
 	"privatekey": true, "jwt": true, "sessionid": true, "csrftoken": true,
+	"key": true, "rawkey": true, "apikeyraw": true,
 	"code": true, "otpcode": true, "otpcodehash": true,
 	"authorization": true, "cookie": true, "setcookie": true,
 }
