@@ -28,7 +28,7 @@ export function AppSidebar({
 }) {
   return (
     <Sidebar collapsible="icon" {...props}>
-      <SidebarHeader className="gap-2">
+      <SidebarHeader className="gap-0">
         {config.teams.length > 0 ? (
           <TeamSwitcher teams={config.teams} />
         ) : null}
