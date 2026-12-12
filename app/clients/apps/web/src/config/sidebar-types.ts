@@ -23,7 +23,7 @@ export type SidebarSection = {
 export type SidebarTeam = {
   name: string
   logo: ReactNode
-  plan?: string
+  description?: string
 }
 
 export type SidebarUser = {

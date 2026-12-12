@@ -5,15 +5,7 @@ import { cn } from "cn"
 
 import { Button } from "@workspace/ui/components/button"
 import { Checkbox } from "@workspace/ui/components/checkbox"
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@workspace/ui/components/dropdown-menu"
-import { Input } from "@workspace/ui/components/input"
+import { ContainedField } from "@workspace/ui/components/contained-field"
 import {
   Table,
   TableBody,
@@ -32,7 +24,6 @@ export type DataTableColumn<T> = {
   sortable?: boolean
   align?: "left" | "center" | "right"
   className?: string
-  hiddenByDefault?: boolean
 }
 
 export type DataTablePagination = {
@@ -63,6 +54,10 @@ export type DataTableConfig<T> = {
   manual?: boolean
   /** True when search is applied by the server; skip client-side filtering. */
   searchServerSide?: boolean
+  /** Filter controls rendered beside the search field. */
+  filters?: React.ReactNode
+  /** Page-level actions, pinned to the right on desktop. */
+  actions?: React.ReactNode
 }
 
 type SortState = { key: string; direction: "asc" | "desc" } | null
@@ -97,12 +92,10 @@ export function DataTable<T>({
   data,
   config,
   className,
-  toolbar,
 }: {
   data: T[]
   config: DataTableConfig<T>
   className?: string
-  toolbar?: React.ReactNode
 }) {
   const {
     columns,
@@ -119,6 +112,8 @@ export function DataTable<T>({
     pagination,
     manual = false,
     searchServerSide = false,
+    filters,
+    actions,
   } = config
 
   const [internalSearch, setInternalSearch] = React.useState("")
@@ -126,20 +121,9 @@ export function DataTable<T>({
   const [internalPage, setInternalPage] = React.useState(1)
   const [internalPageSize, setInternalPageSize] = React.useState(initialPageSize)
   const [selected, setSelected] = React.useState<Set<string | number>>(new Set())
-  const [visible, setVisible] = React.useState<Record<string, boolean>>(() =>
-    Object.fromEntries(
-      columns.map((column) => [column.key, !column.hiddenByDefault]),
-    ),
-  )
-
   const search = controlledSearch ?? internalSearch
   const page = pagination?.page ?? internalPage
   const pageSize = pagination?.pageSize ?? internalPageSize
-
-  const activeColumns = React.useMemo(
-    () => columns.filter((column) => visible[column.key] !== false),
-    [columns, visible],
-  )
 
   const filtered = React.useMemo(() => {
     if (manual || searchServerSide) return data
@@ -243,39 +227,22 @@ export function DataTable<T>({
 
   return (
     <div className={cn("w-full space-y-4", className)}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-3 md:flex-row md:items-end">
         {searchable ? (
-          <Input
+          <ContainedField
+            className="w-full md:max-w-sm"
+            label="Search"
             value={search}
             onChange={(event) => changeSearch(event.target.value)}
             placeholder={searchPlaceholder}
-            className="h-9 w-full max-w-sm"
           />
         ) : null}
-        {toolbar}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" className="ml-auto">
-              Columns
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuLabel>Visible columns</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {columns.map((column) => (
-              <DropdownMenuCheckboxItem
-                key={column.key}
-                checked={visible[column.key] !== false}
-                onCheckedChange={(checked) =>
-                  setVisible((current) => ({ ...current, [column.key]: checked }))
-                }
-                onSelect={(event) => event.preventDefault()}
-              >
-                {column.header}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {filters}
+        {actions ? (
+          <div className="flex w-full items-center justify-end gap-2 md:ml-auto md:w-auto">
+            {actions}
+          </div>
+        ) : null}
       </div>
 
       {selectable && selected.size > 0 ? (
@@ -297,7 +264,7 @@ export function DataTable<T>({
                   />
                 </TableHead>
               ) : null}
-              {activeColumns.map((column) => (
+              {columns.map((column) => (
                 <TableHead
                   key={column.key}
                   className={cn(
@@ -331,7 +298,7 @@ export function DataTable<T>({
             {rows.length === 0 ? (
               <TableRow className="hover:bg-transparent">
                 <TableCell
-                  colSpan={activeColumns.length + (selectable ? 1 : 0)}
+                  colSpan={columns.length + (selectable ? 1 : 0)}
                   className="h-24 text-center text-muted-foreground"
                 >
                   {emptyMessage}
@@ -351,7 +318,7 @@ export function DataTable<T>({
                         />
                       </TableCell>
                     ) : null}
-                    {activeColumns.map((column) => {
+                    {columns.map((column) => {
                       const value = cellValue(row, column)
                       const rendered = column.render?.(row)
                       const content = column.render

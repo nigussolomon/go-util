@@ -7,6 +7,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
 } from "@workspace/ui/components/breadcrumb"
+import { formatInitials } from "@workspace/ui/lib/format"
 import { Separator } from "@workspace/ui/components/separator"
 import {
   SidebarInset,
@@ -41,7 +42,7 @@ export function AppShell({
       ? {
           name: user.name ?? user.email ?? "User",
           email: user.email ?? "",
-          fallback: (user.name ?? user.email ?? "U").slice(0, 2).toUpperCase(),
+          fallback: formatInitials(user.name ?? user.email, "U"),
         }
       : null,
   }

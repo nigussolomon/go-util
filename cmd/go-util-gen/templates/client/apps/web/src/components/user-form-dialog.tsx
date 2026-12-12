@@ -18,9 +18,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
-import { Input } from "@workspace/ui/components/input"
+import { ContainedField } from "@workspace/ui/components/contained-field"
 import { PhoneInput } from "@workspace/ui/components/phone-input"
-import { Label } from "@workspace/ui/components/label"
+
+import { clientConfig } from "@/config/client-config"
 
 export function UserFormDialog({
   user,
@@ -91,11 +92,12 @@ export function UserFormDialog({
         <form onSubmit={submit} noValidate className="space-y-4">
           {!user ? (
             <div className="space-y-1.5">
-              <Label htmlFor="user-email">Email</Label>
-              <Input
+              <ContainedField
                 id="user-email"
-                type="email"
+                label="Email"
                 required
+                type="email"
+                placeholder="name@example.com"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
               />
@@ -103,32 +105,36 @@ export function UserFormDialog({
             </div>
           ) : null}
           <div className="space-y-1.5">
-            <Label htmlFor="user-name">Name</Label>
-            <Input
+            <ContainedField
               id="user-name"
+              label="Name"
               required
+              placeholder="Full name"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
             <FieldError message={fieldErrors.name?.[0]} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="user-phone">Phone</Label>
             <PhoneInput
               id="user-phone"
+              label="Phone"
               value={phone}
               onChange={setPhone}
-              defaultCountry="ET"
+              defaultCountry={clientConfig.phone.defaultCountry}
+              restrictCountry={clientConfig.phone.restrictCountry}
+              visibleCountryCount={clientConfig.phone.visibleCountryCount}
             />
             <FieldError message={fieldErrors.phone?.[0]} />
           </div>
           {!user ? (
             <div className="space-y-1.5">
-              <Label htmlFor="user-password">Password</Label>
-              <Input
+              <ContainedField
                 id="user-password"
-                type="password"
+                label="Password"
                 required
+                password
+                placeholder="At least 8 characters"
                 minLength={8}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}

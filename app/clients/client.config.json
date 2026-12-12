@@ -1,0 +1,99 @@
+{
+  "app": {
+    "name": "Acme Admin",
+    "tagline": "Workspace administration console",
+    "version": "1.0.0",
+    "supportUrl": "https://example.com/support",
+    "docsUrl": "https://example.com/docs"
+  },
+  "workspaces": [
+    {
+      "id": "acme-admin",
+      "name": "Acme Admin",
+      "description": "Primary administration workspace",
+      "plan": "Enterprise",
+      "logo": "LayoutBottomIcon",
+      "logoUrl": null,
+      "accentColor": "#2563eb"
+    },
+    {
+      "id": "acme-sandbox",
+      "name": "Acme Sandbox",
+      "description": "Non-production testing workspace",
+      "plan": "Starter",
+      "logo": "BoxIcon",
+      "logoUrl": null,
+      "accentColor": "#7c3aed"
+    },
+    {
+      "id": "partner-portal",
+      "name": "Partner Portal",
+      "description": "External partner access workspace",
+      "plan": "Team",
+      "logo": "GlobeIcon",
+      "logoUrl": null,
+      "accentColor": "#0d9488"
+    }
+  ],
+  "formatting": {
+    "locale": "en-US",
+    "currency": "USD",
+    "timeZone": "UTC"
+  },
+  "theme": {
+    "defaultTheme": "system",
+    "storageKey": "acme.theme",
+    "primaryColor": "#0d9488",
+    "radius": "0.5rem",
+    "themeToggleShortcut": "D"
+  },
+  "navigation": [
+    {
+      "label": "Overview",
+      "items": [
+        { "title": "Dashboard", "url": "/dashboard", "icon": "HomeIcon" }
+      ]
+    },
+    {
+      "label": "Administrative",
+      "items": [
+        { "title": "Users", "url": "/users", "icon": "UserIcon" },
+        { "title": "Access Control", "url": "/access-control", "icon": "Shield01Icon" },
+        { "title": "Audit Log", "url": "/audit-logs", "icon": "HistoryIcon" }
+      ]
+    }
+  ],
+  "login": {
+    "title": "Login to your account",
+    "subtitle": "Enter your email below to login to your account",
+    "emailPlaceholder": "name@example.com",
+    "passwordPlaceholder": "********",
+    "forgotPasswordUrl": "/forgot-password"
+  },
+  "userMenu": {
+    "showThemeToggle": true,
+    "showLogout": true,
+    "logoutUrl": "/signout"
+  },
+  "table": {
+    "defaultPageSize": 10,
+    "pageSizeOptions": [10, 25, 50],
+    "emptyMessage": "No records found.",
+    "loadingMessage": "Loading…"
+  },
+  "phone": {
+    "defaultCountry": "ET",
+    "visibleCountryCount": 5,
+    "restrictCountry": null
+  },
+  "statusBadges": {
+    "active": { "label": "Active", "tone": "success" },
+    "inactive": { "label": "Inactive", "tone": "neutral" }
+  },
+  "features": {
+    "auditLog": true,
+    "accessControl": true,
+    "userManagement": true,
+    "fileUpload": true
+  }
+}

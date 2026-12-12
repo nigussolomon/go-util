@@ -11,6 +11,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
 import { Progress } from "@workspace/ui/components/progress"
+import { formatFileSize } from "@workspace/ui/lib/format"
 import { cn } from "@workspace/ui/lib/utils"
 
 type UploadItem = {
@@ -20,12 +21,6 @@ type UploadItem = {
   status: "uploading" | "confirming" | "done" | "error"
   preview?: string
   error?: string
-}
-
-function formatSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 export function FileUpload({
@@ -180,7 +175,7 @@ export function FileUpload({
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{item.file.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {formatSize(item.file.size)}
+                      {formatFileSize(item.file.size)}
                     </p>
                   </div>
                   <Button

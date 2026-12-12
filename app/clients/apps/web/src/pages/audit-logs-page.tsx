@@ -8,6 +8,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { EyeIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
+import { formatDateTime } from "@workspace/ui/lib/format"
 import {
   DataTable,
   type DataTableColumn,
@@ -19,13 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select"
+import { ContainedSelect } from "@workspace/ui/components/contained-select"
 import { StatusBadge, type StatusTone } from "@workspace/ui/components/status-badge"
 import {
   Tabs,
@@ -81,35 +76,28 @@ function statusTone(status?: number): StatusTone {
   return "neutral"
 }
 
-function formatTime(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
-}
-
 function FilterSelect({
+  label,
   value,
   values,
   placeholder,
   onChange,
 }: {
+  label: string
   value?: string
   values: string[]
   placeholder: string
   onChange: (value?: string) => void
 }) {
   return (
-    <Select value={value} onValueChange={(next) => onChange(next)}>
-      <SelectTrigger className="w-40">
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        {values.map((item) => (
-          <SelectItem key={item} value={item}>
-            {item}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <ContainedSelect
+      className="w-full md:w-48"
+      label={label}
+      placeholder={placeholder}
+      options={values.map((item) => ({ value: item, label: item }))}
+      value={value}
+      onValueChange={onChange}
+    />
   )
 }
 
@@ -174,7 +162,7 @@ export function AuditLogsPage() {
       value: (row) => row.createdAt,
       render: (row) => (
         <span className="text-xs text-muted-foreground">
-          {formatTime(row.createdAt)}
+          {formatDateTime(row.createdAt)}
         </span>
       ),
     },
@@ -222,31 +210,33 @@ export function AuditLogsPage() {
             },
           },
           emptyMessage: isLoading ? "Loading…" : "No audit entries found.",
+          filters: (
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterSelect
+                label="Entity"
+                value={entity}
+                values={facets.entities ?? []}
+                placeholder="All entities"
+                onChange={(value) => changeFilter(setEntity, value)}
+              />
+              <FilterSelect
+                label="Action"
+                value={action}
+                values={facets.actions ?? []}
+                placeholder="All actions"
+                onChange={(value) => changeFilter(setAction, value)}
+              />
+              <FilterSelect
+                label="Status"
+                value={status}
+                values={facets.statuses ?? []}
+                placeholder="All statuses"
+                onChange={(value) => changeFilter(setStatus, value)}
+              />
+            </div>
+          ),
         }}
-        toolbar={
-          <div className="flex flex-wrap items-center gap-2">
-            <FilterSelect
-              value={entity}
-              values={facets.entities ?? []}
-              placeholder="All entities"
-              onChange={(value) => changeFilter(setEntity, value)}
-            />
-            <FilterSelect
-              value={action}
-              values={facets.actions ?? []}
-              placeholder="All actions"
-              onChange={(value) => changeFilter(setAction, value)}
-            />
-            <FilterSelect
-              value={status}
-              values={facets.statuses ?? []}
-              placeholder="All statuses"
-              onChange={(value) => changeFilter(setStatus, value)}
-            />
-          </div>
-        }
       />
-
       <Dialog
         open={selected !== null}
         onOpenChange={(open) => {
@@ -257,7 +247,7 @@ export function AuditLogsPage() {
           <DialogHeader>
             <DialogTitle>{selected?.action}</DialogTitle>
             <DialogDescription>
-              {selected?.entity} · {selected ? formatTime(selected.createdAt) : ""}
+              {selected?.entity} · {selected ? formatDateTime(selected.createdAt) : ""}
             </DialogDescription>
           </DialogHeader>
           {selected ? (
@@ -280,7 +270,7 @@ export function AuditLogsPage() {
                 <InfoRow label="IP" value={selected.ip} />
                 <InfoRow label="User agent" value={selected.userAgent} />
                 <InfoRow label="Duration" value={selected.metadata?.duration} />
-                <InfoRow label="Time" value={formatTime(selected.createdAt)} />
+                <InfoRow label="Time" value={formatDateTime(selected.createdAt)} />
               </TabsContent>
               <TabsContent value="request" className="space-y-3">
                 <InfoRow label="Method" value={selected.details?.request?.method} />

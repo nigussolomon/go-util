@@ -9,7 +9,7 @@ import {
 } from "@workspace/api"
 import { rolePermissionsSchema } from "@workspace/schemas"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Input } from "@workspace/ui/components/input"
+import { ContainedField } from "@workspace/ui/components/contained-field"
 import { Delete02Icon, EyeIcon, PlusSignIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
 import { Checkbox } from "@workspace/ui/components/checkbox"
@@ -26,13 +26,7 @@ import {
 } from "@workspace/ui/components/dialog"
 import { Separator } from "@workspace/ui/components/separator"
 import { RoleFormDialog } from "@/components/role-form-dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select"
+import { ContainedSelect } from "@workspace/ui/components/contained-select"
 
 function resourcesOf(permissions: string[]) {
   return [...new Set(permissions.map((p) => p.split(".")[0] || "other"))].sort()
@@ -183,13 +177,7 @@ export function AccessControlPage() {
       </div>
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="font-medium">Roles</h3>
-          <Button variant="outline" onClick={() => setRoleFormOpen(true)}>
-            <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
-            Add role
-          </Button>
-        </div>
+        <h3 className="font-medium">Roles</h3>
         <DataTable
           data={roles}
           config={{
@@ -202,6 +190,12 @@ export function AccessControlPage() {
             pageSize: 5,
             pageSizeOptions: [5, 10, 20],
             emptyMessage: rolesLoading ? "Loading…" : "No roles found.",
+            actions: (
+              <Button variant="outline" onClick={() => setRoleFormOpen(true)}>
+                <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
+                Add role
+              </Button>
+            ),
           }}
         />
       </section>
@@ -223,21 +217,17 @@ export function AccessControlPage() {
             emptyMessage: permissionsLoading
               ? "Loading…"
               : "No permissions found.",
+            filters: (
+              <ContainedSelect
+                className="w-full md:w-56"
+                label="Resource"
+                placeholder="All resources"
+                options={resources.map((item) => ({ value: item, label: item }))}
+                value={resource}
+                onValueChange={setResource}
+              />
+            ),
           }}
-          toolbar={
-            <Select value={resource} onValueChange={setResource}>
-              <SelectTrigger className="w-56">
-                <SelectValue placeholder="All resources" />
-              </SelectTrigger>
-              <SelectContent>
-                {resources.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {item}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          }
         />
       </section>
 
@@ -255,19 +245,17 @@ export function AccessControlPage() {
             </DialogDescription>
           </DialogHeader>
           {roleResources.length > 0 ? (
-            <Select value={activeRoleResource} onValueChange={setRoleResource}>
-              <SelectTrigger className="w-56">
-                <SelectValue placeholder="Select a resource" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All resources</SelectItem>
-                {roleResources.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {item}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ContainedSelect
+              className="w-full md:w-56"
+              label="Resource"
+              placeholder="Select a resource"
+              options={[
+                { value: "all", label: "All resources" },
+                ...roleResources.map((item) => ({ value: item, label: item })),
+              ]}
+              value={activeRoleResource}
+              onValueChange={setRoleResource}
+            />
           ) : null}
           <div className="max-h-72 overflow-y-auto">
             {rolePermissions.map((permission, index) => (
@@ -303,24 +291,21 @@ export function AccessControlPage() {
             {showAdd ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Input
+                  <ContainedField
+                    className="min-w-40 flex-1"
+                    label="Search"
                     value={addSearch}
                     onChange={(event) => setAddSearch(event.target.value)}
                     placeholder="Search available…"
-                    className="h-8 min-w-40 flex-1"
                   />
-                  <Select value={addResource} onValueChange={setAddResource}>
-                    <SelectTrigger className="h-8 w-40">
-                      <SelectValue placeholder="All resources" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {resources.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <ContainedSelect
+                    className="w-full md:w-48"
+                    label="Resource"
+                    placeholder="All resources"
+                    options={resources.map((item) => ({ value: item, label: item }))}
+                    value={addResource}
+                    onValueChange={setAddResource}
+                  />
                 </div>
                 <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border p-3">
                   {availablePermissions.map((permission) => (

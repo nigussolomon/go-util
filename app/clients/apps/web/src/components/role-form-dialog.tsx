@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
-import { Input } from "@workspace/ui/components/input"
+import { ContainedField } from "@workspace/ui/components/contained-field"
 import { Label } from "@workspace/ui/components/label"
 import { Separator } from "@workspace/ui/components/separator"
 
@@ -74,9 +74,9 @@ export function RoleFormDialog({
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="role-name">Role name</Label>
-            <Input
+            <ContainedField
               id="role-name"
+              label="Role name"
               required
               value={name}
               onChange={(event) => setName(event.target.value)}

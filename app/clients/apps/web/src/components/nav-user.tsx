@@ -9,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu"
 import {
@@ -18,8 +19,9 @@ import {
   useSidebar,
 } from "@workspace/ui/components/sidebar"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { UnfoldMoreIcon, LogoutIcon } from "@hugeicons/core-free-icons"
+import { LogoutIcon, Moon01Icon, Sun01Icon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
 import type { SidebarUser } from "@/config/sidebar-types"
+import { useTheme } from "@/components/theme-provider"
 
 export function NavUser({
   user,
@@ -29,6 +31,12 @@ export function NavUser({
   onLogout?: () => void
 }) {
   const { isMobile } = useSidebar()
+  const { theme, setTheme } = useTheme()
+  const isDark =
+    theme === "dark" ||
+    (theme === "system" &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches)
   const fallback = user.fallback ?? user.name.slice(0, 2).toUpperCase()
 
   return (
@@ -70,6 +78,14 @@ export function NavUser({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => setTheme(isDark ? "light" : "dark")}>
+              <HugeiconsIcon
+                icon={isDark ? Sun01Icon : Moon01Icon}
+                strokeWidth={2}
+              />
+              {isDark ? "Light mode" : "Dark mode"}
+              <DropdownMenuShortcut>D</DropdownMenuShortcut>
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={onLogout}>
               <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} />
               Log out

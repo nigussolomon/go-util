@@ -38,8 +38,10 @@ export function TeamSwitcher({ teams }: { teams: SidebarTeam[] }) {
       </div>
       <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
         <span className="truncate font-medium">{activeTeam.name}</span>
-        {activeTeam.plan ? (
-          <span className="truncate text-xs">{activeTeam.plan}</span>
+        {activeTeam.description ? (
+          <span className="block truncate whitespace-nowrap text-xs text-muted-foreground">
+            {activeTeam.description}
+          </span>
         ) : null}
       </div>
       {teams.length > 1 ? (

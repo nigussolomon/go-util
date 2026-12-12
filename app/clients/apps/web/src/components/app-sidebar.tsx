@@ -12,6 +12,7 @@ import {
   SidebarHeader,
   SidebarRail,
 } from "@workspace/ui/components/sidebar"
+import { Separator } from "@workspace/ui/components/separator"
 import type { SidebarConfig } from "@/config/sidebar-types"
 import { sidebarConfig as defaultConfig } from "@/config/sidebar"
 
@@ -27,10 +28,11 @@ export function AppSidebar({
 }) {
   return (
     <Sidebar collapsible="icon" {...props}>
-      <SidebarHeader>
+      <SidebarHeader className="gap-2">
         {config.teams.length > 0 ? (
           <TeamSwitcher teams={config.teams} />
         ) : null}
+        <Separator />
       </SidebarHeader>
       <SidebarContent>
         {config.sections.map((section) => (
@@ -42,8 +44,13 @@ export function AppSidebar({
           />
         ))}
       </SidebarContent>
-      <SidebarFooter>
-        {config.user ? <NavUser user={config.user} onLogout={onSignOut} /> : null}
+      <SidebarFooter className="gap-2">
+        {config.user ? (
+          <>
+            <Separator />
+            <NavUser user={config.user} onLogout={onSignOut} />
+          </>
+        ) : null}
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

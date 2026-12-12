@@ -139,17 +139,11 @@ export function UsersPage() {
 
   return (
     <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">User Management</h2>
-          <p className="text-sm text-muted-foreground">
-            Manage accounts and their access in one place.
-          </p>
-        </div>
-        <Button onClick={() => setForm({ open: true })}>
-          <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
-          Add user
-        </Button>
+      <div>
+        <h2 className="text-lg font-semibold">User Management</h2>
+        <p className="text-sm text-muted-foreground">
+          Manage accounts and their access in one place.
+        </p>
       </div>
       <DataTable
         data={rows}
@@ -172,6 +166,12 @@ export function UsersPage() {
             },
           },
           emptyMessage: isLoading ? "Loading…" : "No users found.",
+          actions: (
+            <Button onClick={() => setForm({ open: true })}>
+              <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
+              Add user
+            </Button>
+          ),
         }}
       />
 
