@@ -3,7 +3,6 @@ import { useEffect } from "react"
 import {
   AuthProvider,
   useCan,
-  ImpersonationBanner,
   ProtectedRoute,
   RequirePermission,
   useAuth,
@@ -129,12 +128,9 @@ function AppRoutes() {
   }
 
   return (
-    <>
-      <ImpersonationBanner />
-      <ProtectedRoute forgotPasswordHref="/forgot-password">
-        <AppShell title={TITLES[route]}>{content}</AppShell>
-      </ProtectedRoute>
-    </>
+    <ProtectedRoute forgotPasswordHref="/forgot-password">
+      <AppShell title={TITLES[route]}>{content}</AppShell>
+    </ProtectedRoute>
   )
 }
 

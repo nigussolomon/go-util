@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import { useAuth } from "@workspace/auth"
+import { ImpersonationBanner, useAuth } from "@workspace/auth"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -55,6 +55,7 @@ export function AppShell({
         onNavigate={(url) => navigate(url as AppRoute)}
       />
       <SidebarInset>
+        <ImpersonationBanner />
         <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-4 !self-center" />
