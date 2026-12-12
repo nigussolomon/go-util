@@ -55,6 +55,7 @@ type Config struct {
 	ImpersonationKey      string
 	ImpersonationAdminURL string
 	CookieDomain          string
+	PortalAccessEnabled   bool
 }
 
 // Load reads configuration from the environment. Outside APP_ENV=dev, required
@@ -92,6 +93,7 @@ func Load() (Config, error) {
 		ImpersonationKey:      os.Getenv("IMPERSONATION_KEY"),
 		ImpersonationAdminURL: os.Getenv("IMPERSONATION_ADMIN_URL"),
 		CookieDomain:          os.Getenv("COOKIE_DOMAIN"),
+		PortalAccessEnabled:   os.Getenv("PORTAL_ACCESS_ENABLED") == "true",
 		SessionMaxSessions:    intEnv("SESSION_MAX", 0),
 	}
 

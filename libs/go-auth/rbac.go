@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
 	"gorm.io/gorm"
 )
@@ -337,4 +338,82 @@ func hasAll(required, resolved []string, requireAll bool) bool {
 		}
 	}
 	return true
+}
+
+// userRoleTypes returns the normalized role types assigned to a user.
+func (s *Service) userRoleTypes(db *gorm.DB, user any) []RoleType {
+	id := fmt.Sprint(s.schema.primaryKey(user))
+	var links []UserRole
+	if err := db.Preload("Role").Where("user_id = ?", id).Find(&links).Error; err != nil {
+		return nil
+	}
+	types := []RoleType{}
+	for _, link := range links {
+		if link.Role != nil {
+			types = append(types, NormalizeRoleType(link.Role.Type))
+		}
+	}
+	return types
+}
+
+// portalAllowed checks the portal header against the configured role rules.
+func (s *Service) portalAllowed(c *gin.Context, user any) bool {
+	opts := s.opts.PortalAccess
+	if opts == nil || !opts.Enabled {
+		return true
+	}
+	header := opts.Header
+	if header == "" {
+		header = "X-Portal-Id"
+	}
+	portal := ""
+	if c != nil && c.Request != nil {
+		portal = c.GetHeader(header)
+	}
+	if portal == "" {
+		return true
+	}
+	allowed, ok := opts.Roles[portal]
+	if !ok || len(allowed) == 0 {
+		return true
+	}
+	for _, actual := range s.userRoleTypes(s.dbWithContext(c), user) {
+		for _, expected := range allowed {
+			if actual == expected {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// portalRegistrationAllowed rejects registration for portals that never accept
+// user-role sign-ins (for example the system-only admin portal) before any
+// user row is created.
+func (s *Service) portalRegistrationAllowed(c *gin.Context) bool {
+	opts := s.opts.PortalAccess
+	if opts == nil || !opts.Enabled {
+		return true
+	}
+	header := opts.Header
+	if header == "" {
+		header = "X-Portal-Id"
+	}
+	portal := ""
+	if c != nil && c.Request != nil {
+		portal = c.GetHeader(header)
+	}
+	if portal == "" {
+		return true
+	}
+	allowed, ok := opts.Roles[portal]
+	if !ok || len(allowed) == 0 {
+		return true
+	}
+	for _, role := range allowed {
+		if role == RoleTypeUser {
+			return true
+		}
+	}
+	return false
 }

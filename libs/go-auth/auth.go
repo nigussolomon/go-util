@@ -148,6 +148,9 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, err
 	}
+	if !s.portalRegistrationAllowed(c) {
+		return Tokens{}, goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil)
+	}
 	identifier := dtoString(dto, "Email", "Identifier", "Username")
 	password := dtoString(dto, "Password", "Passkey")
 	if identifier == "" || password == "" {
@@ -207,6 +210,9 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 		return Tokens{}, err
 	}
 
+	if !s.portalAllowed(c, user) {
+		return Tokens{}, goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil)
+	}
 	if s.opts.Verification != nil && s.opts.Verification.Enabled {
 		verifiedField, _, _, _, _, _, _ := s.verificationFields()
 		_ = s.schema.setBool(user, verifiedField, false)
@@ -312,6 +318,9 @@ func (s *Service) Login(c *gin.Context) (Tokens, error) {
 			}
 		}
 	} else if !checkPassword(s.schema.stringField(user, s.passkeyGoName), password) {
+		return Tokens{}, invalidCredentials()
+	}
+	if !s.portalAllowed(c, user) {
 		return Tokens{}, invalidCredentials()
 	}
 	s.setAuditUser(c, user)

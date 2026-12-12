@@ -2,7 +2,12 @@
 
 import type { ReactNode } from "react"
 
-import { NavUser, useAuth, WorkspaceSwitcher } from "@workspace/auth"
+import {
+  NavUser,
+  useAuth,
+  useRouteAccess,
+  WorkspaceSwitcher,
+} from "@workspace/auth"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Settings01Icon } from "@hugeicons/core-free-icons"
 import {
@@ -38,6 +43,7 @@ export function AppShell({ title, children }: { title: string; children?: ReactN
   const { user } = useAuth()
   const { route, navigate } = useAppRoute()
   const { logout } = useAuth()
+  const { canRoute } = useRouteAccess()
 
   return (
     <SidebarProvider>
@@ -52,7 +58,7 @@ export function AppShell({ title, children }: { title: string; children?: ReactN
             <SidebarGroupContent>
               <SidebarMenu>
                 {portalConfig.navigation.flatMap((section) =>
-                  section.items.map((item) => (
+                  section.items.filter((item) => canRoute(item.url)).map((item) => (
                     <SidebarMenuItem key={item.url}>
                       <SidebarMenuButton
                         isActive={route === item.url}

@@ -43,6 +43,7 @@ type Options struct {
 	RegisterHooks RegisterHooks
 
 	RBAC               *RBACOptions
+	PortalAccess       *PortalAccessOptions
 	PermissionRegistry *PermissionRegistry
 
 	OTP           *OTPOptions
@@ -246,4 +247,13 @@ type SessionOptions struct {
 	// MaxSessions caps the number of concurrent (non-revoked) sessions per user
 	// when Multi is true. Zero means unlimited.
 	MaxSessions int
+}
+
+// PortalAccessOptions restricts which role types may sign in to a named portal.
+// The portal is read from the request header (default X-Portal-Id). Requests
+// without the header are not restricted, so non-browser clients keep working.
+type PortalAccessOptions struct {
+	Enabled bool
+	Header  string
+	Roles   map[string][]RoleType
 }

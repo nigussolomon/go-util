@@ -50,6 +50,7 @@ func NewAuthService(
 		JWTSecret:          cfg.JWTSecret,
 		RefreshTokenSecret: cfg.RefreshSecret,
 		Impersonation:      impersonationOptions(cfg),
+		PortalAccess:       portalAccessOptions(cfg),
 		Cookies: &goauth.CookieOptions{
 			AccessName:  "gopipe_access",
 			RefreshName: "gopipe_refresh",
@@ -80,6 +81,7 @@ func NewAuthService(
 			MaxSessions: cfg.SessionMaxSessions,
 		},
 		UserManagement: &goauth.UserManagementOptions{
+			Permission:    "users.read",
 			ListFields:    []string{"name", "isActive", "phone"},
 			CreateFields:  []string{"name", "phone"},
 			UpdateFields:  []string{"name", "phone"},
@@ -114,5 +116,18 @@ func impersonationOptions(cfg config.Config) *goauth.ImpersonationOptions {
 	return &goauth.ImpersonationOptions{
 		Enabled: true, Key: cfg.ImpersonationKey,
 		AdminURL: cfg.ImpersonationAdminURL, CookieDomain: cfg.CookieDomain,
+	}
+}
+
+func portalAccessOptions(cfg config.Config) *goauth.PortalAccessOptions {
+	if !cfg.PortalAccessEnabled {
+		return nil
+	}
+	return &goauth.PortalAccessOptions{
+		Enabled: true,
+		Roles: map[string][]goauth.RoleType{
+			"admin": {goauth.RoleTypeSystem},
+			"web":   {goauth.RoleTypeUser},
+		},
 	}
 }

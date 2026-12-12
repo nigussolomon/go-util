@@ -6,9 +6,24 @@ import {
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react"
 
+/** Portal id sent with every request so the API can enforce portal/role rules. */
+let portalId = ""
+
+export function setPortalId(id: string) {
+  portalId = id
+}
+
+function portalHeaders(): Record<string, string> {
+  return portalId ? { "X-Portal-Id": portalId } : {}
+}
+
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: "/api",
   credentials: "include",
+  prepareHeaders: (headers) => {
+    if (portalId) headers.set("X-Portal-Id", portalId)
+    return headers
+  },
 })
 
 let refreshPromise: Promise<boolean> | null = null
@@ -50,7 +65,7 @@ function refreshSession() {
         const response = await fetch("/api/auth/refresh", {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...portalHeaders() },
           body: "{}",
         })
         return response.ok

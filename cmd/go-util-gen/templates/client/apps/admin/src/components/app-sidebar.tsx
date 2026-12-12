@@ -2,7 +2,12 @@
 
 import * as React from "react"
 
-import { NavUser, useWorkspace, WorkspaceSwitcher } from "@workspace/auth"
+import {
+  NavUser,
+  useRouteAccess,
+  useWorkspace,
+  WorkspaceSwitcher,
+} from "@workspace/auth"
 
 import { NavMain } from "@/components/nav-main"
 import {
@@ -27,11 +32,13 @@ export function AppSidebar({
   onNavigate?: (url: string) => void
 }) {
   const { workspaceId } = useWorkspace()
+  const { canRoute } = useRouteAccess()
   const sections = config.sections
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => {
         const scope = (item as { workspaces?: string[] }).workspaces
+        if (!canRoute(item.url)) return false
         return !scope || scope.length === 0 || scope.includes(workspaceId)
       }),
     }))

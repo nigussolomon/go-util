@@ -93,13 +93,25 @@ values (`formatEmpty`), pseudonymous masking (`maskEmail`, `maskIdentifier`,
 `maskPhone`), and phone helpers re-exported from `lib/phone`. See `skill.md` for
 the full function table and signatures.
 
+## Portals and role types
+
+The two apps are subdomains of one client. `portal.config.json` carries a
+stable `id`; `@workspace/api` sends it as `X-Portal-Id` with every request
+(including refresh). go-auth maps portal ids to allowed role types:
+`admin` → `system`, `web` → `user`. Login, registration, social sign-in and
+authenticated requests all enforce this rule. API roles never open a portal.
+Permissions remain the second layer: they decide which permitted pages render
+and which menu items are shown.
+
 ## Routing and shell
 
 Every route and sidebar item is permission-gated through one registry:
 `src/config/route-permissions.ts` (derived from `portal.config.json`) +
 `RouteAccessProvider` from `@workspace/auth`. The router blocks denied
 navigation, pages render `ForbiddenPage`, and sidebars hide items the user
-cannot open. Do not add per-page ad-hoc permission checks.
+cannot open. Do not add per-page `RequirePermission` wrappers; they conflict
+with the registry and make a menu item visible while its page is denied. API
+endpoint permissions must use the same string as the route permission.
 
 - `useAppRoute()` is a module-level store. Navigation must call `navigate()`;
   never use a plain `<a href>` for app routes — that causes a full reload.

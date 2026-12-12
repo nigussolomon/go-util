@@ -7,9 +7,9 @@ import {
   ForgotPasswordPage,
   RecoverMfaPage,
   ResetPasswordPage,
-  useCan,
+  RouteAccessProvider,
+  useRouteAccess,
   ProtectedRoute,
-  RequirePermission,
   useAuth,
   WorkspaceProvider,
 } from "@workspace/auth"
@@ -26,6 +26,7 @@ import { FilesPage } from "./pages/files-page"
 import { UsersPage } from "./pages/users-page"
 import { clientConfig, isRouteEnabled } from "./config/client-config"
 import { sidebarConfig } from "./config/sidebar"
+import { PUBLIC_PATHS, ROUTE_PERMISSIONS } from "./config/route-permissions"
 import { useAppRoute, type AppRoute } from "./router"
 
 const TITLES = {
@@ -42,14 +43,6 @@ const TITLES = {
   "/recover-mfa": "Recover Account",
 } as const
 
-const PAGE_PERMISSIONS: Partial<Record<AppRoute, string>> = {
-  "/users": "users.read",
-  "/access-control": "accessControl.read",
-  "/audit-logs": "audit.read",
-  "/files": "files.read",
-  "/keys": "admin.access",
-}
-
 const PUBLIC_ROUTES = [
   "/", "/signout", "/forgot-password", "/reset-password", "/recover-mfa",
 ]
@@ -61,7 +54,7 @@ function isPublicRoute(route: AppRoute) {
 function AppRoutes() {
   const { route, navigate } = useAppRoute()
   const { status, validateSession } = useAuth()
-  const canPage = useCan(PAGE_PERMISSIONS[route] ?? "admin.access")
+  const { canRoute } = useRouteAccess()
 
   useEffect(() => {
     if (status === "in" && route === "/") {
@@ -90,37 +83,27 @@ function AppRoutes() {
   if (route === "/recover-mfa") return <RecoverMfaPage onBack={() => navigate("/")} onRecovered={() => navigate("/")} />
 
   let content
-  if (!isRouteEnabled(route) || !canPage) {
+  if (!isRouteEnabled(route) || !canRoute(route)) {
     content = <ForbiddenPage onBack={() => navigate("/dashboard")} />
   } else if (route === "/users") {
     content = (
-      <RequirePermission permission="admin.access">
-        <UsersPage />
-      </RequirePermission>
+      <UsersPage />
     )
   } else if (route === "/access-control") {
     content = (
-      <RequirePermission permission="admin.access">
-        <AccessControlPage />
-      </RequirePermission>
+      <AccessControlPage />
     )
   } else if (route === "/audit-logs") {
     content = (
-      <RequirePermission permission="admin.access">
-        <AuditLogsPage />
-      </RequirePermission>
+      <AuditLogsPage />
     )
   } else if (route === "/files") {
     content = (
-      <RequirePermission permission="admin.access">
-        <FilesPage />
-      </RequirePermission>
+      <FilesPage />
     )
   } else if (route === "/keys") {
     content = (
-      <RequirePermission permission="admin.access">
-        <ApiKeysPage />
-      </RequirePermission>
+      <ApiKeysPage />
     )
   } else if (route === "/settings") {
     content = (
@@ -146,14 +129,19 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <WorkspaceProvider teams={sidebarConfig.teams}>
     <ToastProvider>
       <TooltipProvider>
         <AuthProvider>
-          <AppRoutes />
+          <RouteAccessProvider
+            permissions={ROUTE_PERMISSIONS}
+            publicPaths={PUBLIC_PATHS}
+          >
+            <WorkspaceProvider teams={sidebarConfig.teams}>
+              <AppRoutes />
+            </WorkspaceProvider>
+          </RouteAccessProvider>
         </AuthProvider>
       </TooltipProvider>
     </ToastProvider>
-    </WorkspaceProvider>
   )
 }

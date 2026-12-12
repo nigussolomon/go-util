@@ -91,6 +91,11 @@ func (s *Service) JWTMiddleware() gin.HandlerFunc {
 			SessionID:  claims.Sid,
 			Raw:        user,
 		}
+		if !s.portalAllowed(c, user) {
+			c.Error(goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil))
+			c.Abort()
+			return
+		}
 		authUser.Permissions = s.ResolvePermissions(authUser)
 		SetCurrentUser(c, authUser)
 		c.Next()

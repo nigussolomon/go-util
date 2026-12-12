@@ -1,5 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react"
 
+import { isRouteAllowed } from "@workspace/auth"
+
 export type AppRoute =
   | "/"
   | "/dashboard"
@@ -42,6 +44,7 @@ export function useAppRoute() {
   )
   const navigate = useCallback((next: AppRoute, replace = false) => {
     if (current === next) return
+    if (!isRouteAllowed(next)) return
     if (window.location.pathname !== next) {
       if (replace) window.history.replaceState({}, "", next)
       else window.history.pushState({}, "", next)

@@ -32,7 +32,10 @@ export type PortalConfig = {
   name: string
   url: string
   workspaces: Array<{ id: string; name: string; description: string; plan: string; logo: string; logoUrl: string | null; accentColor: string }>
-  navigation: Array<{ label: string; items: Array<{ title: string; url: string; icon: string }> }>
+  navigation: Array<{
+    label: string
+    items: Array<{ title: string; url: string; icon: string; permission?: string; workspaces?: string[] }>
+  }>
 }
 
 export const clientConfig = rawConfig as ClientConfig

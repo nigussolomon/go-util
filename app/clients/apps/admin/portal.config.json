@@ -62,7 +62,8 @@
           "icon": "UserIcon",
           "workspaces": [
             "acme-admin"
-          ]
+          ],
+          "permission": "users.read"
         },
         {
           "title": "Access Control",
@@ -70,7 +71,8 @@
           "icon": "Shield01Icon",
           "workspaces": [
             "acme-admin"
-          ]
+          ],
+          "permission": "accessControl.read"
         },
         {
           "title": "Audit Log",
@@ -78,7 +80,8 @@
           "icon": "HistoryIcon",
           "workspaces": [
             "acme-admin"
-          ]
+          ],
+          "permission": "audit.read"
         },
         {
           "title": "Files",
@@ -86,7 +89,8 @@
           "icon": "File01Icon",
           "workspaces": [
             "acme-admin"
-          ]
+          ],
+          "permission": "files.read"
         },
         {
           "title": "API Keys",
@@ -94,7 +98,8 @@
           "icon": "Key01Icon",
           "workspaces": [
             "acme-admin"
-          ]
+          ],
+          "permission": "admin.access"
         }
       ]
     },

@@ -92,6 +92,10 @@ func (s *Service) handleGoogleCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=link_failed"))
 		return
 	}
+	if !s.portalAllowed(c, user) {
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=portal_denied"))
+		return
+	}
 	s.setAuditUser(c, user)
 	tokens, err := s.issueTokens(user)
 	if err != nil {

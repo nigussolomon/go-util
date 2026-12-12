@@ -341,6 +341,17 @@ Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
 the admin app filters its picker to user-role portals, and the server rejects
 mismatched role/portal pairs.
 
+### Portal access (role-scoped portals)
+
+Portals are separate apps. Each `portal.config.json` has an `id` that the app
+sends as the `X-Portal-Id` header on every API request (`setPortalId` from
+`@workspace/api`). The API uses that header to restrict sign-in by role type:
+`admin` accepts only `system` roles, `web` accepts only `user` roles, and API
+roles cannot sign in to either portal. A user-role account therefore cannot
+authenticate into the admin portal even if it holds admin-like permissions, and
+a system account cannot sign in to the web portal. Role permissions still
+decide which pages and sidebar items are visible once signed in.
+
 ### Route and sidebar permissions
 
 `@workspace/auth` exports `RouteAccessProvider`, `useRouteAccess`,
@@ -350,6 +361,9 @@ mismatched role/portal pairs.
 the router's `navigate`, so denied in-app navigation is a no-op; `App.tsx`
 renders `ForbiddenPage` for denied deep links; sidebars filter menu items with
 the same `canRoute` check. Add new routes to the map, never as ad-hoc checks.
+Do not wrap pages in `RequirePermission` — that creates a second, conflicting
+permission source. The API permission for a page's endpoints must match the
+route's declared permission (for example `users.read` for `/users`).
 
 ### Attachments
 

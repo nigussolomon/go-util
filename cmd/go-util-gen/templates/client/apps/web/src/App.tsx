@@ -9,14 +9,18 @@ import {
   LoginPage,
   ProtectedRoute,
   RegisterPage,
+  RouteAccessProvider,
   useAuth,
   WorkspaceProvider,
+  ForbiddenPage,
+  useRouteAccess,
 } from "@workspace/auth"
 import { ToastProvider } from "@workspace/ui/components/toaster"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
 import { AppShell } from "./components/app-shell"
 import { webTeams } from "./config/sidebar"
+import { PUBLIC_PATHS, ROUTE_PERMISSIONS } from "./config/route-permissions"
 import { clientConfig } from "./config/client-config"
 import { useAppRoute } from "./router"
 
@@ -33,6 +37,7 @@ const TITLES = {
 
 function Routes() {
   const { route, navigate } = useAppRoute()
+  const { canRoute } = useRouteAccess()
   const { status, logout } = useAuth()
 
   useEffect(() => {
@@ -41,6 +46,10 @@ function Routes() {
     }
     if (status === "in" && (route === "/" || route === "/register")) navigate("/settings", true)
   }, [status, route, logout, navigate])
+
+  if (!canRoute(route)) {
+    return <ForbiddenPage onBack={() => navigate("/")} />
+  }
 
   if (status === "out") {
     if (route === "/forgot-password") return <ForgotPasswordPage onBack={() => navigate("/")} />
@@ -68,14 +77,19 @@ function Routes() {
 
 export function App() {
   return (
-    <WorkspaceProvider teams={webTeams}>
     <ToastProvider>
       <TooltipProvider>
         <AuthProvider>
-          <Routes />
+          <RouteAccessProvider
+            permissions={ROUTE_PERMISSIONS}
+            publicPaths={PUBLIC_PATHS}
+          >
+            <WorkspaceProvider teams={webTeams}>
+              <Routes />
+            </WorkspaceProvider>
+          </RouteAccessProvider>
         </AuthProvider>
       </TooltipProvider>
     </ToastProvider>
-    </WorkspaceProvider>
   )
 }
