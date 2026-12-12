@@ -98,7 +98,7 @@ export function DatePicker({
           {label}
         </span>
       ) : null}
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover modal open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
