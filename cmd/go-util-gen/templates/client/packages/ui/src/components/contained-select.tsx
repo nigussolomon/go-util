@@ -2,8 +2,6 @@
 
 import { useRef, useState } from "react"
 import { cn } from "cn"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Tick01Icon } from "@hugeicons/core-free-icons"
 
 import {
   Command,
@@ -101,19 +99,13 @@ export function ContainedSelect({
                   <CommandItem
                     key={option.value}
                     value={option.label}
+                    data-checked={option.value === value ? "true" : undefined}
                     onSelect={() => {
                       onValueChange(option.value)
                       setOpen(false)
                     }}
                   >
                     {option.label}
-                    {option.value === value ? (
-                      <HugeiconsIcon
-                        icon={Tick01Icon}
-                        strokeWidth={2}
-                        className="ml-auto size-4 shrink-0 text-primary"
-                      />
-                    ) : null}
                   </CommandItem>
                 ))}
               </CommandGroup>
