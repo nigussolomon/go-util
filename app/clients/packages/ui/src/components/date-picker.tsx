@@ -115,7 +115,7 @@ export function DatePicker({
             />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-auto p-0">
+        <PopoverContent align="start" side="bottom" sideOffset={8} className="w-auto p-0">
           <Calendar mode="single" selected={selected} onSelect={select} autoFocus />
           {withTime ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
