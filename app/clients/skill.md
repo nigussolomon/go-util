@@ -341,6 +341,13 @@ Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
 the admin app filters its picker to user-role portals, and the server rejects
 mismatched role/portal pairs.
 
+### Selectors
+
+`@workspace/ui/components/contained-multi-select` is the shared contained
+multi-select: searchable when >8 options, scrollable list, removable chips and
+a right-aligned check. Use it for any multi-value choice (API key roles, etc.).
+Roles carry a `description` shown in role forms, lists and selectors.
+
 ### API key restrictions and audits
 
 API keys accept optional `allowedHosts` (exact hosts or `*.example.com`

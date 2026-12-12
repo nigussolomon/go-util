@@ -34,30 +34,33 @@ func Seed(db *gorm.DB) (SeedResult, error) {
 	}
 	apiPermissions := []string{"files.create", "files.read", "posts.read"}
 
-	adminRole := goauth.Role{Name: "admin", Type: string(goauth.RoleTypeSystem)}
+	adminRole := goauth.Role{Name: "admin", Description: "Full administrative access", Type: string(goauth.RoleTypeSystem)}
 	if err := db.Where(goauth.Role{Name: "admin"}).FirstOrCreate(&adminRole).Error; err != nil {
 		return SeedResult{}, err
 	}
 	// Save the full struct (not Attrs) so permissions converge on every boot even
 	// when the role row already exists; this also honours the jsonb serializer.
+	adminRole.Description = "Full administrative access"
 	adminRole.Permissions = adminPermissions
 	adminRole.Type = string(goauth.RoleTypeSystem)
 	if err := db.Save(&adminRole).Error; err != nil {
 		return SeedResult{}, err
 	}
-	userRole := goauth.Role{Name: "user", Type: string(goauth.RoleTypeUser)}
+	userRole := goauth.Role{Name: "user", Description: "Regular workspace user", Type: string(goauth.RoleTypeUser)}
 	if err := db.Where(goauth.Role{Name: "user"}).FirstOrCreate(&userRole).Error; err != nil {
 		return SeedResult{}, err
 	}
+	userRole.Description = "Regular workspace user"
 	userRole.Permissions = userPermissions
 	userRole.Type = string(goauth.RoleTypeUser)
 	if err := db.Save(&userRole).Error; err != nil {
 		return SeedResult{}, err
 	}
-	apiRole := goauth.Role{Name: "api", Type: string(goauth.RoleTypeAPI)}
+	apiRole := goauth.Role{Name: "api", Description: "Machine access for API keys", Type: string(goauth.RoleTypeAPI)}
 	if err := db.Where(goauth.Role{Name: "api"}).FirstOrCreate(&apiRole).Error; err != nil {
 		return SeedResult{}, err
 	}
+	apiRole.Description = "Machine access for API keys"
 	apiRole.Permissions = apiPermissions
 	apiRole.Type = string(goauth.RoleTypeAPI)
 	if err := db.Save(&apiRole).Error; err != nil {

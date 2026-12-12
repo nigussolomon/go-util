@@ -76,13 +76,13 @@ func (s *Service) CreateRole(name string, permissions []string) (*Role, error) {
 			break
 		}
 	}
-	return s.CreateRoleWithType(name, permissions, string(roleType))
+	return s.CreateRoleWithType(name, permissions, string(roleType), "")
 }
 
 // CreateRoleWithType creates a role scoped to one of the three role types. Only
 // system roles may carry admin.access, so a non-system role never grants access
 // to the admin dashboard even if a caller supplies that permission.
-func (s *Service) CreateRoleWithType(name string, permissions []string, roleType string) (*Role, error) {
+func (s *Service) CreateRoleWithType(name string, permissions []string, roleType, description string) (*Role, error) {
 	var existing Role
 	if err := s.db.Where("name = ?", name).First(&existing).Error; err == nil {
 		return nil, goerror.Keyed(http.StatusConflict, goerror.AuthRoleAlreadyExists, nil)
@@ -95,7 +95,7 @@ func (s *Service) CreateRoleWithType(name string, permissions []string, roleType
 		}
 		scoped = append(scoped, permission)
 	}
-	role := &Role{Name: name, Permissions: scoped, Type: string(kind)}
+	role := &Role{Name: name, Description: description, Permissions: scoped, Type: string(kind)}
 	if err := s.db.Create(role).Error; err != nil {
 		return nil, err
 	}

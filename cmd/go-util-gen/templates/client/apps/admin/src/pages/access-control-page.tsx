@@ -138,8 +138,17 @@ export function AccessControlPage() {
     {
       key: "name",
       header: "Role",
-      value: (row) => row.name,
-      render: (row) => <span className="font-medium">{row.name}</span>,
+      value: (row) => `${row.name} ${row.description ?? ""}`,
+      render: (row) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="font-medium">{row.name}</span>
+          {row.description ? (
+            <span className="truncate text-xs text-muted-foreground">
+              {row.description}
+            </span>
+          ) : null}
+        </span>
+      ),
     },
     {
       key: "type",

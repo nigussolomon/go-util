@@ -13,9 +13,9 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PlusSignIcon, TrashIcon } from "@hugeicons/core-free-icons"
 import { Can } from "@workspace/auth"
 import { Button } from "@workspace/ui/components/button"
-import { Checkbox } from "@workspace/ui/components/checkbox"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
+import { ContainedMultiSelect } from "@workspace/ui/components/contained-multi-select"
 import { DatePicker } from "@workspace/ui/components/date-picker"
 import {
   DataTable,
@@ -246,26 +246,17 @@ export function ApiKeysPage() {
                 onChange={(event) => setAllowedHosts(event.target.value)}
                 placeholder="example.com, *.example.org"
               />
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-muted-foreground">Roles</p>
-                <div className="max-h-40 space-y-2 overflow-y-auto">
-                  {availableRoles.map((role) => (
-                    <label key={role.id} className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={roleIds.includes(role.id)}
-                        onCheckedChange={(checked) =>
-                          setRoleIds((current) =>
-                            checked
-                              ? [...current, role.id]
-                              : current.filter((id) => id !== role.id),
-                          )
-                        }
-                      />
-                      {role.name}
-                    </label>
-                  ))}
-                </div>
-              </div>
+              <ContainedMultiSelect
+                label="Roles"
+                placeholder="Select API roles"
+                value={roleIds.map(String)}
+                onValueChange={(values) => setRoleIds(values.map(Number))}
+                options={availableRoles.map((role) => ({
+                  value: String(role.id),
+                  label: role.name,
+                  description: role.description,
+                }))}
+              />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
                   Cancel

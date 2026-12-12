@@ -22,6 +22,7 @@ export type UserListResponse = {
 export type Role = {
   id: number
   name: string
+  description?: string
   permissions?: string[]
   type?: "system" | "user" | "api"
 }
@@ -184,7 +185,7 @@ export const adminEndpoints = api.injectEndpoints({
       }),
       invalidatesTags: ["User", "Audit"],
     }),
-    createRole: builder.mutation<unknown, { name: string; permissions?: string[]; type?: string }>({
+    createRole: builder.mutation<unknown, { name: string; permissions?: string[]; type?: string; description?: string }>({
       query: (body) => ({ url: "/auth/roles", method: "POST", body }),
       invalidatesTags: ["Role", "Permission", "Audit"],
     }),

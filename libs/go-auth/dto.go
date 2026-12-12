@@ -38,6 +38,7 @@ type CreateRoleDTO struct {
 	Name        string   `json:"name" validate:"required" example:"auditor"`
 	Permissions []string `json:"permissions" example:"posts.read,posts.create"`
 	Type        string   `json:"type" example:"user" enums:"system,user,api"`
+	Description string   `json:"description" example:"Read-only auditor"`
 }
 
 // RolePermissionsDTO is the request body for assigning/removing role permissions.

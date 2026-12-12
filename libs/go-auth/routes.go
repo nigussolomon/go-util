@@ -592,7 +592,7 @@ func (s *Service) handleCreateRole(c *gin.Context) {
 		return
 	}
 	dto := rawDTO.(*CreateRoleDTO)
-	role, err := s.CreateRoleWithType(dto.Name, dto.Permissions, dto.Type)
+	role, err := s.CreateRoleWithType(dto.Name, dto.Permissions, dto.Type, dto.Description)
 	if err != nil {
 		s.emitManagementAudit(c, "role.create", "role", "", false, nil)
 		abortError(c, err)

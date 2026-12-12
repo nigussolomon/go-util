@@ -31,6 +31,7 @@ func NormalizeRoleType(value string) RoleType {
 type Role struct {
 	ID          uint     `gorm:"primaryKey" json:"id"`
 	Name        string   `gorm:"uniqueIndex" json:"name"`
+	Description string   `json:"description"`
 	Permissions []string `gorm:"type:jsonb;serializer:json" json:"permissions"`
 	Type        string   `gorm:"index;default:user" json:"type"`
 }

@@ -27,6 +27,7 @@ export function RoleFormDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const [name, setName] = useState("")
+  const [description, setDescription] = useState("")
   const [roleType, setRoleType] = useState("user")
   const [permissions, setPermissions] = useState<string[]>([])
   const [error, setError] = useState("")
@@ -39,6 +40,7 @@ export function RoleFormDialog({
   useEffect(() => {
     if (!open) return
     setName("")
+    setDescription("")
     setRoleType("user")
     setPermissions([])
     setError("")
@@ -50,7 +52,7 @@ export function RoleFormDialog({
     setBusy(true)
     setError("")
     setFieldErrors({})
-    const payload = createRoleSchema.safeParse({ name, permissions, type: roleType })
+    const payload = createRoleSchema.safeParse({ name, permissions, type: roleType, description })
     if (!payload.success) {
       setFieldErrors(payload.error.flatten().fieldErrors as Record<string, string[]>)
       setBusy(false)
@@ -89,6 +91,13 @@ export function RoleFormDialog({
               <p className="text-xs text-destructive">{fieldErrors.name[0]}</p>
             ) : null}
           </div>
+          <ContainedField
+            id="role-description"
+            label="Description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="What this role is for"
+          />
           <ContainedSelect
             label="Role type"
             value={roleType}
