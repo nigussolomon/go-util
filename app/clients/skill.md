@@ -341,6 +341,16 @@ Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
 the admin app filters its picker to user-role portals, and the server rejects
 mismatched role/portal pairs.
 
+### Route and sidebar permissions
+
+`@workspace/auth` exports `RouteAccessProvider`, `useRouteAccess`,
+`isRouteAllowed` and `setRouteGuard`. Each app defines `ROUTE_PERMISSIONS` and
+`PUBLIC_PATHS` in `src/config/route-permissions.ts` (permissions come from
+`portal.config.json` nav items). The provider installs a global guard used by
+the router's `navigate`, so denied in-app navigation is a no-op; `App.tsx`
+renders `ForbiddenPage` for denied deep links; sidebars filter menu items with
+the same `canRoute` check. Add new routes to the map, never as ad-hoc checks.
+
 ### Attachments
 
 `go-file` owns a generic `attachments` table linking confirmed files to any

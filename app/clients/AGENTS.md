@@ -15,6 +15,8 @@ Read the companion docs before making changes:
 - Apps must import `@workspace/api` for every server integration. **Never call
   `fetch` directly in an app** — add an RTK Query endpoint slice instead.
 - Apps must import `@workspace/auth` for auth state, login, logout and RBAC.
+  Use `RouteAccessProvider` / `useRouteAccess` for route and sidebar gating;
+  add every new route and menu item to `src/config/route-permissions.ts`.
 - Sessions are httpOnly cookies. Never store tokens in JS or `localStorage`.
 - Zod schemas in `packages/schemas` mirror generated DTOs; do not hand-edit them.
 - The Vite dev proxy targets `VITE_API_TARGET`; never hardcode a backend origin.

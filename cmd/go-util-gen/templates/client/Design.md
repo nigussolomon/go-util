@@ -95,6 +95,12 @@ the full function table and signatures.
 
 ## Routing and shell
 
+Every route and sidebar item is permission-gated through one registry:
+`src/config/route-permissions.ts` (derived from `portal.config.json`) +
+`RouteAccessProvider` from `@workspace/auth`. The router blocks denied
+navigation, pages render `ForbiddenPage`, and sidebars hide items the user
+cannot open. Do not add per-page ad-hoc permission checks.
+
 - `useAppRoute()` is a module-level store. Navigation must call `navigate()`;
   never use a plain `<a href>` for app routes — that causes a full reload.
 - `AppShell` (SidebarProvider + header + breadcrumb) is mounted **once** in
