@@ -119,7 +119,6 @@ export function DatePicker({
           <Calendar mode="single" selected={selected} onSelect={select} autoFocus />
           {withTime ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
-              <span className="text-sm text-muted-foreground">Time</span>
               <div className="flex items-center gap-1.5">
                 <Select
                   value={String(time.hour)}

@@ -7,6 +7,13 @@ import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
 
 import { cn } from "cn"
 import { buttonVariants, Button } from "@workspace/ui/components/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 
 function Calendar({
   className,
@@ -65,7 +72,7 @@ function Calendar({
           "size-8 cursor-pointer rounded-lg p-0 font-normal outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-selected:bg-primary data-selected:text-primary-foreground",
           defaultClassNames.day_button,
         ),
-        selected: cn("rounded-lg", defaultClassNames.selected),
+        selected: cn("rounded-lg text-sm! font-medium!", defaultClassNames.selected),
         today: cn("rounded-lg bg-accent text-accent-foreground", defaultClassNames.today),
         outside: cn("text-muted-foreground opacity-50", defaultClassNames.outside),
         disabled: cn("text-muted-foreground opacity-50", defaultClassNames.disabled),
@@ -80,6 +87,33 @@ function Calendar({
             className="size-4"
             {...props}
           />
+        ),
+        Dropdown: ({ options = [], value, onChange, ...props }) => (
+          <Select
+            value={String(value)}
+            onValueChange={(next) =>
+              onChange?.({ target: { value: next } } as React.ChangeEvent<HTMLSelectElement>)
+            }
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label={(props as { "aria-label"?: string })["aria-label"]}
+              className="h-7 w-auto rounded-lg border border-border bg-background px-2 text-sm"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={String(option.value)}
+                  disabled={option.disabled}
+                >
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ),
         ...components,
       }}

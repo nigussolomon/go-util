@@ -148,3 +148,21 @@
     border-radius: var(--radius);
     }
 }
+
+/* Align react-day-picker with the shared design system. */
+.rdp-root {
+  --rdp-day_button-border-radius: var(--radius);
+  --rdp-day_button-height: 2rem;
+  --rdp-day_button-width: 2rem;
+  --rdp-day-height: 2rem;
+  --rdp-day-width: 2rem;
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: var(--primary);
+  --rdp-today-color: var(--primary);
+  font-family: inherit;
+  font-size: 0.875rem;
+}
+.rdp-root .rdp-selected {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
