@@ -43,7 +43,7 @@ export function FileUpload({
   maxSizeMB?: number
   multiple?: boolean
   folder?: string
-  onUploaded?: () => void
+  onUploaded?: (fileId: string) => void
 }) {
   const [items, setItems] = React.useState<UploadItem[]>([])
   const [dragging, setDragging] = React.useState(false)
@@ -89,7 +89,7 @@ export function FileUpload({
         update(id, { status: "confirming", progress: 100 })
         await confirmUpload({ fileId: ticket.fileId, key: ticket.key }).unwrap()
         update(id, { status: "done" })
-        onUploaded?.()
+        onUploaded?.(ticket.fileId)
       } catch (error) {
         update(id, {
           status: "error",

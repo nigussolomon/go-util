@@ -38,6 +38,23 @@ type ConfirmUploadDTO struct {
 	Key    string `json:"key" validate:"required" example:"uploads/avatar.png"`
 }
 
+type AttachFileDTO struct {
+	EntityType string `json:"entityType" validate:"required" example:"business"`
+	EntityID   string `json:"entityId" validate:"required" example:"42"`
+	FileID     string `json:"fileId" validate:"required" example:"9f1c2e3a"`
+	Kind       string `json:"kind,omitempty" example:"document"`
+}
+
+type AttachmentView struct {
+	ID         string `json:"id"`
+	EntityType string `json:"entityType"`
+	EntityID   string `json:"entityId"`
+	FileID     string `json:"fileId"`
+	Kind       string `json:"kind,omitempty"`
+	File       *File  `json:"file,omitempty"`
+	CreatedAt  string `json:"createdAt"`
+}
+
 type UpdateFileDTO struct {
 	Description *string `json:"description,omitempty" example:"Profile picture"`
 	Tags        *string `json:"tags,omitempty" example:"avatar,profile"`
@@ -508,4 +525,90 @@ func (s *Service) VerifyFile(c *gin.Context, fileID string) (bool, string, error
 		return false, "", err
 	}
 	return checksumHex(object) == file.Checksum, file.Checksum, nil
+}
+
+// Attach links a confirmed file to an entity. Only the file owner (or an
+// ownership bypass) may attach it.
+func (s *Service) Attach(c *gin.Context, dto AttachFileDTO) (*AttachmentView, error) {
+	user := s.currentUser(c)
+	if user == nil {
+		return nil, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+	}
+	dto.EntityType = strings.TrimSpace(dto.EntityType)
+	dto.EntityID = strings.TrimSpace(dto.EntityID)
+	dto.FileID = strings.TrimSpace(dto.FileID)
+	if dto.EntityType == "" || dto.EntityID == "" || dto.FileID == "" {
+		return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+	}
+	var file File
+	if err := s.dbWithContext(c).Where("id = ? AND status = ?", dto.FileID, StatusConfirmed).First(&file).Error; err != nil {
+		return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+	}
+	if !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
+		return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+	}
+	attachment := Attachment{
+		ID: newUUID(), EntityType: dto.EntityType, EntityID: dto.EntityID,
+		FileID: dto.FileID, Kind: strings.TrimSpace(dto.Kind), CreatedAt: time.Now().UTC(),
+	}
+	if err := s.dbWithContext(c).Create(&attachment).Error; err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return nil, goerror.Keyed(http.StatusConflict, goerror.ValidationFailed, nil)
+		}
+		return nil, err
+	}
+	return &AttachmentView{
+		ID: attachment.ID, EntityType: attachment.EntityType, EntityID: attachment.EntityID,
+		FileID: attachment.FileID, Kind: attachment.Kind,
+		CreatedAt: attachment.CreatedAt.Format(time.RFC3339),
+	}, nil
+}
+
+// ListAttachments returns attachments for an entity with their file metadata.
+func (s *Service) ListAttachments(c *gin.Context, entityType, entityID string) ([]AttachmentView, error) {
+	var rows []Attachment
+	if err := s.dbWithContext(c).Where("entity_type = ? AND entity_id = ?", entityType, entityID).
+		Order("created_at ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	result := []AttachmentView{}
+	for _, row := range rows {
+		view := AttachmentView{
+			ID: row.ID, EntityType: row.EntityType, EntityID: row.EntityID,
+			FileID: row.FileID, Kind: row.Kind,
+			CreatedAt: row.CreatedAt.Format(time.RFC3339),
+		}
+		var file File
+		if s.dbWithContext(c).Where("id = ?", row.FileID).First(&file).Error == nil {
+			view.File = &file
+		}
+		result = append(result, view)
+	}
+	return result, nil
+}
+
+// Detach removes an attachment after checking file ownership.
+func (s *Service) Detach(c *gin.Context, attachmentID string) error {
+	user := s.currentUser(c)
+	if user == nil {
+		return goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+	}
+	var attachment Attachment
+	if err := s.dbWithContext(c).Where("id = ?", attachmentID).First(&attachment).Error; err != nil {
+		return goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+	}
+	var file File
+	if err := s.dbWithContext(c).Where("id = ?", attachment.FileID).First(&file).Error; err != nil {
+		return err
+	}
+	if !s.isOwnershipBypass(user) && fmt.Sprint(user.ID) != file.UserID {
+		return goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+	}
+	return s.dbWithContext(c).Delete(&attachment).Error
+}
+
+// DetachAll removes every attachment for an entity (used when it is deleted).
+func (s *Service) DetachAll(c *gin.Context, entityType, entityID string) error {
+	return s.dbWithContext(c).Where("entity_type = ? AND entity_id = ?", entityType, entityID).
+		Delete(&Attachment{}).Error
 }

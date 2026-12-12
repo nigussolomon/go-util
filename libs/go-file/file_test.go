@@ -457,3 +457,35 @@ func TestChecksumVerification(t *testing.T) {
 		t.Fatalf("tampered file should fail: valid=%v err=%v", valid, err)
 	}
 }
+
+func TestAttachments(t *testing.T) {
+	service, _ := testService(t)
+	file := File{
+		ID: "f2", Key: "objects/f2", Status: StatusConfirmed,
+		UserID: "7", OriginalName: "report.pdf",
+	}
+	if err := service.db.Create(&file).Error; err != nil {
+		t.Fatal(err)
+	}
+	c := uploadContext("{}")
+
+	view, err := service.Attach(c, AttachFileDTO{
+		EntityType: "business", EntityID: "42", FileID: file.ID,
+	})
+	if err != nil || view == nil || view.FileID != file.ID {
+		t.Fatalf("attach failed: view=%+v err=%v", view, err)
+	}
+
+	items, err := service.ListAttachments(c, "business", "42")
+	if err != nil || len(items) != 1 || items[0].File == nil {
+		t.Fatalf("list failed: items=%+v err=%v", items, err)
+	}
+
+	if err := service.Detach(c, view.ID); err != nil {
+		t.Fatal(err)
+	}
+	items, err = service.ListAttachments(c, "business", "42")
+	if err != nil || len(items) != 0 {
+		t.Fatalf("detach failed: items=%+v err=%v", items, err)
+	}
+}

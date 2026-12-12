@@ -34,6 +34,9 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	group.POST("/confirm", authorize(permissions.Upload), s.handleConfirmUpload)
 	group.GET("", authorize(permissions.List), s.handleList)
 	group.GET("/mine", authorize(permissions.List), s.handleListMine)
+	group.POST("/attachments", authorize(permissions.Upload), s.handleAttachFile)
+	group.GET("/attachments", authorize(permissions.List), s.handleListAttachments)
+	group.DELETE("/attachments/:id", authorize(permissions.Remove), s.handleDetachFile)
 	group.GET("/:id/download", authorize(permissions.Download), s.handleDownloadURL)
 	group.GET("/:id/verify", authorize(permissions.Download), s.handleVerifyFile)
 	group.GET("/:id", authorize(permissions.Download), s.handleGetFile)
@@ -309,4 +312,40 @@ func (s *Service) handleVerifyFile(c *gin.Context) {
 	respondFile(c, http.StatusOK, "File verification complete", map[string]any{
 		"valid": valid, "checksum": checksum,
 	}, nil)
+}
+
+func (s *Service) handleAttachFile(c *gin.Context) {
+	var dto AttachFileDTO
+	body, err := readBody(c, s.opts.MaxBodyBytes)
+	if err != nil || json.Unmarshal(body, &dto) != nil {
+		c.Error(badRequest())
+		c.Abort()
+		return
+	}
+	attachment, err := s.Attach(c, dto)
+	if err != nil {
+		c.Error(err)
+		c.Abort()
+		return
+	}
+	respondFile(c, http.StatusCreated, "File attached", attachment, nil)
+}
+
+func (s *Service) handleListAttachments(c *gin.Context) {
+	items, err := s.ListAttachments(c, c.Query("entityType"), c.Query("entityId"))
+	if err != nil {
+		c.Error(err)
+		c.Abort()
+		return
+	}
+	respondFile(c, http.StatusOK, "Attachments fetched", items, nil)
+}
+
+func (s *Service) handleDetachFile(c *gin.Context) {
+	if err := s.Detach(c, c.Param("id")); err != nil {
+		c.Error(err)
+		c.Abort()
+		return
+	}
+	respondFile(c, http.StatusOK, "Attachment removed", nil, nil)
 }

@@ -34,7 +34,20 @@ type File struct {
 
 func (File) TableName() string { return "files" }
 
-func Migrate(db *gorm.DB) error { return db.AutoMigrate(&File{}) }
+// Attachment links a confirmed file to a business entity. It is generic so the
+// same mechanism works for any domain model without changing the file store.
+type Attachment struct {
+	ID         string    `gorm:"primaryKey;size:36" json:"id"`
+	EntityType string    `gorm:"index;uniqueIndex:idx_attachment" json:"entityType"`
+	EntityID   string    `gorm:"uniqueIndex:idx_attachment" json:"entityId"`
+	FileID     string    `gorm:"index;uniqueIndex:idx_attachment" json:"fileId"`
+	Kind       string    `json:"kind,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+func (Attachment) TableName() string { return "attachments" }
+
+func Migrate(db *gorm.DB) error { return db.AutoMigrate(&File{}, &Attachment{}) }
 
 var unsafeNameRE = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 

@@ -29,6 +29,25 @@ export type StoredFile = {
   createdAt?: string
 }
 
+
+export type Attachment = {
+  id: string
+  entityType: string
+  entityId: string
+  fileId: string
+  kind?: string
+  file?: StoredFile
+  createdAt: string
+}
+
+export type AttachmentList = { data?: Attachment[] }
+export type AttachFileInput = {
+  entityType: string
+  entityId: string
+  fileId: string
+  kind?: string
+}
+
 export type FileListResponse = {
   data?: StoredFile[]
   meta?: { page?: number; limit?: number; total?: number; totalPages?: number }
@@ -45,6 +64,22 @@ export const fileEndpoints = api.injectEndpoints({
     }),
     confirmUpload: builder.mutation<unknown, { fileId: string; key: string }>({
       query: (body) => ({ url: "/files/confirm", method: "POST", body }),
+      invalidatesTags: ["File", "Audit"],
+    }),
+
+    listAttachments: builder.query<AttachmentList, { entityType: string; entityId: string }>({
+      query: ({ entityType, entityId }) => ({
+        url: "/files/attachments",
+        params: { entityType, entityId },
+      }),
+      providesTags: ["File"],
+    }),
+    attachFile: builder.mutation<{ data?: Attachment }, AttachFileInput>({
+      query: (body) => ({ url: "/files/attachments", method: "POST", body }),
+      invalidatesTags: ["File", "Audit"],
+    }),
+    detachFile: builder.mutation<unknown, string>({
+      query: (id) => ({ url: `/files/attachments/${id}`, method: "DELETE" }),
       invalidatesTags: ["File", "Audit"],
     }),
     getFiles: builder.query<FileListResponse, { page?: number; limit?: number } | void>({
@@ -74,6 +109,9 @@ export const fileEndpoints = api.injectEndpoints({
 })
 
 export const {
+  useListAttachmentsQuery,
+  useAttachFileMutation,
+  useDetachFileMutation,
   useRequestUploadMutation,
   useConfirmUploadMutation,
   useGetFilesQuery,

@@ -341,6 +341,16 @@ Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
 the admin app filters its picker to user-role portals, and the server rejects
 mismatched role/portal pairs.
 
+### Attachments
+
+`go-file` owns a generic `attachments` table linking confirmed files to any
+entity (`entityType`, `entityId`, optional `kind`). Endpoints:
+`POST /files/attachments`, `GET /files/attachments?entityType=&entityId=`,
+`DELETE /files/attachments/:id`, and `DELETE /files/:id` for cleanup.
+Ownership is checked; duplicates are rejected. Client-side, use
+`AttachmentManager` from `@workspace/auth` with an entity type and id — it
+uploads via `FileUpload`, attaches, lists, downloads and detaches.
+
 ### File integrity
 
 Uploads compute a SHA-256 digest in the browser and send it with the upload
