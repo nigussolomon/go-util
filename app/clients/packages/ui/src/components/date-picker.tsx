@@ -1,17 +1,40 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { cn } from "cn"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Calendar03Icon } from "@hugeicons/core-free-icons"
 
-import { formatDate, formatDateTime } from "@workspace/ui/lib/format"
+import { Button } from "./button"
 import { Calendar } from "./calendar"
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "./popover"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./select"
+
+type TimeValue = { hour: number; minute: number; period: "AM" | "PM" }
+
+function parseTime(value?: string): TimeValue {
+  if (!value) return { hour: 9, minute: 0, period: "AM" }
+  const date = new Date(value)
+  const hours = date.getHours()
+  return {
+    hour: hours % 12 || 12,
+    minute: date.getMinutes(),
+    period: hours >= 12 ? "PM" : "AM",
+  }
+}
+
+const HOURS = Array.from({ length: 12 }, (_, index) => index + 1)
+const MINUTES = Array.from({ length: 60 }, (_, index) => index)
 
 export function DatePicker({
   label,
@@ -30,37 +53,38 @@ export function DatePicker({
 }) {
   const [open, setOpen] = useState(false)
   const selected = value ? new Date(value) : undefined
-  const initialTime = selected
-    ? `${String(selected.getHours()).padStart(2, "0")}:${String(selected.getMinutes()).padStart(2, "0")}`
-    : "09:00"
-  const [time, setTime] = useState(initialTime)
+  const [time, setTime] = useState<TimeValue>(() => parseTime(value))
+
+  useEffect(() => {
+    setTime(parseTime(value))
+  }, [value])
+
+  function combine(date: Date, next: TimeValue) {
+    const hours = next.hour % 12 + (next.period === "PM" ? 12 : 0)
+    date.setHours(hours, next.minute, 0, 0)
+    return date
+  }
 
   function select(next?: Date) {
     if (!next) return
-    if (withTime) {
-      const [hours, minutes] = time.split(":").map(Number)
-      next.setHours(hours || 0, minutes || 0, 0, 0)
-    } else {
-      next.setHours(0, 0, 0, 0)
-    }
-    onChange(next.toISOString())
+    const result = withTime ? combine(next, time) : next
+    if (!withTime) result.setHours(0, 0, 0, 0)
+    onChange(result.toISOString())
     if (!withTime) setOpen(false)
   }
 
-  function changeTime(next: string) {
+  function changeTime(next: TimeValue) {
     setTime(next)
-    if (selected && withTime) {
-      const [hours, minutes] = next.split(":").map(Number)
-      const updated = new Date(selected)
-      updated.setHours(hours || 0, minutes || 0, 0, 0)
-      onChange(updated.toISOString())
-    }
+    if (selected) onChange(combine(new Date(selected), next).toISOString())
   }
 
   const display = value
-    ? withTime
-      ? formatDateTime(value)
-      : formatDate(value)
+    ? new Date(value).toLocaleString(
+        undefined,
+        withTime
+          ? { dateStyle: "medium", timeStyle: "short" }
+          : { dateStyle: "medium" },
+      )
     : placeholder
 
   return (
@@ -94,14 +118,55 @@ export function DatePicker({
         <PopoverContent align="start" className="w-auto p-0">
           <Calendar mode="single" selected={selected} onSelect={select} autoFocus />
           {withTime ? (
-            <div className="flex items-center justify-between gap-3 border-t border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
               <span className="text-sm text-muted-foreground">Time</span>
-              <input
-                type="time"
-                value={time}
-                onChange={(event) => changeTime(event.target.value)}
-                className="h-8 rounded-lg border border-border bg-background px-2 text-sm outline-none"
-              />
+              <div className="flex items-center gap-1.5">
+                <Select
+                  value={String(time.hour)}
+                  onValueChange={(hour) => changeTime({ ...time, hour: Number(hour) })}
+                >
+                  <SelectTrigger size="sm" className="w-16 rounded-lg border border-border bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {HOURS.map((hour) => (
+                      <SelectItem key={hour} value={String(hour)}>
+                        {hour}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <span className="text-sm text-muted-foreground">:</span>
+                <Select
+                  value={String(time.minute).padStart(2, "0")}
+                  onValueChange={(minute) => changeTime({ ...time, minute: Number(minute) })}
+                >
+                  <SelectTrigger size="sm" className="w-16 rounded-lg border border-border bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MINUTES.map((minute) => (
+                      <SelectItem key={minute} value={String(minute).padStart(2, "0")}>
+                        {String(minute).padStart(2, "0")}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="flex items-center rounded-lg border border-border p-0.5">
+                  {(["AM", "PM"] as const).map((period) => (
+                    <Button
+                      key={period}
+                      type="button"
+                      size="sm"
+                      variant={time.period === period ? "default" : "ghost"}
+                      className="h-7 px-2"
+                      onClick={() => changeTime({ ...time, period })}
+                    >
+                      {period}
+                    </Button>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : null}
         </PopoverContent>

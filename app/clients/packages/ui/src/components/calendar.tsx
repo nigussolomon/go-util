@@ -12,7 +12,7 @@ function Calendar({
   className,
   classNames,
   showOutsideDays = true,
-  captionLayout = "label",
+  captionLayout = "dropdown",
   buttonVariant = "ghost",
   formatters,
   components,
@@ -37,6 +37,8 @@ function Calendar({
           "font-medium select-none",
           defaultClassNames.caption_label,
         ),
+        dropdown: cn("flex items-center gap-1 text-sm font-medium", defaultClassNames.dropdown),
+        dropdown_root: cn("relative rounded-lg border border-border", defaultClassNames.dropdown_root),
         nav: cn("flex items-center gap-1 absolute inset-x-0 top-0", defaultClassNames.nav),
         button_previous: cn(
           buttonVariants({ variant: buttonVariant, size: "icon-sm" }),
