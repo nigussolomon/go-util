@@ -2,6 +2,8 @@ package gofile
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,6 +30,7 @@ type RequestUploadDTO struct {
 	FileName string `json:"fileName" validate:"required" example:"avatar.png"`
 	MimeType string `json:"mimeType" validate:"required" example:"image/png"`
 	Folder   string `json:"folder,omitempty" example:"uploads"`
+	Checksum string `json:"checksum,omitempty" example:"sha256-hex"`
 }
 
 type ConfirmUploadDTO struct {
@@ -181,6 +184,7 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 		ID: newUUID(), OriginalName: dto.FileName, StoredName: storedName,
 		MimeType: normalizeMime(dto.MimeType), Bucket: s.s3.Bucket(), Key: key,
 		URL: s.publicURL(key), UserID: userID, Status: StatusPending,
+		Checksum:  normalizeChecksum(dto.Checksum),
 		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	if err := s.dbWithContext(c).Create(file).Error; err != nil {
@@ -223,6 +227,18 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	}
 	if !exists {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileUploadNotConfirmed, nil)
+	}
+	if file.Checksum != "" {
+		object, err := s.s3.GetObject(ctx, file.Key)
+		if err != nil {
+			return nil, err
+		}
+		if file.Checksum != checksumHex(object) {
+			_ = s.s3.DeleteObject(ctx, file.Key)
+			_ = db.Delete(&file).Error
+			return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileChecksumMismatch, nil)
+		}
+		file.ChecksumVerified = true
 	}
 
 	file.Size = size
@@ -456,4 +472,40 @@ func (s *Service) isOwnershipBypass(user *OwnershipUser) bool {
 		}
 	}
 	return false
+}
+
+// normalizeChecksum accepts only a 64-character SHA-256 hex digest.
+func normalizeChecksum(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if len(value) != 64 {
+		return ""
+	}
+	for _, r := range value {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+			return ""
+		}
+	}
+	return value
+}
+
+func checksumHex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// VerifyFile re-hashes the stored object and compares it with the recorded
+// checksum. Files without a checksum cannot be verified.
+func (s *Service) VerifyFile(c *gin.Context, fileID string) (bool, string, error) {
+	file, err := s.GetFile(c, fileID)
+	if err != nil {
+		return false, "", err
+	}
+	if file.Checksum == "" {
+		return false, "", goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+	}
+	object, err := s.s3.GetObject(requestContext(c), file.Key)
+	if err != nil {
+		return false, "", err
+	}
+	return checksumHex(object) == file.Checksum, file.Checksum, nil
 }

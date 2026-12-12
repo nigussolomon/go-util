@@ -19,6 +19,7 @@ import (
 
 type fakeStore struct {
 	objects   map[string]bool
+	contents  map[string][]byte
 	sizes     map[string]int64
 	deleted   []string
 	infoErr   error
@@ -57,6 +58,9 @@ func (f *fakeStore) ObjectInfo(_ context.Context, key string) (bool, int64, erro
 	}
 	return true, 0, nil
 }
+func (f *fakeStore) GetObject(_ context.Context, key string) ([]byte, error) {
+	return f.contents[key], nil
+}
 func (f *fakeStore) Bucket() string    { return "test-bucket" }
 func (f *fakeStore) PublicURL() string { return "https://storage.test" }
 
@@ -72,7 +76,7 @@ func testService(t *testing.T) (*Service, *fakeStore) {
 	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	store := &fakeStore{objects: map[string]bool{}, sizes: map[string]int64{}}
+	store := &fakeStore{objects: map[string]bool{}, contents: map[string][]byte{}, sizes: map[string]int64{}}
 	service, err := New(Options{
 		DB:    db,
 		Store: store,
@@ -417,5 +421,39 @@ func TestS3ServiceObjectInfoDistinguishes404From500(t *testing.T) {
 	status = http.StatusInternalServerError
 	if _, _, err := s3svc.ObjectInfo(context.Background(), "err"); err == nil {
 		t.Fatal("500 ObjectInfo must propagate error, not return (false, 0, nil)")
+	}
+}
+
+func TestChecksumVerification(t *testing.T) {
+	service, store := testService(t)
+	data := []byte("hello checksum")
+	sum := checksumHex(data)
+	if normalizeChecksum(strings.ToUpper(sum)) != sum {
+		t.Fatal("normalizeChecksum should accept uppercase hex")
+	}
+	if normalizeChecksum("not-a-digest") != "" {
+		t.Fatal("normalizeChecksum should reject invalid digests")
+	}
+
+	file := File{
+		ID: "f1", Key: "objects/f1", Status: StatusConfirmed,
+		UserID: "7", Checksum: sum, ChecksumVerified: true,
+	}
+	if err := service.db.Create(&file).Error; err != nil {
+		t.Fatal(err)
+	}
+	store.objects[file.Key] = true
+	store.contents[file.Key] = data
+
+	c := uploadContext("{}")
+	valid, checksum, err := service.VerifyFile(c, "f1")
+	if err != nil || !valid || checksum != sum {
+		t.Fatalf("verify failed: valid=%v checksum=%q err=%v", valid, checksum, err)
+	}
+
+	store.contents[file.Key] = []byte("tampered")
+	valid, _, err = service.VerifyFile(c, "f1")
+	if err != nil || valid {
+		t.Fatalf("tampered file should fail: valid=%v err=%v", valid, err)
 	}
 }

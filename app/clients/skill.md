@@ -341,6 +341,13 @@ Feature flags: server `IMPERSONATION_ENABLED` + `IMPERSONATION_KEY`, client
 the admin app filters its picker to user-role portals, and the server rejects
 mismatched role/portal pairs.
 
+### File integrity
+
+Uploads compute a SHA-256 digest in the browser and send it with the upload
+ticket. go-file stores the digest and verifies the stored object at confirm;
+a mismatch deletes the object and row. `GET /files/:id/verify` re-checks the
+stored object on demand; the Files table shows integrity and a verify action.
+
 ### Selectors
 
 `@workspace/ui/components/contained-multi-select` is the shared contained

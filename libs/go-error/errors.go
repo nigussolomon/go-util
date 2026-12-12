@@ -39,6 +39,7 @@ const (
 	FileInvalidSort                  ErrorKey = "FILE_INVALID_SORT"
 	FileTooLarge                     ErrorKey = "FILE_TOO_LARGE"
 	FileUploadNotConfirmed           ErrorKey = "FILE_UPLOAD_NOT_CONFIRMED"
+	FileChecksumMismatch             ErrorKey = "FILE_CHECKSUM_MISMATCH"
 	FileOwnershipForbidden           ErrorKey = "FILE_OWNERSHIP_FORBIDDEN"
 	DBDuplicateEntry                 ErrorKey = "DB_DUPLICATE_ENTRY"
 	DBQueryFailed                    ErrorKey = "DB_QUERY_FAILED"

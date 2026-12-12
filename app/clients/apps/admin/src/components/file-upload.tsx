@@ -23,6 +23,15 @@ type UploadItem = {
   error?: string
 }
 
+
+async function fileChecksum(file: File): Promise<string> {
+  if (!globalThis.crypto?.subtle) return ""
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+}
+
 export function FileUpload({
   accept,
   maxSizeMB = 10,
@@ -65,6 +74,7 @@ export function FileUpload({
             fileName: file.name,
             mimeType: file.type || "application/octet-stream",
             folder,
+            checksum: await fileChecksum(file),
           }).unwrap()
         ).data
         if (!ticket) throw new Error("No upload ticket returned")

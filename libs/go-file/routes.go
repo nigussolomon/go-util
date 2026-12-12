@@ -35,6 +35,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	group.GET("", authorize(permissions.List), s.handleList)
 	group.GET("/mine", authorize(permissions.List), s.handleListMine)
 	group.GET("/:id/download", authorize(permissions.Download), s.handleDownloadURL)
+	group.GET("/:id/verify", authorize(permissions.Download), s.handleVerifyFile)
 	group.GET("/:id", authorize(permissions.Download), s.handleGetFile)
 	group.PATCH("/:id", authorize(permissions.Upload), s.handleUpdateFile)
 	group.DELETE("/:id", authorize(permissions.Remove), s.handleDeleteFile)
@@ -296,4 +297,16 @@ func (s *Service) handleDeleteFile(c *gin.Context) {
 		return
 	}
 	respondFile(c, http.StatusOK, "File deleted successfully", deleted, nil)
+}
+
+func (s *Service) handleVerifyFile(c *gin.Context) {
+	valid, checksum, err := s.VerifyFile(c, c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		c.Abort()
+		return
+	}
+	respondFile(c, http.StatusOK, "File verification complete", map[string]any{
+		"valid": valid, "checksum": checksum,
+	}, nil)
 }

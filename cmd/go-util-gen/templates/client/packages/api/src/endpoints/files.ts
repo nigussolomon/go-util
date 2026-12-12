@@ -4,6 +4,7 @@ export type UploadRequest = {
   fileName: string
   mimeType: string
   folder?: string
+  checksum?: string
 }
 
 export type UploadTicket = {
@@ -23,6 +24,8 @@ export type StoredFile = {
   url?: string
   key?: string
   status?: string
+  checksum?: string
+  checksumVerified?: boolean
   createdAt?: string
 }
 
@@ -52,6 +55,9 @@ export const fileEndpoints = api.injectEndpoints({
       query: () => "/files/mine",
       providesTags: ["File"],
     }),
+    verifyFile: builder.query<{ data?: { valid: boolean; checksum: string } }, string>({
+      query: (id) => `/files/${id}/verify`,
+    }),
     getFile: builder.query<FileResponse, string>({
       query: (id) => `/files/${id}`,
       providesTags: ["File"],
@@ -74,6 +80,8 @@ export const {
   useGetMyFilesQuery,
   useGetFileQuery,
   useGetDownloadUrlQuery,
+  useVerifyFileQuery,
+  useLazyVerifyFileQuery,
   useLazyGetDownloadUrlQuery,
   useDeleteFileMutation,
 } = fileEndpoints

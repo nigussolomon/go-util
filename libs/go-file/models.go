@@ -13,21 +13,23 @@ import (
 
 // File is the metadata row for an S3 object.
 type File struct {
-	ID           string         `gorm:"primaryKey;size:36" json:"id"`
-	OriginalName string         `json:"originalName"`
-	StoredName   string         `json:"storedName"`
-	MimeType     string         `json:"mimeType"`
-	Size         int64          `json:"size"`
-	Bucket       string         `json:"bucket"`
-	Key          string         `gorm:"uniqueIndex" json:"key"`
-	URL          string         `json:"url,omitempty"`
-	UserID       string         `gorm:"index;index:idx_files_user_created,priority:1" json:"userId"`
-	Status       string         `gorm:"index;default:pending" json:"status"`
-	Metadata     map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
-	Description  string         `json:"description,omitempty"`
-	Tags         string         `json:"tags,omitempty"`
-	CreatedAt    time.Time      `gorm:"index;index:idx_files_user_created,priority:2" json:"createdAt"`
-	UpdatedAt    time.Time      `json:"updatedAt"`
+	ID               string         `gorm:"primaryKey;size:36" json:"id"`
+	OriginalName     string         `json:"originalName"`
+	StoredName       string         `json:"storedName"`
+	MimeType         string         `json:"mimeType"`
+	Size             int64          `json:"size"`
+	Bucket           string         `json:"bucket"`
+	Key              string         `gorm:"uniqueIndex" json:"key"`
+	URL              string         `json:"url,omitempty"`
+	UserID           string         `gorm:"index;index:idx_files_user_created,priority:1" json:"userId"`
+	Status           string         `gorm:"index;default:pending" json:"status"`
+	Metadata         map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
+	Description      string         `json:"description,omitempty"`
+	Checksum         string         `json:"checksum,omitempty"`
+	ChecksumVerified bool           `json:"checksumVerified"`
+	Tags             string         `json:"tags,omitempty"`
+	CreatedAt        time.Time      `gorm:"index;index:idx_files_user_created,priority:2" json:"createdAt"`
+	UpdatedAt        time.Time      `json:"updatedAt"`
 }
 
 func (File) TableName() string { return "files" }

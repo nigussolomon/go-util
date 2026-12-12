@@ -5,11 +5,12 @@ import { useState } from "react"
 import {
   useDeleteFileMutation,
   useGetFilesQuery,
+  useLazyVerifyFileQuery,
   useLazyGetDownloadUrlQuery,
   type StoredFile,
 } from "@workspace/api"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Download01Icon, TrashIcon } from "@hugeicons/core-free-icons"
+import { Download01Icon, Shield01Icon, TrashIcon } from "@hugeicons/core-free-icons"
 import { Can } from "@workspace/auth"
 import { Button } from "@workspace/ui/components/button"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
@@ -49,6 +50,8 @@ export function FilesPage() {
   const { data, isLoading } = useGetFilesQuery({ page, limit })
   const [getDownloadUrl, { isFetching: downloading }] = useLazyGetDownloadUrlQuery()
   const [deleteFile, { isLoading: deleting }] = useDeleteFileMutation()
+  const [verifyFile, { isFetching: verifying }] = useLazyVerifyFileQuery()
+  const [verified, setVerified] = useState<Record<string, boolean>>({})
 
   const allRows = data?.data ?? []
   const meta = data?.meta ?? {}
@@ -127,6 +130,22 @@ export function FilesPage() {
       render: (row) => formatDateTime(row.createdAt),
     },
     {
+      key: "integrity",
+      header: "Integrity",
+      value: (row) => row.checksum ?? "",
+      render: (row) => {
+        const result = verified[row.id]
+        if (!row.checksum) return "No checksum"
+        return result === undefined
+          ? row.checksumVerified
+            ? "Verified on upload"
+            : "Not verified"
+          : result
+            ? "Verified"
+            : "Tampered"
+      },
+    },
+    {
       key: "actions",
       header: "",
       render: (row) => (
@@ -140,6 +159,27 @@ export function FilesPage() {
             onClick={() => download(row)}
           >
             <HugeiconsIcon icon={Download01Icon} strokeWidth={2} className="size-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Verify checksum"
+            aria-label="Verify file integrity"
+            disabled={verifying || !row.checksum}
+            onClick={async () => {
+              try {
+                const result = await verifyFile(row.id).unwrap()
+                const valid = result.data?.valid ?? false
+                setVerified((current) => ({ ...current, [row.id]: valid }))
+                toast[valid ? "success" : "error"](
+                  valid ? "Checksum matches" : "File appears tampered",
+                )
+              } catch {
+                toast.error("Could not verify file")
+              }
+            }}
+          >
+            <HugeiconsIcon icon={Shield01Icon} strokeWidth={2} className="size-4" />
           </Button>
           <Can permission="files.write" mutation>
             <Button
