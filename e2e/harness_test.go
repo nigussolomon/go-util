@@ -92,12 +92,16 @@ func TestMain(m *testing.M) {
 
 type recordedBody struct {
 	body   string
-	exempt bool // true only for the single API-key create response
+	exempt bool // true only for API-key create/rotate responses
 }
 
-// rawAPIKey holds the one raw key returned by the create-key endpoint; it must
-// appear in exactly one recorded response (the create response) and nowhere else.
-var rawAPIKey string
+// rawAPIKey holds the most recent raw key returned by create/rotate; rawAPIKeys
+// keeps every raw key issued during the run so the secret sweep can require each
+// one to appear in exactly one exempt response and nowhere else.
+var (
+	rawAPIKey  string
+	rawAPIKeys []string
+)
 
 func markPass(id string) {
 	resultsMu.Lock()
@@ -195,8 +199,18 @@ func reqWithKey(apiKey, method, path, body string) (int, map[string]any, []byte)
 // single time (as exempt) by doExempt.
 func reqExempt(method, path, token, body string) (int, map[string]any, []byte) {
 	code, m, b := doExempt(baseURL, method, path, token, body, true)
-	if key, ok := m["data"].(map[string]any)["key"].(string); ok {
+	if key, ok := m["data"].(map[string]any)["key"].(string); ok && key != "" {
 		rawAPIKey = key
+		seen := false
+		for _, existing := range rawAPIKeys {
+			if existing == key {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			rawAPIKeys = append(rawAPIKeys, key)
+		}
 	}
 	return code, m, b
 }
@@ -222,22 +236,16 @@ func login(email, password string) string {
 	return data["accessToken"].(string)
 }
 
-// registerAndVerify creates a user via the registration endpoint (verification is
-// enabled in the demo, so registration does not issue tokens) and completes the
-// verification flow using the code delivered to the capture file.
+// registerAndVerify creates a user via the registration endpoint and returns a
+// token. The demo disables VerificationOptions, so registration completes
+// immediately and issues tokens; logging in afterwards keeps the helper's
+// original contract of returning a fresh, long-lived token.
 func registerAndVerify(email, password string) string {
-	code, _, _ := req(http.MethodPost, "/api/auth/register",
+	code, m, _ := req(http.MethodPost, "/api/auth/register",
 		"", fmt.Sprintf(`{"email":%q,"password":%q}`, email, password))
 	if code != http.StatusCreated {
-		panic(fmt.Sprintf("register %s -> %d", email, code))
+		panic(fmt.Sprintf("register %s -> %d: %v", email, code, m))
 	}
-	otp := lookupCode(email)
-	vcode, _, _ := req(http.MethodPost, "/api/auth/verify",
-		"", fmt.Sprintf(`{"email":%q,"code":%q}`, email, otp))
-	if vcode != http.StatusOK {
-		panic(fmt.Sprintf("verify %s -> %d", email, vcode))
-	}
-	// verify returns tokens; login to get a fresh, long-lived token.
 	return login(email, password)
 }
 
@@ -373,6 +381,8 @@ func envFor(port int, disableRateLimit bool) []string {
 		"AWS_SECRET_ACCESS_KEY=" + envOr("E2E_S3_SECRET_KEY", "minioadmin"),
 		"JWT_SECRET=" + envOr("E2E_JWT_SECRET", "e2e-jwt-secret-0123456789abcdef0123456789"),
 		"REFRESH_TOKEN_SECRET=" + envOr("E2E_REFRESH_SECRET", "e2e-refresh-secret-0123456789abcdef012345"),
+		"OTP_ENABLED=true",
+		"PASSWORD_RESET_ENABLED=true",
 		"E2E_DISABLE_RATE_LIMIT=" + fmt.Sprint(disableRateLimit),
 		"E2E_CODE_CAPTURE_FILE=" + filepath.Join(codeCaptureDir, "codes.log"),
 	}

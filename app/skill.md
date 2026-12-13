@@ -121,15 +121,16 @@ Key options set here:
 - `PermissionRegistry` — declares resources and permission names.
 - `RBAC.SuperAdminPermission` — `admin.access` bypasses permission checks.
 - `RateLimit`, `LoginAttempts` — always on outside e2e seams.
-- `OTP`, `Verification`, `Onboarding`, `PasswordReset` — delivery callbacks log
-  or capture codes in dev; wire real email/SMS in production.
+- `OTP`, `Onboarding`, `PasswordReset` — delivery callbacks log or capture codes
+  in dev; wire real email/SMS in production. `Verification` is intentionally
+  disabled in the demo so registration signs in immediately.
 - `Session` — single-session by default; `SESSION_MULTI=true` enables multiple.
 - `APIKey` — server-to-server keys; raw key is returned once and stored hashed.
   Key management (`/auth/api-keys*`) is admin-only (`admin.access`).
 - `AuditSink` — auth events share the main audit ledger.
 
 Routes are registered at `/api/auth` (register, login, refresh, logout, `/me`,
-password reset, OTP, verify, onboarding, roles, users, sessions, API keys).
+password reset, OTP, onboarding, roles, users, sessions, API keys).
 Protect your own handlers with:
 
 ```go

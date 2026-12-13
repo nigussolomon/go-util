@@ -90,6 +90,35 @@ func TestDemoAppWiresEverything(t *testing.T) {
 	}
 }
 
+func TestSeedUserRoleIsUnprivileged(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := config.OpenDB(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Seed(db); err != nil {
+		t.Fatal(err)
+	}
+	var role struct {
+		Permissions []string `gorm:"serializer:json"`
+	}
+	if err := db.Table("roles").Where("name = ?", "user").First(&role).Error; err != nil {
+		t.Fatal(err)
+	}
+	// A regular user must not reach admin user management or the global audit
+	// ledger. Both used to be granted to the demo "user" role by accident.
+	for _, forbidden := range []string{"users.read", "users.write", "audit.read", "accessControl.read", "admin.access", "admin.impersonate"} {
+		for _, permission := range role.Permissions {
+			if permission == forbidden {
+				t.Errorf("user role grants privileged permission %q", forbidden)
+			}
+		}
+	}
+}
+
 func TestSeedIsIdempotent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, err := config.OpenDB(testConfig())

@@ -46,7 +46,6 @@ var Manifest = []Scenario{
 	{ID: "A11", Claims: []string{"go-auth.me.auth-required"}, Route: "GET /api/auth/me"},
 	{ID: "A12", Claims: []string{"go-auth.me.permissions"}, Route: "GET /api/auth/me/permissions"},
 	{ID: "A13", Claims: []string{"go-auth.update-password"}, Route: "POST /api/auth/update-password"},
-	{ID: "A14", Claims: []string{"go-auth.verify"}, Route: "POST /api/auth/verify"},
 
 	// ---- go-auth: multi-session policy (SESSION_MULTI=true) ----
 	{ID: "MS1", Claims: []string{"go-auth.session.multi-concurrent"}, Route: "POST /api/auth/login"},
@@ -57,14 +56,15 @@ var Manifest = []Scenario{
 	{ID: "MS6", Claims: []string{"go-auth.session.admin-list"}, Route: "GET /api/auth/users/:userId/sessions"},
 	{ID: "MS7", Claims: []string{"go-auth.session.admin-revoke"}, Route: "DELETE /api/auth/users/:userId/sessions/:sessionId"},
 
-	// ---- go-auth: OTP / reset / verification ----
+	// ---- go-auth: OTP / password reset ----
+	// Verification has no scenarios here: the demo intentionally disables
+	// VerificationOptions (see app/clients/skill.md), so /auth/verify and
+	// /auth/verify/resend are not registered and registration signs in directly.
 	{ID: "O1", Claims: []string{"go-auth.otp.request"}, Route: "POST /api/auth/otp/request"},
 	{ID: "O2", Claims: []string{"go-auth.otp.wrong-code"}, Route: "POST /api/auth/otp/login"},
 	{ID: "O3", Claims: []string{"go-auth.otp.login"}, Route: "POST /api/auth/otp/login"},
 	{ID: "R1", Claims: []string{"go-auth.password-reset.request"}, Route: "POST /api/auth/password-reset/request"},
 	{ID: "R2", Claims: []string{"go-auth.password-reset.reset"}, Route: "POST /api/auth/password-reset/reset"},
-	{ID: "V1", Claims: []string{"go-auth.verify.wrong-code"}, Route: "POST /api/auth/verify"},
-	{ID: "V2", Claims: []string{"go-auth.verify.resend"}, Route: "POST /api/auth/verify/resend"},
 
 	// ---- go-auth: onboarding (enabled in the demo) ----
 	{ID: "OB1", Claims: []string{"go-auth.onboarding.start"}, Route: "POST /api/auth/onboarding/start"},
@@ -92,8 +92,10 @@ var Manifest = []Scenario{
 	{ID: "U9", Claims: []string{"go-auth.user-management.update-me"}, Route: "PATCH /api/auth/me"},
 	{ID: "U10", Claims: []string{"go-auth.rbac.restricted-role"}, Route: "POST /api/posts"},
 	{ID: "K1", Claims: []string{"go-auth.api-key.create"}, Route: "POST /api/auth/api-keys"},
-	{ID: "K2", Claims: []string{"go-auth.api-key.auth"}, Route: "GET /api/auth/api-keys"},
+	{ID: "K2", Claims: []string{"go-auth.api-key.list"}, Route: "GET /api/auth/api-keys"},
+	{ID: "K2b", Claims: []string{"go-auth.api-key.auth"}, Route: "GET /api/posts"},
 	{ID: "K3", Claims: []string{"go-auth.api-key.revoke"}, Route: "DELETE /api/auth/api-keys/:keyId"},
+	{ID: "K5", Claims: []string{"go-auth.api-key.rotate"}, Route: "POST /api/auth/api-keys/:keyId/rotate"},
 	{ID: "K4a", Claims: []string{"go-auth.api-key.assign-role"}, Route: "POST /api/auth/api-keys/:keyId/roles/:roleId"},
 	{ID: "K4b", Claims: []string{"go-auth.api-key.remove-role"}, Route: "DELETE /api/auth/api-keys/:keyId/roles/:roleId"},
 
@@ -159,4 +161,8 @@ var Manifest = []Scenario{
 var IgnoredRoutes = []IgnoredRoute{
 	{Route: "GET /api/health", Reason: "application health probe, not a library feature"},
 	{Route: "GET /swagger/*any", Reason: "Swagger UI and asset serving, not a library feature"},
+	// The demo intentionally disables VerificationOptions (registration signs in
+	// immediately), so the library's annotated verify handlers are documented in
+	// Swagger but never registered. The prefix also covers /auth/verify/resend.
+	{Route: "POST /api/auth/verify", Reason: "demo disables VerificationOptions; documented by the library but not registered"},
 }

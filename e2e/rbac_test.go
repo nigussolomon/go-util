@@ -321,30 +321,60 @@ func TestK_APIKeys(t *testing.T) {
 		t.Errorf("api key looks malformed: %q", rawKey)
 	}
 	keyID := dataID(m)
-	adminRoleID := roleIDByName(t, "admin")
+	apiRoleID := roleIDByName(t, "api")
 
-	// K4a: assign admin role to the key so it can reach admin endpoints.
-	ac, am, _ := req(http.MethodPost, "/api/auth/api-keys/"+keyID+"/roles/"+adminRoleID, adminTok(), "")
+	// K4a: assign the seeded api role; API keys may only carry api-type roles.
+	ac, am, _ := req(http.MethodPost, "/api/auth/api-keys/"+keyID+"/roles/"+apiRoleID, adminTok(), "")
 	if ac != http.StatusOK {
 		t.Fatalf("assign key role -> %d: %v", ac, am)
 	}
 
-	// K2: the key authenticates (and reaches an admin endpoint).
-	kcode, km, _ := reqWithKey(rawKey, http.MethodGet, "/api/auth/users", "")
+	// K2: the admin list endpoint shows key metadata without the raw secret.
+	lcode, lm, lbody := req(http.MethodGet, "/api/auth/api-keys", adminTok(), "")
+	if lcode != http.StatusOK {
+		t.Fatalf("list api keys -> %d: %v", lcode, lm)
+	}
+	if contains(string(lbody), rawKey) {
+		t.Errorf("api-key list leaked the raw key")
+	}
+	markPass("K2")
+
+	// K2b: the key authenticates against a route its api role grants.
+	kcode, km, _ := reqWithKey(rawKey, http.MethodGet, "/api/posts", "")
 	if kcode != http.StatusOK {
 		t.Fatalf("api-key authed request -> %d: %v", kcode, km)
 	}
 	// A bogus key is rejected.
-	bcode, bm, _ := reqWithKey("nuk_live_bogus", http.MethodGet, "/api/auth/users", "")
+	bcode, bm, _ := reqWithKey("nuk_live_bogus", http.MethodGet, "/api/posts", "")
 	if bcode != http.StatusUnauthorized {
 		t.Errorf("bogus api key -> %d, want 401: %v", bcode, bm)
 	}
 	markPass("K1")
-	markPass("K2")
+	markPass("K2b")
 	markPass("K4a")
 
+	// K5: rotate the secret; the old key stops working and the new one works.
+	rot, rotm, _ := reqExempt(http.MethodPost, "/api/auth/api-keys/"+keyID+"/rotate", adminTok(), "")
+	if rot != http.StatusOK {
+		t.Fatalf("rotate api key -> %d: %v", rot, rotm)
+	}
+	rotatedKey := rawAPIKey
+	if rotatedKey == "" || rotatedKey == rawKey {
+		t.Fatalf("rotate did not return a fresh raw key: %#v", rotm["data"])
+	}
+	oldCode, _, _ := reqWithKey(rawKey, http.MethodGet, "/api/posts", "")
+	if oldCode != http.StatusUnauthorized {
+		t.Errorf("rotated-out key still works -> %d, want 401", oldCode)
+	}
+	newCode, newm, _ := reqWithKey(rotatedKey, http.MethodGet, "/api/posts", "")
+	if newCode != http.StatusOK {
+		t.Errorf("rotated key -> %d, want 200: %v", newCode, newm)
+	}
+	rawKey = rotatedKey
+	markPass("K5")
+
 	// K4b: remove the role from the key.
-	rc, rm, _ := req(http.MethodDelete, "/api/auth/api-keys/"+keyID+"/roles/"+adminRoleID, adminTok(), "")
+	rc, rm, _ := req(http.MethodDelete, "/api/auth/api-keys/"+keyID+"/roles/"+apiRoleID, adminTok(), "")
 	if rc != http.StatusOK {
 		t.Fatalf("remove key role -> %d: %v", rc, rm)
 	}
@@ -354,7 +384,7 @@ func TestK_APIKeys(t *testing.T) {
 	if rev != http.StatusOK {
 		t.Fatalf("revoke key -> %d: %v", rev, rvm)
 	}
-	after, avm, _ := reqWithKey(rawKey, http.MethodGet, "/api/auth/users", "")
+	after, avm, _ := reqWithKey(rawKey, http.MethodGet, "/api/posts", "")
 	if after != http.StatusUnauthorized {
 		t.Errorf("revoked key still works -> %d: %v", after, avm)
 	}

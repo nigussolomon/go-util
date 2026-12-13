@@ -30,7 +30,6 @@ func Seed(db *gorm.DB) (SeedResult, error) {
 	userPermissions := []string{
 		"posts.read", "posts.create", "posts.update", "posts.delete", "posts.submit",
 		"files.create", "files.read", "files.delete", "profile.edit",
-		"users.read", "audit.read",
 	}
 	apiPermissions := []string{"files.create", "files.read", "posts.read"}
 

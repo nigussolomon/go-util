@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// A1: registration succeeds; with verification enabled it returns empty tokens
-// (the caller must verify before logging in).
+// A1: registration succeeds and, because the demo disables verification, issues
+// tokens immediately.
 func TestA1_Register(t *testing.T) {
 	email := uniqueEmail()
 	code, m, _ := req(http.MethodPost, "/api/auth/register", "",
@@ -18,8 +18,8 @@ func TestA1_Register(t *testing.T) {
 		t.Fatalf("register -> %d: %v", code, m)
 	}
 	data, _ := m["data"].(map[string]any)
-	if data["accessToken"] != nil && data["accessToken"] != "" {
-		t.Errorf("verification-enabled register must not issue tokens; got %#v", data)
+	if token, _ := data["accessToken"].(string); token == "" {
+		t.Errorf("registration must issue tokens when verification is disabled; got %#v", data)
 	}
 	markPass("A1")
 }
@@ -220,34 +220,7 @@ func TestA13_UpdatePassword(t *testing.T) {
 	markPass("A13")
 }
 
-// A14: register -> (login before verify fails) -> verify -> (login succeeds).
-func TestA14_VerifyFlow(t *testing.T) {
-	email := uniqueEmail()
-	pw := "Password123!"
-	code, _, _ := req(http.MethodPost, "/api/auth/register", "",
-		fmt.Sprintf(`{"email":%q,"password":%q}`, email, pw))
-	if code != http.StatusCreated {
-		t.Fatalf("register -> %d", code)
-	}
-	// Login before verification must fail.
-	pre, m, _ := req(http.MethodPost, "/api/auth/login", "", fmt.Sprintf(`{"email":%q,"password":%q}`, email, pw))
-	if pre != http.StatusUnauthorized || asErr(m).Code != "AUTH_INVALID_CREDENTIALS" {
-		t.Errorf("pre-verify login -> %d/%s, want 401 AUTH_INVALID_CREDENTIALS", pre, asErr(m).Code)
-	}
-	// Verify with the delivered code.
-	otp := lookupCode(email)
-	vcode, vm, _ := req(http.MethodPost, "/api/auth/verify", "",
-		fmt.Sprintf(`{"email":%q,"code":%q}`, email, otp))
-	if vcode != http.StatusOK {
-		t.Fatalf("verify -> %d: %v", vcode, vm)
-	}
-	if login(email, pw) == "" {
-		t.Errorf("login after verify failed")
-	}
-	markPass("A14")
-}
-
-// O1: request an OTP for an existing (verified) user.
+// O1: request an OTP for an existing user.
 func TestO1_OTPRequest(t *testing.T) {
 	code, m, _ := req(http.MethodPost, "/api/auth/otp/request", "", `{"email":"admin@example.com"}`)
 	if code != http.StatusOK {
@@ -325,31 +298,6 @@ func TestR2_ResetPassword(t *testing.T) {
 		t.Errorf("new password does not work after reset (-> %d)", newCode)
 	}
 	markPass("R2")
-}
-
-// V1: verify with a wrong code fails.
-func TestV1_VerifyWrongCode(t *testing.T) {
-	email := uniqueEmail()
-	req(http.MethodPost, "/api/auth/register", "", fmt.Sprintf(`{"email":%q,"password":"Password123!"}`, email))
-	code, m, _ := req(http.MethodPost, "/api/auth/verify", "", fmt.Sprintf(`{"email":%q,"code":"000000"}`, email))
-	if code != http.StatusBadRequest && code != http.StatusUnauthorized {
-		t.Fatalf("verify wrong code -> %d: %v", code, m)
-	}
-	markPass("V1")
-}
-
-// V2: resend verification delivers a fresh code.
-func TestV2_VerifyResend(t *testing.T) {
-	email := uniqueEmail()
-	req(http.MethodPost, "/api/auth/register", "", fmt.Sprintf(`{"email":%q,"password":"Password123!"}`, email))
-	code, m, _ := req(http.MethodPost, "/api/auth/verify/resend", "", fmt.Sprintf(`{"email":%q}`, email))
-	if code != http.StatusOK {
-		t.Fatalf("verify/resend -> %d: %v", code, m)
-	}
-	if lookupCode(email) == "" {
-		t.Errorf("no verification code delivered after resend")
-	}
-	markPass("V2")
 }
 
 // --- helpers local to auth scenarios ---

@@ -83,20 +83,19 @@ func TestSecretSweep(t *testing.T) {
 
 	// The raw API key must appear in exactly one body (the create-key response),
 	// which is marked exempt, and nowhere else.
-	if rawAPIKey != "" {
+	for _, rawKey := range rawAPIKeys {
 		exemptCount := 0
 		for _, b := range bodies {
 			if b.exempt {
-				if !strings.Contains(b.body, rawAPIKey) {
-					t.Errorf("exempt (create-key) body is missing the raw key")
+				if strings.Contains(b.body, rawKey) {
+					exemptCount++
 				}
-				exemptCount++
-			} else if strings.Contains(b.body, rawAPIKey) {
+			} else if strings.Contains(b.body, rawKey) {
 				t.Errorf("RAW API KEY leaked into a non-exempt response body:\n%s", truncate(b.body, 400))
 			}
 		}
 		if exemptCount != 1 {
-			t.Errorf("expected exactly one exempt (create-key) response, got %d", exemptCount)
+			t.Errorf("expected exactly one exempt response containing a raw API key, got %d", exemptCount)
 		}
 	}
 
@@ -105,13 +104,12 @@ func TestSecretSweep(t *testing.T) {
 	//   - JWTs (prefix "eyJ") are bearer tokens returned by design on login/refresh.
 	//   - The MinIO access key ("minioadmin") legitimately appears in presigned S3
 	//     upload URLs (X-Amz-Credential=...); the secret key is never exposed.
-	//   - The raw API-key prefix ("nuk_live_") is only ever returned by the
-	//     exempt create-key response; any other occurrence is a genuine leak.
+	//   - The API-key prefix ("nuk_live_") is public metadata returned by list
+	//     responses; only the full raw key is secret and is checked above.
 	forbidden := []string{
 		"demo-jwt-secret",
 		"demo-refresh-secret",
 		"password123",
-		"nuk_live_",
 	}
 	forbiddenSQL := []string{"ERROR:", "duplicate key", "SELECT ", "violates unique", "pg: "}
 	for _, b := range bodies {
@@ -183,12 +181,16 @@ func TestAuditSecretSweep(t *testing.T) {
 			"demo-jwt-secret",
 			"demo-refresh-secret",
 			"password123",
-			"nuk_live_",
 			"super-secret-audit-value",
 		}
 		for _, f := range forbidden {
 			if strings.Contains(dump, f) {
 				t.Errorf("forbidden literal %q leaked into persisted audit trail:\n%s", f, truncate(dump, 600))
+			}
+		}
+		for _, rawKey := range rawAPIKeys {
+			if strings.Contains(dump, rawKey) {
+				t.Errorf("raw API key leaked into persisted audit trail:\n%s", truncate(dump, 600))
 			}
 		}
 		// Authorization header must never be stored, and redacted bodies use "***".
