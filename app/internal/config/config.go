@@ -55,7 +55,8 @@ type Config struct {
 	ImpersonationKey      string
 	ImpersonationAdminURL string
 	CookieDomain          string
-	PortalAccessEnabled   bool
+	// PortalAccessEnabled restricts which role types may sign in per portal.
+	PortalAccessEnabled bool
 }
 
 // Load reads configuration from the environment. Outside APP_ENV=dev, required

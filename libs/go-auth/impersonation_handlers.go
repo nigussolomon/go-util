@@ -2,12 +2,14 @@ package goauth
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
+	"gorm.io/gorm"
 )
 
 func (s *Service) setImpersonationCookies(c *gin.Context, access string) {
@@ -53,6 +55,8 @@ func (s *Service) targetIsImpersonatable(user any, id, actorID any, portal strin
 	}
 	if _, err := s.activeImpersonation(fmt.Sprint(id)); err == nil {
 		return goerror.Keyed(http.StatusConflict, goerror.ValidationFailed, nil)
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
 	}
 	return nil
 }
@@ -120,12 +124,10 @@ func (s *Service) handleStartImpersonation(c *gin.Context) {
 	}
 	respond(c, http.StatusOK, "Impersonation started", map[string]any{
 		"status": s.impersonationStatus(active),
-		"url":    s.portalURL(record.Portal),
+		// Return the admin portal; impersonation is always started and stopped
+		// from the admin app, which is the only configured redirect target.
+		"url": s.adminURL(),
 	})
-}
-
-func (s *Service) portalURL(portal string) string {
-	return s.adminURL()
 }
 
 func (s *Service) impersonationStatus(user *AuthUser) ImpersonationStatus {

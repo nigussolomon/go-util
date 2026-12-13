@@ -104,6 +104,23 @@ func TestGenerateFull(t *testing.T) {
 	if strings.Contains(string(skill), "posts") {
 		t.Error("fresh project skill.md should not mention the demo entity")
 	}
+
+	// Portal access must be fully wired in generated projects: the config field
+	// and the Options assignment have to stay in sync with the templates.
+	configGo, err := os.ReadFile(filepath.Join(dir, "internal/config/config.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(configGo), "PortalAccessEnabled") {
+		t.Error("generated config.go is missing the PortalAccessEnabled field")
+	}
+	authConfig, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/config_auth.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(authConfig), "PortalAccess:") {
+		t.Error("generated config_auth.go does not wire PortalAccess")
+	}
 }
 
 func TestDryRunWritesNothing(t *testing.T) {

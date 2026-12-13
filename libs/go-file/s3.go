@@ -156,14 +156,14 @@ func trimSlash(value string) string {
 	return value
 }
 
-// GetObject downloads an object into memory for integrity verification.
-func (s *S3Service) GetObject(ctx context.Context, key string) ([]byte, error) {
+// GetObject opens an object's body for streaming reads (e.g. integrity
+// verification). Callers must close the returned reader.
+func (s *S3Service) GetObject(ctx context.Context, key string) (io.ReadCloser, error) {
 	resp, err := s.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(key),
 	})
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	return io.ReadAll(resp.Body)
+	return resp.Body, nil
 }

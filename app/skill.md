@@ -125,6 +125,7 @@ Key options set here:
   or capture codes in dev; wire real email/SMS in production.
 - `Session` — single-session by default; `SESSION_MULTI=true` enables multiple.
 - `APIKey` — server-to-server keys; raw key is returned once and stored hashed.
+  Key management (`/auth/api-keys*`) is admin-only (`admin.access`).
 - `AuditSink` — auth events share the main audit ledger.
 
 Routes are registered at `/api/auth` (register, login, refresh, logout, `/me`,
@@ -254,7 +255,7 @@ Rules:
 ## Generated project tools
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME.
-- `./tools/gen` is pinned to `v0.1.46` and runs the generator without
+- `./tools/gen` is pinned to `v0.1.47` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.

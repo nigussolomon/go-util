@@ -49,7 +49,6 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 
 	if s.opts.OTP != nil && s.opts.OTP.Enabled {
 		rg.GET("/mfa", jwt, s.handleMFAStatus)
-		rg.POST("/api-keys/:keyId/rotate", jwt, s.handleRotateAPIKey)
 		rg.POST("/mfa/enable", jwt, s.handleEnableMFA)
 		rg.POST("/mfa/disable", jwt, s.handleDisableMFA)
 		if enabled(s, "otp/request") {
@@ -74,7 +73,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	rg.GET("/config", s.handleAuthConfig)
 	rg.GET("/security-questions", s.handleSecurityQuestions)
 	rg.POST("/security-questions", jwt, s.handleSaveSecurityAnswers)
-	rg.POST("/mfa/recover", s.handleRecoverMFA)
+	rg.POST("/mfa/recover", s.rateLimitMiddleware("mfa/recover", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.MFARecover })), s.handleRecoverMFA)
 
 	if s.opts.PasswordReset != nil && s.opts.PasswordReset.Enabled {
 		if enabled(s, "password-reset/request") {
@@ -148,10 +147,13 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	}
 
 	if s.opts.APIKey != nil && s.opts.APIKey.Enabled {
+		// API key management is admin-only: every route below requires
+		// admin.access. There is no user-facing self-service key management.
 		group := rg.Group("/api-keys", admin("admin.access")...)
 		group.POST("", s.handleCreateAPIKey)
 		group.GET("", s.handleListAPIKeys)
 		group.DELETE("/:keyId", s.handleRevokeAPIKey)
+		group.POST("/:keyId/rotate", s.handleRotateAPIKey)
 		group.POST("/:keyId/roles/:roleId", s.handleAssignAPIKeyRole)
 		group.DELETE("/:keyId/roles/:roleId", s.handleRemoveAPIKeyRole)
 	}
@@ -963,7 +965,7 @@ func (s *Service) handleUpdateMe(c *gin.Context) {
 
 // handleCreateAPIKey godoc
 // @Summary      Create an API key
-// @Description  Creates a server-to-server API key (returns the secret once).
+// @Description  Admin-only. Creates a server-to-server API key (returns the secret once).
 // @Tags         api-keys
 // @Accept       json
 // @Produce      json
@@ -986,8 +988,14 @@ func (s *Service) handleCreateAPIKey(c *gin.Context) {
 
 // handleRotateAPIKey godoc
 // @Summary      Rotate an API key secret
+// @Description  Admin-only. Replaces the secret and returns the new one once.
 // @Tags         api-keys
+// @Produce      json
 // @Security     Bearer
+// @Param        keyId path string true "API key ID" example(1)
+// @Success      200 {object} APIKeyWithRaw "Rotated key (includes the new raw secret)"
+// @Failure      403 {object} goerror.AppError "Missing admin.access permission"
+// @Failure      404 {object} goerror.AppError "Key not found"
 // @Router       /auth/api-keys/{keyId}/rotate [post]
 func (s *Service) handleRotateAPIKey(c *gin.Context) {
 	user := CurrentUser(c)
@@ -1007,7 +1015,7 @@ func (s *Service) handleRotateAPIKey(c *gin.Context) {
 
 // handleListAPIKeys godoc
 // @Summary      List API keys
-// @Description  Lists the current user's API keys (secrets omitted).
+// @Description  Admin-only. Lists the current admin's API keys (secrets omitted).
 // @Tags         api-keys
 // @Produce      json
 // @Security     Bearer

@@ -27,9 +27,11 @@ type APIKeyWithRaw struct {
 
 // CreateAPIKeyDTO is the request body for creating an API key.
 type CreateAPIKeyDTO struct {
-	Name         string   `json:"name" validate:"required" example:"ci-deploy-key"`
-	RoleIDs      []uint   `json:"roleIds" example:"1,2"`
-	ExpiresAt    string   `json:"expiresAt" example:"2027-12-31T23:59:59Z"`
+	Name      string `json:"name" validate:"required" example:"ci-deploy-key"`
+	RoleIDs   []uint `json:"roleIds" example:"1,2"`
+	ExpiresAt string `json:"expiresAt" example:"2027-12-31T23:59:59Z"`
+	// AllowedHosts matches the request Host only (not Origin/Referer/
+	// X-Forwarded-Host), so a reverse proxy must preserve the public host.
 	AllowedHosts []string `json:"allowedHosts" example:"example.com,*.example.org"`
 }
 
@@ -250,32 +252,24 @@ func normalizeAllowedHosts(values []string) []string {
 	return result
 }
 
-// hostAllowed resolves the caller host from Origin, Referer, X-Forwarded-Host
-// or the request Host and matches it against the key's allowed patterns.
+// hostAllowed matches the request's target host against the key's allowed
+// patterns. It deliberately uses only the Host header (the address the request
+// was actually sent to) and ignores Origin/Referer/X-Forwarded-Host, which are
+// client-controlled and trivially spoofed. This is a coarse, best-effort
+// restriction: a caller that can reach the allowed host can still use the key,
+// so treat it as defense-in-depth rather than a security boundary.
 func hostAllowed(c *gin.Context, allowed []string) bool {
 	if c == nil || c.Request == nil {
 		return false
 	}
-	host := ""
-	for _, source := range []string{
-		c.GetHeader("Origin"), c.GetHeader("Referer"),
-		c.GetHeader("X-Forwarded-Host"), c.Request.Host,
-	} {
-		if source == "" {
-			continue
-		}
-		parsed, err := url.Parse(source)
-		if err == nil && parsed.Host != "" {
-			host = parsed.Host
-		} else {
-			host = source
-		}
-		break
-	}
+	host := c.Request.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	host = strings.ToLower(host)
+	if host == "" {
+		return false
+	}
 	for _, pattern := range allowed {
 		if pattern == host {
 			return true

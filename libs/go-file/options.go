@@ -2,6 +2,7 @@ package gofile
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -92,7 +93,7 @@ type ObjectStore interface {
 	UploadBuffer(ctx context.Context, key string, buffer []byte, contentType string) error
 	DeleteObject(ctx context.Context, key string) error
 	ObjectInfo(ctx context.Context, key string) (exists bool, size int64, err error)
-	GetObject(ctx context.Context, key string) ([]byte, error)
+	GetObject(ctx context.Context, key string) (io.ReadCloser, error)
 	Bucket() string
 	PublicURL() string
 }

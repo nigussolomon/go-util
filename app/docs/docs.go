@@ -22,7 +22,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Lists the current user's API keys (secrets omitted).",
+                "description": "Admin-only. Lists the current admin's API keys (secrets omitted).",
                 "produces": [
                     "application/json"
                 ],
@@ -54,7 +54,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "Creates a server-to-server API key (returns the secret once).",
+                "description": "Admin-only. Creates a server-to-server API key (returns the secret once).",
                 "consumes": [
                     "application/json"
                 ],
@@ -239,6 +239,95 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/auth/api-keys/{keyId}/rotate": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Admin-only. Replaces the secret and returns the new one once.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "api-keys"
+                ],
+                "summary": "Rotate an API key secret",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "example": "1",
+                        "description": "API key ID",
+                        "name": "keyId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Rotated key (includes the new raw secret)",
+                        "schema": {
+                            "$ref": "#/definitions/goauth.APIKeyWithRaw"
+                        }
+                    },
+                    "403": {
+                        "description": "Missing admin.access permission",
+                        "schema": {
+                            "$ref": "#/definitions/goerror.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "Key not found",
+                        "schema": {
+                            "$ref": "#/definitions/goerror.AppError"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/impersonate/status": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "impersonation"
+                ],
+                "summary": "Get the active impersonation session",
+                "responses": {}
+            }
+        },
+        "/auth/impersonate/stop": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "impersonation"
+                ],
+                "summary": "Stop impersonating and restore the admin session",
+                "responses": {}
+            }
+        },
+        "/auth/impersonate/{userId}": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "impersonation"
+                ],
+                "summary": "Start impersonating a non-admin user",
+                "responses": {}
             }
         },
         "/auth/login": {
@@ -459,6 +548,65 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/auth/mfa": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "mfa"
+                ],
+                "summary": "Get MFA status",
+                "responses": {
+                    "200": {
+                        "description": "MFA enrollment and recovery questions",
+                        "schema": {
+                            "$ref": "#/definitions/goauth.MFAStatusView"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/mfa/disable": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "mfa"
+                ],
+                "summary": "Disable MFA after confirming an email OTP code",
+                "responses": {}
+            }
+        },
+        "/auth/mfa/enable": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "mfa"
+                ],
+                "summary": "Enable MFA after confirming an email OTP code",
+                "responses": {}
+            }
+        },
+        "/auth/mfa/recover": {
+            "post": {
+                "description": "Disables MFA when the answer matches. Does not issue tokens.",
+                "tags": [
+                    "mfa"
+                ],
+                "summary": "Recover an account by answering a configured question",
+                "responses": {}
             }
         },
         "/auth/onboarding/complete": {
@@ -1110,6 +1258,37 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/auth/security-questions": {
+            "get": {
+                "tags": [
+                    "mfa"
+                ],
+                "summary": "List preset security questions",
+                "responses": {
+                    "200": {
+                        "description": "Question catalog",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/goauth.SecurityQuestionOption"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "mfa"
+                ],
+                "summary": "Save hashed answers to recovery questions",
+                "responses": {}
             }
         },
         "/auth/update-password": {
@@ -2976,6 +3155,12 @@ const docTemplate = `{
         "goauth.APIKey": {
             "type": "object",
             "properties": {
+                "allowedHosts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -3057,6 +3242,17 @@ const docTemplate = `{
                 "name"
             ],
             "properties": {
+                "allowedHosts": {
+                    "description": "AllowedHosts matches the request Host only (not Origin/Referer/\nX-Forwarded-Host), so a reverse proxy must preserve the public host.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "example.com",
+                        "*.example.org"
+                    ]
+                },
                 "expiresAt": {
                     "type": "string",
                     "example": "2027-12-31T23:59:59Z"
@@ -3083,6 +3279,10 @@ const docTemplate = `{
                 "name"
             ],
             "properties": {
+                "description": {
+                    "type": "string",
+                    "example": "Read-only auditor"
+                },
                 "name": {
                     "type": "string",
                     "example": "auditor"
@@ -3096,6 +3296,15 @@ const docTemplate = `{
                         "posts.read",
                         "posts.create"
                     ]
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "system",
+                        "user",
+                        "api"
+                    ],
+                    "example": "user"
                 }
             }
         },
@@ -3116,10 +3325,23 @@ const docTemplate = `{
                 }
             }
         },
+        "goauth.MFAStatusView": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "goauth.OTPLoginDTO": {
             "type": "object",
             "required": [
-                "email",
                 "otpCode"
             ],
             "properties": {
@@ -3127,21 +3349,34 @@ const docTemplate = `{
                     "type": "string",
                     "example": "jane@example.com"
                 },
+                "identifier": {
+                    "type": "string",
+                    "example": "jane@example.com"
+                },
                 "otpCode": {
                     "type": "string",
                     "example": "482913"
+                },
+                "phone": {
+                    "type": "string",
+                    "example": "+251912345678"
                 }
             }
         },
         "goauth.OTPRequestDTO": {
             "type": "object",
-            "required": [
-                "email"
-            ],
             "properties": {
                 "email": {
                     "type": "string",
                     "example": "jane@example.com"
+                },
+                "identifier": {
+                    "type": "string",
+                    "example": "jane@example.com"
+                },
+                "phone": {
+                    "type": "string",
+                    "example": "+251912345678"
                 }
             }
         },
@@ -3247,6 +3482,9 @@ const docTemplate = `{
         "goauth.Role": {
             "type": "object",
             "properties": {
+                "description": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -3258,6 +3496,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "type": {
+                    "type": "string"
                 }
             }
         },
@@ -3276,6 +3517,17 @@ const docTemplate = `{
                         "posts.read",
                         "posts.audit"
                     ]
+                }
+            }
+        },
+        "goauth.SecurityQuestionOption": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "prompt": {
+                    "type": "string"
                 }
             }
         },
@@ -3567,6 +3819,7 @@ const docTemplate = `{
                 "FILE_INVALID_SORT",
                 "FILE_TOO_LARGE",
                 "FILE_UPLOAD_NOT_CONFIRMED",
+                "FILE_CHECKSUM_MISMATCH",
                 "FILE_OWNERSHIP_FORBIDDEN",
                 "DB_DUPLICATE_ENTRY",
                 "DB_QUERY_FAILED"
@@ -3598,6 +3851,7 @@ const docTemplate = `{
                 "FileInvalidSort",
                 "FileTooLarge",
                 "FileUploadNotConfirmed",
+                "FileChecksumMismatch",
                 "FileOwnershipForbidden",
                 "DBDuplicateEntry",
                 "DBQueryFailed"
@@ -3625,6 +3879,12 @@ const docTemplate = `{
             "properties": {
                 "bucket": {
                     "type": "string"
+                },
+                "checksum": {
+                    "type": "string"
+                },
+                "checksumVerified": {
+                    "type": "boolean"
                 },
                 "createdAt": {
                     "type": "string"
@@ -3721,6 +3981,10 @@ const docTemplate = `{
                 "mimeType"
             ],
             "properties": {
+                "checksum": {
+                    "type": "string",
+                    "example": "sha256-hex"
+                },
                 "fileName": {
                     "type": "string",
                     "example": "avatar.png"

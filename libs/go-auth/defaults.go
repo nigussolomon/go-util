@@ -80,6 +80,7 @@ func applyDefaults(opts *Options) error {
 		defaultRate(&opts.RateLimit.PasswordResetReset, 10, 3600)
 		defaultRate(&opts.RateLimit.Verify, 10, 60)
 		defaultRate(&opts.RateLimit.VerifyResend, 3, 60)
+		defaultRate(&opts.RateLimit.MFARecover, 5, 900)
 	}
 
 	if opts.LoginAttempts != nil {

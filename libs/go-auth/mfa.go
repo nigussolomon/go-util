@@ -178,5 +178,5 @@ func (s *Service) RecoverMFA(identifier, questionKey, answer string) bool {
 	}
 	return s.db.Model(s.schema.newUser()).
 		Where(s.schema.pkDBName+" = ?", userID).
-		Update("mfa_enabled", false).Error == nil
+		Update(s.schema.column(s.mfaField()), false).Error == nil
 }

@@ -33,6 +33,10 @@ definitions:
     type: object
   goauth.APIKey:
     properties:
+      allowedHosts:
+        items:
+          type: string
+        type: array
       createdAt:
         type: string
       expiresAt:
@@ -86,6 +90,16 @@ definitions:
     type: object
   goauth.CreateAPIKeyDTO:
     properties:
+      allowedHosts:
+        description: |-
+          AllowedHosts matches the request Host only (not Origin/Referer/
+          X-Forwarded-Host), so a reverse proxy must preserve the public host.
+        example:
+        - example.com
+        - '*.example.org'
+        items:
+          type: string
+        type: array
       expiresAt:
         example: "2027-12-31T23:59:59Z"
         type: string
@@ -104,6 +118,9 @@ definitions:
     type: object
   goauth.CreateRoleDTO:
     properties:
+      description:
+        example: Read-only auditor
+        type: string
       name:
         example: auditor
         type: string
@@ -114,6 +131,13 @@ definitions:
         items:
           type: string
         type: array
+      type:
+        enum:
+        - system
+        - user
+        - api
+        example: user
+        type: string
     required:
     - name
     type: object
@@ -129,16 +153,30 @@ definitions:
     - email
     - password
     type: object
+  goauth.MFAStatusView:
+    properties:
+      enabled:
+        type: boolean
+      questions:
+        items:
+          type: string
+        type: array
+    type: object
   goauth.OTPLoginDTO:
     properties:
       email:
         example: jane@example.com
         type: string
+      identifier:
+        example: jane@example.com
+        type: string
       otpCode:
         example: "482913"
         type: string
+      phone:
+        example: "+251912345678"
+        type: string
     required:
-    - email
     - otpCode
     type: object
   goauth.OTPRequestDTO:
@@ -146,8 +184,12 @@ definitions:
       email:
         example: jane@example.com
         type: string
-    required:
-    - email
+      identifier:
+        example: jane@example.com
+        type: string
+      phone:
+        example: "+251912345678"
+        type: string
     type: object
   goauth.OnboardingCompleteDTO:
     properties:
@@ -220,6 +262,8 @@ definitions:
     type: object
   goauth.Role:
     properties:
+      description:
+        type: string
       id:
         type: integer
       name:
@@ -228,6 +272,8 @@ definitions:
         items:
           type: string
         type: array
+      type:
+        type: string
     type: object
   goauth.RolePermissionsDTO:
     properties:
@@ -240,6 +286,13 @@ definitions:
         type: array
     required:
     - permissions
+    type: object
+  goauth.SecurityQuestionOption:
+    properties:
+      key:
+        type: string
+      prompt:
+        type: string
     type: object
   goauth.SessionView:
     properties:
@@ -444,6 +497,7 @@ definitions:
     - FILE_INVALID_SORT
     - FILE_TOO_LARGE
     - FILE_UPLOAD_NOT_CONFIRMED
+    - FILE_CHECKSUM_MISMATCH
     - FILE_OWNERSHIP_FORBIDDEN
     - DB_DUPLICATE_ENTRY
     - DB_QUERY_FAILED
@@ -475,6 +529,7 @@ definitions:
     - FileInvalidSort
     - FileTooLarge
     - FileUploadNotConfirmed
+    - FileChecksumMismatch
     - FileOwnershipForbidden
     - DBDuplicateEntry
     - DBQueryFailed
@@ -494,6 +549,10 @@ definitions:
     properties:
       bucket:
         type: string
+      checksum:
+        type: string
+      checksumVerified:
+        type: boolean
       createdAt:
         type: string
       description:
@@ -554,6 +613,9 @@ definitions:
     type: object
   gofile.RequestUploadDTO:
     properties:
+      checksum:
+        example: sha256-hex
+        type: string
       fileName:
         example: avatar.png
         type: string
@@ -648,7 +710,7 @@ info:
 paths:
   /auth/api-keys:
     get:
-      description: Lists the current user's API keys (secrets omitted).
+      description: Admin-only. Lists the current admin's API keys (secrets omitted).
       produces:
       - application/json
       responses:
@@ -670,7 +732,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a server-to-server API key (returns the secret once).
+      description: Admin-only. Creates a server-to-server API key (returns the secret
+        once).
       parameters:
       - description: API key definition
         in: body
@@ -791,6 +854,60 @@ paths:
       summary: Assign a role to an API key
       tags:
       - api-keys
+  /auth/api-keys/{keyId}/rotate:
+    post:
+      description: Admin-only. Replaces the secret and returns the new one once.
+      parameters:
+      - description: API key ID
+        example: "1"
+        in: path
+        name: keyId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Rotated key (includes the new raw secret)
+          schema:
+            $ref: '#/definitions/goauth.APIKeyWithRaw'
+        "403":
+          description: Missing admin.access permission
+          schema:
+            $ref: '#/definitions/goerror.AppError'
+        "404":
+          description: Key not found
+          schema:
+            $ref: '#/definitions/goerror.AppError'
+      security:
+      - Bearer: []
+      summary: Rotate an API key secret
+      tags:
+      - api-keys
+  /auth/impersonate/{userId}:
+    post:
+      responses: {}
+      security:
+      - Bearer: []
+      summary: Start impersonating a non-admin user
+      tags:
+      - impersonation
+  /auth/impersonate/status:
+    get:
+      responses: {}
+      security:
+      - Bearer: []
+      summary: Get the active impersonation session
+      tags:
+      - impersonation
+  /auth/impersonate/stop:
+    post:
+      responses: {}
+      security:
+      - Bearer: []
+      summary: Stop impersonating and restore the admin session
+      tags:
+      - impersonation
   /auth/login:
     post:
       consumes:
@@ -933,6 +1050,41 @@ paths:
       summary: Get current user permissions
       tags:
       - authentication
+  /auth/mfa:
+    get:
+      responses:
+        "200":
+          description: MFA enrollment and recovery questions
+          schema:
+            $ref: '#/definitions/goauth.MFAStatusView'
+      security:
+      - Bearer: []
+      summary: Get MFA status
+      tags:
+      - mfa
+  /auth/mfa/disable:
+    post:
+      responses: {}
+      security:
+      - Bearer: []
+      summary: Disable MFA after confirming an email OTP code
+      tags:
+      - mfa
+  /auth/mfa/enable:
+    post:
+      responses: {}
+      security:
+      - Bearer: []
+      summary: Enable MFA after confirming an email OTP code
+      tags:
+      - mfa
+  /auth/mfa/recover:
+    post:
+      description: Disables MFA when the answer matches. Does not issue tokens.
+      responses: {}
+      summary: Recover an account by answering a configured question
+      tags:
+      - mfa
   /auth/onboarding/complete:
     post:
       consumes:
@@ -1352,6 +1504,25 @@ paths:
       summary: Assign role permissions
       tags:
       - rbac
+  /auth/security-questions:
+    get:
+      responses:
+        "200":
+          description: Question catalog
+          schema:
+            items:
+              $ref: '#/definitions/goauth.SecurityQuestionOption'
+            type: array
+      summary: List preset security questions
+      tags:
+      - mfa
+    post:
+      responses: {}
+      security:
+      - Bearer: []
+      summary: Save hashed answers to recovery questions
+      tags:
+      - mfa
   /auth/update-password:
     post:
       consumes:

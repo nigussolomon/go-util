@@ -227,11 +227,29 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 	return s.issueTokens(user)
 }
 
+// isNilValue reports whether value is nil, including typed-nil pointers, maps,
+// slices, interfaces, channels and funcs, so JSON null and hook-injected nil
+// pointers are both skipped rather than stringified to "<nil>".
+func isNilValue(value any) bool {
+	if value == nil {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Slice, reflect.Interface, reflect.Chan, reflect.Func:
+		return v.IsNil()
+	}
+	return false
+}
+
 // applyPayload copies safe string fields from a hook-mutated payload onto the user,
 // skipping all sensitive/protected columns.
 func (s *Service) applyPayload(user any, payload map[string]any) {
 	sensitive := s.sensitiveFields()
 	for key, value := range payload {
+		if isNilValue(value) {
+			continue
+		}
 		fieldName, ok := s.schema.resolve(key)
 		if !ok || sensitive[fieldName] {
 			continue

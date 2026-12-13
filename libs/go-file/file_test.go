@@ -1,10 +1,14 @@
 package gofile
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,12 +22,13 @@ import (
 )
 
 type fakeStore struct {
-	objects   map[string]bool
-	contents  map[string][]byte
-	sizes     map[string]int64
-	deleted   []string
-	infoErr   error
-	deleteErr error
+	objects        map[string]bool
+	contents       map[string][]byte
+	sizes          map[string]int64
+	deleted        []string
+	infoErr        error
+	deleteErr      error
+	getObjectCalls int
 }
 
 func (f *fakeStore) GeneratePresignedUploadURL(_ context.Context, key, contentType string, expires time.Duration) (*PresignedUploadResult, error) {
@@ -58,8 +63,9 @@ func (f *fakeStore) ObjectInfo(_ context.Context, key string) (bool, int64, erro
 	}
 	return true, 0, nil
 }
-func (f *fakeStore) GetObject(_ context.Context, key string) ([]byte, error) {
-	return f.contents[key], nil
+func (f *fakeStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
+	f.getObjectCalls++
+	return io.NopCloser(bytes.NewReader(f.contents[key])), nil
 }
 func (f *fakeStore) Bucket() string    { return "test-bucket" }
 func (f *fakeStore) PublicURL() string { return "https://storage.test" }
@@ -424,6 +430,12 @@ func TestS3ServiceObjectInfoDistinguishes404From500(t *testing.T) {
 	}
 }
 
+// checksumHex is the test-only in-memory counterpart of objectChecksumHex.
+func checksumHex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 func TestChecksumVerification(t *testing.T) {
 	service, store := testService(t)
 	data := []byte("hello checksum")
@@ -455,6 +467,33 @@ func TestChecksumVerification(t *testing.T) {
 	valid, _, err = service.VerifyFile(c, "f1")
 	if err != nil || valid {
 		t.Fatalf("tampered file should fail: valid=%v err=%v", valid, err)
+	}
+}
+
+// TestConfirmChecksSizeBeforeChecksum ensures an oversized upload is rejected
+// from ObjectInfo metadata without downloading the object body to hash it. This
+// guards against a caller forcing a large read during confirmation.
+func TestConfirmChecksSizeBeforeChecksum(t *testing.T) {
+	service, store := testService(t)
+	service.opts.Upload.MaxFileSize = 10
+	data := []byte("some data")
+	sum := checksumHex(data)
+	upload, err := service.RequestUpload(uploadContext(""),
+		RequestUploadDTO{FileName: "big.bin", MimeType: "application/octet-stream", Checksum: sum}, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.objects[upload.Key] = true
+	store.sizes[upload.Key] = 100
+	store.contents[upload.Key] = data
+
+	_, err = service.ConfirmUpload(uploadContext(""), ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key})
+	appErr, ok := goerror.As(err)
+	if !ok || appErr.Key != goerror.FileTooLarge || appErr.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("confirm err = %#v", err)
+	}
+	if store.getObjectCalls != 0 {
+		t.Fatalf("oversized confirm must not read the object body, getObject calls = %d", store.getObjectCalls)
 	}
 }
 

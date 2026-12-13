@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nigussolomon/go-util/libs/go-error"
@@ -145,11 +147,53 @@ func (s *Service) handleRecoverMFA(c *gin.Context) {
 		Answer      string `json:"answer"`
 	}
 	_ = json.Unmarshal(body, &dto)
+	if !s.allowMFARecover(c, dto.Email) {
+		abortError(c, invalidCredentials())
+		return
+	}
 	if !s.RecoverMFA(dto.Email, dto.QuestionKey, dto.Answer) {
 		abortError(c, invalidCredentials())
 		return
 	}
 	respond(c, http.StatusOK, "MFA disabled, sign in to continue", nil)
+}
+
+// Per-account recovery limits. Security answers are lower entropy than
+// passwords, so this cap stays on even when general rate limiting is disabled;
+// the per-IP limiter alone can be bypassed by rotating source addresses.
+//
+// Note the cap counts every attempt regardless of correctness, so an attacker
+// can burn a victim's budget and lock them out of recovery for the TTL window.
+// This is inherent to the limiter and is intentionally not tied to
+// RateLimit.Enabled, so it cannot be switched off by disabling request limits.
+const (
+	defaultMFARecoverLimit = 5
+	defaultMFARecoverTTL   = 15 * time.Minute
+)
+
+// allowMFARecover caps recovery attempts per account, independent of the
+// per-IP limiter, so an attacker cannot brute-force a low-entropy security
+// answer by rotating source IPs. It reuses the configured rate-limit store so
+// multi-replica deployments share the counter.
+func (s *Service) allowMFARecover(c *gin.Context, identifier string) bool {
+	limit, ttl := defaultMFARecoverLimit, defaultMFARecoverTTL
+	var store RateLimitStore = s.limiter
+	if opts := s.opts.RateLimit; opts != nil {
+		if opts.MFARecover.Limit > 0 && opts.MFARecover.TTLSeconds > 0 {
+			limit = opts.MFARecover.Limit
+			ttl = time.Duration(opts.MFARecover.TTLSeconds) * time.Second
+		}
+		if opts.Store != nil {
+			store = opts.Store
+		}
+	}
+	key := "mfa/recover:account:" + strings.ToLower(strings.TrimSpace(identifier))
+	allowed, err := store.Allow(c.Request.Context(), key, limit, ttl)
+	if err != nil {
+		// Fail open on transient store outages rather than locking all users out.
+		return true
+	}
+	return allowed
 }
 
 // handleAuthConfig exposes non-sensitive client-facing auth settings.

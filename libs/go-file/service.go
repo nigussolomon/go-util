@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -245,20 +246,8 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	if !exists {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileUploadNotConfirmed, nil)
 	}
-	if file.Checksum != "" {
-		object, err := s.s3.GetObject(ctx, file.Key)
-		if err != nil {
-			return nil, err
-		}
-		if file.Checksum != checksumHex(object) {
-			_ = s.s3.DeleteObject(ctx, file.Key)
-			_ = db.Delete(&file).Error
-			return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileChecksumMismatch, nil)
-		}
-		file.ChecksumVerified = true
-	}
-
-	file.Size = size
+	// Enforce the size limit before reading the object body so a caller cannot
+	// force a large read during confirmation by uploading an oversized object.
 	if s.opts.Upload != nil && s.opts.Upload.MaxFileSize > 0 && size > s.opts.Upload.MaxFileSize {
 		// Reject over-size uploads fail-closed: drop the orphaned object AND the
 		// pending metadata row so neither lingers, then report 413.
@@ -270,6 +259,28 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 		}
 		return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
 	}
+	if file.Checksum != "" {
+		object, err := s.s3.GetObject(ctx, file.Key)
+		if err != nil {
+			return nil, err
+		}
+		actual, hashErr := objectChecksumHex(object)
+		closeErr := object.Close()
+		if hashErr != nil {
+			return nil, hashErr
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		if file.Checksum != actual {
+			_ = s.s3.DeleteObject(ctx, file.Key)
+			_ = db.Delete(&file).Error
+			return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileChecksumMismatch, nil)
+		}
+		file.ChecksumVerified = true
+	}
+
+	file.Size = size
 
 	file.Status = StatusConfirmed
 	file.URL = s.publicURL(file.Key)
@@ -505,9 +516,14 @@ func normalizeChecksum(value string) string {
 	return value
 }
 
-func checksumHex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+// objectChecksumHex streams r through SHA-256 so large objects are never fully
+// buffered in memory.
+func objectChecksumHex(r io.Reader) (string, error) {
+	hash := sha256.New()
+	if _, err := io.Copy(hash, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // VerifyFile re-hashes the stored object and compares it with the recorded
@@ -524,7 +540,15 @@ func (s *Service) VerifyFile(c *gin.Context, fileID string) (bool, string, error
 	if err != nil {
 		return false, "", err
 	}
-	return checksumHex(object) == file.Checksum, file.Checksum, nil
+	actual, hashErr := objectChecksumHex(object)
+	closeErr := object.Close()
+	if hashErr != nil {
+		return false, "", hashErr
+	}
+	if closeErr != nil {
+		return false, "", closeErr
+	}
+	return actual == file.Checksum, file.Checksum, nil
 }
 
 // Attach links a confirmed file to an entity. Only the file owner (or an

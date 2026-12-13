@@ -212,7 +212,7 @@ Mutations give feedback through `useToast()` from `@workspace/ui/components/toas
 - `/audit-logs`: entity/action/status filters from `GET /auditlogs/filters`,
   tabbed detail dialog (Overview, Request, Response, Changes, Raw).
 - `/files`: upload via `FileUpload`, list, download (presigned URL), delete.
-- `/keys`: create (secret shown once), list, revoke, role assignment. Only **api** roles can be attached to a key.
+- `/keys`: admin-only (`admin.access`) — create (secret shown once), list, revoke, rotate, role assignment. Only **api** roles can be attached to a key.
 - MFA uses the shared email/phone OTP routes with a generic `identifier`; the
   channel comes from `GET /auth/config`, never from a hardcoded label.
 - Social login presents a Google button on the login page only when the server

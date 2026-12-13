@@ -133,6 +133,7 @@ Key options set here:
   or capture codes in dev; wire real email/SMS in production.
 - `Session` — single-session by default; `SESSION_MULTI=true` enables multiple.
 - `APIKey` — server-to-server keys; raw key is returned once and stored hashed.
+  Key management (`/auth/api-keys*`) is admin-only (`admin.access`).
 - `AuditSink` — auth events share the main audit ledger.
 
 Routes are registered at `/api/auth` (register, login, refresh, logout, `/me`,

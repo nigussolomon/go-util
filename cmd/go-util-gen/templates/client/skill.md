@@ -395,14 +395,17 @@ Roles carry a `description` shown in role forms, lists and selectors.
 
 ### API key restrictions and audits
 
-API keys accept optional `allowedHosts` (exact hosts or `*.example.com`
-wildcards). Empty means unrestricted. Validation resolves the caller host from
-Origin / Referer / X-Forwarded-Host / Host and rejects mismatches. API key
-mutations (including rotation), security-question setup, OAuth
-connect/disconnect and MFA / impersonation failures are audited with
-pseudonymous IDs — never secrets. The audit redactor drops any field named
-`key` / `rawKey` from captured bodies; rotate a key with
-`POST /auth/api-keys/:keyId/rotate` (old secret immediately invalid).
+API key management (`/auth/api-keys*`) is **admin-only** (`admin.access`); the
+admin app owns the `/keys` page and the user portal has no self-service keys.
+Keys accept optional `allowedHosts` (exact hosts or `*.example.com` wildcards).
+Empty means unrestricted. Validation compares them against the request `Host`
+only — `Origin`, `Referer` and `X-Forwarded-Host` are client-controlled and are
+ignored, so a reverse proxy must preserve the public `Host`. API key mutations
+(including rotation), security-question setup, OAuth connect/disconnect and
+MFA / impersonation failures are audited with pseudonymous IDs — never secrets.
+The audit redactor drops any field named `key` / `rawKey` from captured bodies;
+rotate a key with `POST /auth/api-keys/:keyId/rotate` (old secret immediately
+invalid).
 
 ### Date and time inputs
 
