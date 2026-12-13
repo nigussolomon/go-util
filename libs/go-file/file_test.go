@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -382,6 +383,80 @@ func TestFileUpdatePartialPatchAndReadOwnership(t *testing.T) {
 	appErr, ok := goerror.As(err)
 	if !ok || appErr.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated update err = %#v", err)
+	}
+}
+
+func TestFileListReadOwnershipAndSortAllowlist(t *testing.T) {
+	service, store := testService(t)
+	service.opts.SuperAdminPermission = "admin.access"
+	service.opts.OwnershipBypassPermissions = []string{"admin.access"}
+	service.opts.EnforceReadOwnership = true
+
+	uploadAndConfirm := func(name, userID string, owner uint) string {
+		t.Helper()
+		u, err := service.RequestUpload(uploadContext(fmt.Sprintf(`{"fileName":%q,"mimeType":"image/png"}`, name)),
+			RequestUploadDTO{FileName: name, MimeType: "image/png"}, userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.objects[u.Key] = true
+		if _, err := service.ConfirmUpload(ctxWithFileUser(owner, nil), ConfirmUploadDTO{FileID: u.FileID, Key: u.Key}); err != nil {
+			t.Fatal(err)
+		}
+		return u.FileID
+	}
+	seven := uploadAndConfirm("seven.png", "7", 7)
+	eight := uploadAndConfirm("eight.png", "8", 8)
+
+	assertIDs := func(c *gin.Context, want ...string) {
+		t.Helper()
+		result, err := service.FindAll(c, ListQuery{Page: 1, Limit: 10})
+		if err != nil {
+			t.Fatalf("FindAll -> %v", err)
+		}
+		if len(result.Data) != len(want) {
+			t.Fatalf("FindAll returned %d files, want %d: %#v", len(result.Data), len(want), result.Data)
+		}
+		got := make([]string, 0, len(result.Data))
+		for _, file := range result.Data {
+			got = append(got, file.ID)
+		}
+		sort.Strings(got)
+		expected := append([]string(nil), want...)
+		sort.Strings(expected)
+		for i := range expected {
+			if got[i] != expected[i] {
+				t.Errorf("file[%d] = %q, want %q", i, got[i], expected[i])
+			}
+		}
+	}
+
+	assertIDs(ctxWithFileUser(uint(7), nil), seven)
+	assertIDs(ctxWithFileUser(uint(8), nil), eight)
+	assertIDs(ctxWithFileUser(uint(9), nil))
+	// Admin bypass sees every user's files.
+	assertIDs(ctxWithFileUser(uint(9), []string{"admin.access"}), seven, eight)
+
+	// No caller in the context fails closed when read ownership is enforced.
+	_, err := service.FindAll(testContextForFile(), ListQuery{})
+	appErr, ok := goerror.As(err)
+	if !ok || appErr.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated list err = %#v", err)
+	}
+
+	// M2 regression: sort fields are allowlisted before reaching GORM Order().
+	if _, err := service.FindAll(ctxWithFileUser(uint(7), nil),
+		ListQuery{Page: 1, Limit: 10, OrderBy: "id); DROP TABLE files--"}); err == nil {
+		t.Fatal("expected invalid orderBy to be rejected")
+	} else {
+		appErr, ok := goerror.As(err)
+		if !ok || appErr.Key != goerror.FileInvalidSort {
+			t.Fatalf("invalid orderBy err = %#v", err)
+		}
+	}
+	if _, err := service.FindAll(ctxWithFileUser(uint(7), nil),
+		ListQuery{Page: 1, Limit: 10, OrderBy: "createdAt"}); err != nil {
+		t.Fatalf("valid orderBy rejected: %v", err)
 	}
 }
 

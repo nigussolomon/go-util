@@ -347,7 +347,20 @@ func (s *Service) DeleteFile(c *gin.Context, fileID string) (bool, error) {
 }
 
 func (s *Service) FindAll(c *gin.Context, query ListQuery) (ListResult, error) {
-	return s.list(c, query, "")
+	if !s.opts.EnforceReadOwnership {
+		return s.list(c, query, "")
+	}
+	// Read ownership is opt-in for library users. When enabled, list like GetFile:
+	// fail closed without a caller, let bypass users see everything, and scope
+	// everyone else to their own files.
+	user := s.currentUser(c)
+	if user == nil {
+		return ListResult{}, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+	}
+	if s.isOwnershipBypass(user) {
+		return s.list(c, query, "")
+	}
+	return s.list(c, query, fmt.Sprint(user.ID))
 }
 
 func (s *Service) FindMine(c *gin.Context, userID string, query ListQuery) (ListResult, error) {

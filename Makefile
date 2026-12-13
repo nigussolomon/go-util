@@ -11,7 +11,7 @@ MINIO_PORT         ?= 9000
 S3_BUCKET          ?= go-util
 E2E_S3_ENDPOINT   ?= http://localhost:$(MINIO_PORT)
 
-.PHONY: build test vet fmt fmt-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe ui-build ui-check gen gen-check
+.PHONY: build test vet fmt fmt-check security-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe ui-build ui-check gen gen-check
 
 # Run a go command once per workspace module. `./...` is not resolvable from the
 # workspace root (no module there), so each module is entered explicitly.
@@ -37,8 +37,24 @@ fmt:
 fmt-check:
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 
+# Guard the demo/generated file wiring: without this flag, any files.read
+# holder can list and download another user's files (read-side ownership gap).
+security-check:
+	@files=$$(grep -rlE 'gofile\.Options[[:space:]]*\{' app cmd/go-util-gen/templates \
+	          --include='*.go' --include='*.tmpl' | grep -v '_test\.' || true); \
+	if [ -z "$$files" ]; then \
+		echo "security-check: no gofile.Options literals found; guard did not verify anything"; exit 1; \
+	fi; \
+	for f in $$files; do \
+		opts=$$(grep -oE 'gofile\.Options[[:space:]]*\{' "$$f" | wc -l); \
+		flags=$$(grep -oE 'EnforceReadOwnership:[[:space:]]+true' "$$f" | wc -l); \
+		if [ "$$flags" -lt "$$opts" ]; then \
+			echo "$$f: $$opts gofile.Options literal(s) but only $$flags EnforceReadOwnership: true"; exit 1; \
+		fi; \
+	done
+
 # Local gate: mirrors CI (formatting, vet, tests, build).
-check: fmt-check vet test build
+check: fmt-check vet test build security-check
 
 db-up:
 	docker compose -f db/docker-compose.yml up -d

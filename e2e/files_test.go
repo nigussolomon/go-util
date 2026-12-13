@@ -215,3 +215,33 @@ func TestF10_OwnershipDeny(t *testing.T) {
 	}
 	markPass("F10")
 }
+
+// F11/F12: read ownership is enforced on file listing and download URLs.
+func TestF11_ReadOwnership(t *testing.T) {
+	owner := memberToken(t)
+	other := memberToken(t)
+	id := fullUpload(t, owner, "private.png", "image/png")
+
+	code, m, _ := req(http.MethodGet, "/api/files", other, "")
+	if code != http.StatusOK {
+		t.Fatalf("other user list -> %d: %v", code, m)
+	}
+	for _, raw := range m["data"].([]any) {
+		if str(raw.(map[string]any), "id") == id {
+			t.Fatalf("other user sees owner's file in list: %#v", m["data"])
+		}
+	}
+	code, m, _ = req(http.MethodGet, "/api/files/"+id+"/download", other, "")
+	if code != http.StatusNotFound {
+		t.Fatalf("non-owner download -> %d, want 404: %v", code, m)
+	}
+
+	// The owner still gets a download URL. Mark scenarios only after all
+	// assertions pass so the coverage gate cannot count a failed scenario.
+	code, m, _ = req(http.MethodGet, "/api/files/"+id+"/download", owner, "")
+	if code != http.StatusOK {
+		t.Fatalf("owner download -> %d: %v", code, m)
+	}
+	markPass("F11")
+	markPass("F12")
+}

@@ -144,6 +144,8 @@ var Manifest = []Scenario{
 	{ID: "F8", Claims: []string{"go-file.update"}, Route: "PATCH /api/files/:id"},
 	{ID: "F9", Claims: []string{"go-file.delete"}, Route: "DELETE /api/files/:id"},
 	{ID: "F10", Claims: []string{"go-file.ownership.deny"}, Route: "DELETE /api/files/:id"},
+	{ID: "F11", Claims: []string{"go-file.list.ownership"}, Route: "GET /api/files"},
+	{ID: "F12", Claims: []string{"go-file.download.ownership"}, Route: "GET /api/files/:id/download"},
 
 	// ---- swagger ----
 	{ID: "S1", Claims: []string{"swagger.doc"}, Route: "GET /swagger/doc.json"},

@@ -34,7 +34,10 @@ type Options struct {
 	SuperAdminPermission string
 
 	// EnforceReadOwnership, when true, restricts GetFile and GetDownloadURL to the
-	// file's owner or a bypass user (returning 404 on mismatch).
+	// file's owner or a bypass user (returning 404 on mismatch). It also scopes
+	// FindAll to the caller's files and fails with 401 when no caller is present;
+	// bypass users keep the unscoped listing behavior. FindMine is unchanged:
+	// it lists the user ID passed by the caller.
 	EnforceReadOwnership bool
 
 	// MaxBodyBytes caps HTTP JSON request bodies (default 64 KiB).

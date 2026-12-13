@@ -34,6 +34,7 @@ func NewFileService(cfg config.Config, db *gorm.DB, authService *goauth.Service)
 			},
 		},
 		Authorizer:                 authService,
+		EnforceReadOwnership:       true,
 		OwnershipBypassPermissions: []string{"admin.access"},
 		SuperAdminPermission:       "admin.access",
 	})
