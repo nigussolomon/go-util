@@ -46,8 +46,29 @@ func TestOTPLogin(t *testing.T) {
 		t.Fatalf("otp login = %#v, %v", login, err)
 	}
 	if _, err := service.LoginWithOTP(bodyContext(http.MethodPost, "/auth/otp/login",
-		`{"email":"user@example.com","otpCode":"000000"}`)); err == nil {
-		t.Fatal("wrong code accepted (unless it coincidentally matched)")
+		`{"email":"user@example.com","otpCode":"`+captured+`"}`)); err == nil {
+		t.Fatal("OTP code was accepted twice")
+	}
+}
+
+func TestOTPRequestCooldownDeduplicatesDelivery(t *testing.T) {
+	deliveries := 0
+	service := newTestService(t, authTestDB(t), func(options *Options) {
+		options.OTP = &OTPOptions{DeliverCode: func(OTPDelivery) error {
+			deliveries++
+			return nil
+		}}
+	})
+	registerTestUser(t, service)
+
+	for i := 0; i < 2; i++ {
+		if err := service.RequestOTP(bodyContext(http.MethodPost, "/auth/otp/request",
+			`{"email":"user@example.com"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if deliveries != 1 {
+		t.Fatalf("deliveries = %d, want 1", deliveries)
 	}
 }
 
@@ -116,6 +137,10 @@ func TestVerificationFlow(t *testing.T) {
 		`{"email":"user@example.com","code":"`+captured+`"}`))
 	if err != nil || verified.AccessToken == "" {
 		t.Fatalf("verify = %#v, %v", verified, err)
+	}
+	if _, err := service.VerifyAccount(bodyContext(http.MethodPost, "/auth/verify",
+		`{"email":"user@example.com","code":"`+captured+`"}`)); err == nil {
+		t.Fatal("verification code was accepted twice")
 	}
 	if _, err := service.Login(bodyContext(http.MethodPost, "/auth/login",
 		`{"email":"user@example.com","password":"password123"}`)); err != nil {

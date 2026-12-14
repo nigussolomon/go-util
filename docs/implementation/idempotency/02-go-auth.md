@@ -1,5 +1,9 @@
 # Phase 2 — `go-auth` replay protection and auth-specific idempotency
 
+**Status: in progress.** Atomic delivery cooldown claims and one-time OTP,
+verification, and password-reset consumption are implemented. Token-response
+replay and distributed rate-limit storage remain follow-up work in this phase.
+
 ## Objective
 
 Prevent duplicate security-sensitive operations while preserving anti-enumeration,

@@ -89,8 +89,11 @@ func (s *Service) RequestPasswordReset(c *gin.Context) error {
 	if lock := s.schema.timeField(user, lockField); lock != nil && now.Before(*lock) {
 		return nil
 	}
-	if last := s.schema.timeField(user, lastRequestField); last != nil &&
-		now.Sub(*last) < time.Duration(opts.CooldownSeconds)*time.Second {
+	claimed, err := s.claimDeliverySlot(user, lastRequestField, time.Duration(opts.CooldownSeconds)*time.Second)
+	if err != nil {
+		return err
+	}
+	if !claimed {
 		return nil
 	}
 	_ = s.schema.setInt(user, attemptsField, 0)
@@ -165,15 +168,29 @@ func (s *Service) ResetPassword(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	_ = s.schema.setString(user, s.passkeyGoName, hash)
-	_ = s.schema.setString(user, tokenField, "")
-	_ = s.schema.setTime(user, expiresField, nil)
-	_ = s.schema.setInt(user, attemptsField, 0)
-	_ = s.schema.setTime(user, lockField, nil)
-	_ = s.schema.setTime(user, lastRequestField, nil)
+	updates := map[string]any{
+		s.schema.column(s.passkeyGoName):  hash,
+		s.schema.column(tokenField):       "",
+		s.schema.column(expiresField):     nil,
+		s.schema.column(attemptsField):    0,
+		s.schema.column(lockField):        nil,
+		s.schema.column(lastRequestField): nil,
+	}
 	if s.opts.LoginAttempts != nil {
-		_ = s.schema.setInt(user, s.schema.mustResolve(s.opts.LoginAttempts.AttemptsField, "login_attempts"), 0)
-		_ = s.schema.setTime(user, s.schema.mustResolve(s.opts.LoginAttempts.LockUntilField, "login_locked_until"), nil)
+		updates[s.schema.column(s.schema.mustResolve(s.opts.LoginAttempts.AttemptsField, "login_attempts"))] = 0
+		updates[s.schema.column(s.schema.mustResolve(s.opts.LoginAttempts.LockUntilField, "login_locked_until"))] = nil
+	}
+	tokenHash := hashHighEntropyToken(s.opts.JWTSecret, token)
+	result := s.db.Model(user).
+		Where(s.schema.pkDBName+" = ?", s.schema.primaryKey(user)).
+		Where(s.schema.column(tokenField)+" = ?", tokenHash).
+		Where(s.schema.column(expiresField)+" > ?", now).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return invalidCredentials()
 	}
 	s.setAuditUser(c, user)
 	return s.invalidateAllSessions(user)

@@ -34,6 +34,13 @@ func (s *Service) verificationFields() (verified, verifiedAt, codeHash, expires,
 func (s *Service) sendVerificationCode(user any, identifier string) error {
 	opts := s.opts.Verification
 	_, _, codeField, expiresField, _, lastSentField, _ := s.verificationFields()
+	claimed, err := s.claimDeliverySlot(user, lastSentField, time.Duration(opts.CooldownSeconds)*time.Second)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return nil
+	}
 	code, err := generateCode(opts.CodeLength)
 	if err != nil {
 		return err
@@ -114,14 +121,15 @@ func (s *Service) VerifyAccount(c *gin.Context) (Tokens, error) {
 		return Tokens{}, invalidCredentials()
 	}
 
-	_ = s.schema.setBool(user, verifiedField, true)
-	_ = s.schema.setTime(user, verifiedAtField, &now)
-	_ = s.schema.setString(user, codeField, "")
-	_ = s.schema.setTime(user, expiresField, nil)
-	_ = s.schema.setInt(user, attemptsField, 0)
-	_ = s.schema.setTime(user, lockField, nil)
-	if err := s.db.Save(user).Error; err != nil {
+	consumed, err := s.consumeOneTimeCode(user, codeField, expiresField, attemptsField, lockField, map[string]any{
+		s.schema.column(verifiedField):   true,
+		s.schema.column(verifiedAtField): now,
+	})
+	if err != nil {
 		return Tokens{}, err
+	}
+	if !consumed {
+		return Tokens{}, invalidCredentials()
 	}
 	return s.issueTokens(user)
 }

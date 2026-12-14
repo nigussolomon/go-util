@@ -115,12 +115,12 @@ func (s *Service) LoginWithOTP(c *gin.Context) (Tokens, error) {
 		return Tokens{}, invalidCredentials()
 	}
 
-	_ = s.schema.setString(user, codeField, "")
-	_ = s.schema.setTime(user, expiresField, nil)
-	_ = s.schema.setInt(user, attemptsField, 0)
-	_ = s.schema.setTime(user, lockField, nil)
-	if err := s.db.Save(user).Error; err != nil {
+	consumed, err := s.consumeOneTimeCode(user, codeField, expiresField, attemptsField, lockField, nil)
+	if err != nil {
 		return Tokens{}, err
+	}
+	if !consumed {
+		return Tokens{}, invalidCredentials()
 	}
 	s.setAuditUser(c, user)
 	return s.issueTokens(user)
@@ -135,8 +135,11 @@ func (s *Service) sendOTP(user any, identifier string) error {
 	if lock := s.schema.timeField(user, lockField); lock != nil && now.Before(*lock) {
 		return nil
 	}
-	if last := s.schema.timeField(user, lastSentField); last != nil &&
-		now.Sub(*last) < time.Duration(opts.CooldownSeconds)*time.Second {
+	claimed, err := s.claimDeliverySlot(user, lastSentField, time.Duration(opts.CooldownSeconds)*time.Second)
+	if err != nil {
+		return err
+	}
+	if !claimed {
 		return nil
 	}
 	_ = s.schema.setInt(user, attemptsField, 0)
@@ -187,11 +190,8 @@ func (s *Service) verifyAndConsumeOTP(user any, code string) bool {
 		_ = s.db.Save(user).Error
 		return false
 	}
-	_ = s.schema.setString(user, codeField, "")
-	_ = s.schema.setTime(user, expiresField, nil)
-	_ = s.schema.setInt(user, attemptsField, 0)
-	_ = s.schema.setTime(user, lockField, nil)
-	return s.db.Save(user).Error == nil
+	consumed, err := s.consumeOneTimeCode(user, codeField, expiresField, attemptsField, lockField, nil)
+	return err == nil && consumed
 }
 
 // otpIdentifier accepts any supported identifier field so the same OTP routes
