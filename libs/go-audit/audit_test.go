@@ -1,7 +1,9 @@
 package goaudit
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,40 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+func TestLoggingMiddlewareEmitsStructuredCompletion(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var output bytes.Buffer
+	logger := NewLogger(LoggerOptions{Format: "json", Output: &output})
+	router := gin.New()
+	router.Use(LoggingMiddleware(logger, LoggingOptions{
+		UserID: func(c *gin.Context) string { return "user-42" },
+	}))
+	router.GET("/things/:id", func(c *gin.Context) {
+		if RequestID(c) == "" || Logger(c) == nil {
+			t.Fatal("request context was not enriched")
+		}
+		c.String(http.StatusCreated, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/things/7", nil)
+	req.Header.Set(RequestIDHeader, "request-123")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	if recorder.Header().Get(RequestIDHeader) != "request-123" {
+		t.Fatalf("request id = %q", recorder.Header().Get(RequestIDHeader))
+	}
+	var event map[string]any
+	if err := json.Unmarshal(output.Bytes(), &event); err != nil {
+		t.Fatalf("invalid structured log: %v (%s)", err, output.String())
+	}
+	if event["msg"] != eventHTTPCompleted || event["request_id"] != "request-123" ||
+		event["route"] != "/things/:id" || event["status"] != float64(http.StatusCreated) ||
+		event["user_id"] != "user-42" {
+		t.Fatalf("completion event = %#v", event)
+	}
+}
 
 type memorySink struct {
 	mu      sync.Mutex

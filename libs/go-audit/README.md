@@ -4,7 +4,41 @@ Request / response / client capture for Gin APIs, with built-in **secret redacti
 and a storage-agnostic `Sink` interface. It is the persistence-agnostic half of the
 audit trail: `go-crud` observes a domain mutation and enriches the captured context
 with before/after DB state, and `go-audit`'s middleware persists the combined
-record.
+record. It also provides the platform's structured request logging and request
+correlation helpers; operational logs and audit records remain separate streams.
+
+## Operational request logging
+
+Use `LoggingMiddleware` for one structured completion event per HTTP request.
+It establishes a validated `X-Request-Id`, never captures bodies, and can enrich
+the event with authenticated user and tenant IDs:
+
+```go
+logger := goaudit.NewLogger(goaudit.LoggerOptions{
+    Level:  goaudit.ParseLogLevel(os.Getenv("LOG_LEVEL")),
+    Format: os.Getenv("LOG_FORMAT"), // json or text
+})
+router.Use(goaudit.LoggingMiddleware(logger, goaudit.LoggingOptions{
+    UserID: func(c *gin.Context) string {
+        // Resolve the authenticated principal here.
+        return ""
+    },
+}))
+router.Use(goaudit.Middleware(auditSink, goaudit.Options{Logger: logger}))
+```
+
+The event is named `http.request.completed` and includes method, route, status,
+status class, duration, response size, client IP, user agent, and request ID.
+`goaudit.Logger(c)` returns the request-scoped logger for service events.
+Application code must still avoid logging credentials, tokens, raw bodies, or
+other sensitive payloads.
+
+`NewTelemetry` records request histograms and status counters through
+OpenTelemetry OTLP/HTTP. `PrometheusMetricsHandler` queries the configured
+Prometheus API for P50/P95/P99 latency, status rates, and top routes. Expose it
+only behind an administrator permission; if Prometheus is not configured, the
+endpoint returns service unavailable rather than using process-local fallback
+data.
 
 ```
              ┌─────────────────────────────────────────────┐
@@ -31,9 +65,10 @@ record.
 go get github.com/nigussolomon/go-util/libs/go-audit
 ```
 
-Depends only on `gin-gonic/gin` + stdlib. No GORM import — `go-crud`'s
-`AuditService` satisfies the `Sink` interface so the trail lands in the same
-`audit_logs` table as the legacy direct writes.
+The audit capture path has no GORM import — `go-crud`'s `AuditService` satisfies
+the `Sink` interface so the trail lands in the same `audit_logs` table as the
+legacy direct writes. The optional structured logging/telemetry path uses
+`log/slog` and OpenTelemetry OTLP/HTTP.
 
 ## Usage
 
