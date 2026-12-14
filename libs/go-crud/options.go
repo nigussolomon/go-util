@@ -55,6 +55,8 @@ type Options[E any] struct {
 	Logger *slog.Logger
 	// MaxBodyBytes caps HTTP JSON request bodies (default 1 MiB).
 	MaxBodyBytes int64
+	// Idempotency configures durable replay protection for supported mutations.
+	Idempotency IdempotencyOptions
 
 	// --- Ownership (Phase 4) ---
 	UserOwnershipField         string
@@ -116,6 +118,7 @@ type Authorizer interface {
 // OwnershipUser is the subset of the authenticated user used by ownership rules.
 type OwnershipUser struct {
 	ID          any
+	TenantID    any
 	Permissions []string
 	Raw         any
 }

@@ -48,6 +48,13 @@ func resolveContextUser(c *gin.Context) *OwnershipUser {
 	if idField.IsValid() && idField.CanInterface() {
 		user.ID = idField.Interface()
 	}
+	tenantField := reflected.FieldByName("TenantID")
+	if !tenantField.IsValid() {
+		tenantField = reflected.FieldByName("TenantId")
+	}
+	if tenantField.IsValid() && tenantField.CanInterface() {
+		user.TenantID = tenantField.Interface()
+	}
 	permissions := reflected.FieldByName("Permissions")
 	if permissions.IsValid() && permissions.Kind() == reflect.Slice && permissions.CanInterface() {
 		for index := 0; index < permissions.Len(); index++ {

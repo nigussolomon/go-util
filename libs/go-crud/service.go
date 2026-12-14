@@ -378,6 +378,56 @@ func (s *Service[E, C, U]) Create(c *gin.Context, payload C, raw ...json.RawMess
 		return s.runHook(s.opts.Hooks.AfterCreate, hookContext, tx)
 	}
 
+	requestBody := firstRaw(raw)
+	if len(requestBody) == 0 {
+		requestBody, err = json.Marshal(payload)
+		if err != nil {
+			return zero, err
+		}
+	}
+	idempotencyRequest, idempotent, idempotencyErr := s.idempotencyRequest(c, requestBody)
+	if idempotencyErr != nil {
+		return zero, idempotencyErr
+	}
+	if idempotent {
+		options := s.opts.Idempotency.defaults()
+		var replay bool
+		err = s.transactionWithContext(requestContext(c), func(tx *gorm.DB) error {
+			decision, beginErr := options.Store.Begin(tx, idempotencyRequest)
+			if beginErr != nil {
+				return goerror.Keyed(http.StatusServiceUnavailable, goerror.IdempotencyStoreUnavailable, nil, beginErr)
+			}
+			if decisionErr := s.idempotencyError(decision); decisionErr != nil {
+				return decisionErr
+			}
+			if decision.Kind == IdempotencyReplay {
+				if unmarshalErr := json.Unmarshal(decision.Response, &entity); unmarshalErr != nil {
+					return goerror.Keyed(http.StatusServiceUnavailable, goerror.IdempotencyStoreUnavailable, nil, unmarshalErr)
+				}
+				replay = true
+				return nil
+			}
+			if operationErr := operation(tx); operationErr != nil {
+				return operationErr
+			}
+			response, marshalErr := json.Marshal(entity)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			if len(response) > options.MaxResponseBytes {
+				return goerror.Keyed(http.StatusUnprocessableEntity, goerror.IdempotencyResponseTooLarge, nil)
+			}
+			return options.Store.Complete(tx, idempotencyRequestReservation(idempotencyRequest), http.StatusCreated, response)
+		})
+		if err != nil {
+			return zero, err
+		}
+		if !replay {
+			s.audit(c, "create", "", fmt.Sprint(s.primaryKeyValue(entity)), nil, snapshot(entity))
+		}
+		return entity, nil
+	}
+
 	if s.hasTransactionalHooks() || s.opts.ApprovalPipeline != nil {
 		err = s.transactionWithContext(requestContext(c), operation)
 	} else {
