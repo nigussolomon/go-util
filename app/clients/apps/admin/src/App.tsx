@@ -21,6 +21,7 @@ import { SignOutPage } from "./components/sign-out-page"
 import { AccessControlPage } from "./pages/access-control-page"
 import { ApiKeysPage } from "./pages/api-keys-page"
 import { AuditLogsPage } from "./pages/audit-logs-page"
+import { ObservabilityPage } from "./pages/observability-page"
 import { DashboardPage } from "./pages/dashboard-page"
 import { FilesPage } from "./pages/files-page"
 import { UsersPage } from "./pages/users-page"
@@ -35,6 +36,7 @@ const TITLES = {
   "/users": "User Management",
   "/access-control": "Access Control",
   "/audit-logs": "Audit Log",
+  "/observability": "Observability",
   "/files": "Files",
   "/keys": "API Keys",
   "/settings": "Account Settings",
@@ -97,6 +99,8 @@ function AppRoutes() {
     content = (
       <AuditLogsPage />
     )
+  } else if (route === "/observability") {
+    content = <ObservabilityPage />
   } else if (route === "/files") {
     content = (
       <FilesPage />

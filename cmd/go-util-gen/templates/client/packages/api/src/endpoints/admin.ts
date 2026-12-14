@@ -85,6 +85,40 @@ export type AuditFilters = {
 
 export type AuditFiltersResponse = { data?: AuditFilters }
 
+export type MetricsPoint = {
+  timestamp: string
+  total: number
+  errorRate: number
+  p50Ms: number
+  p95Ms: number
+  p99Ms: number
+}
+
+export type ObservabilityMetrics = {
+  windowMinutes: number
+  generatedAt: string
+  total: number
+  status: {
+    informational: number
+    success: number
+    redirect: number
+    clientError: number
+    serverError: number
+  }
+  latency: { p50Ms: number; p95Ms: number; p99Ms: number; maxMs: number }
+  series: MetricsPoint[]
+  routes: Array<{
+    route: string
+    total: number
+    errorRate: number
+    p50Ms: number
+    p95Ms: number
+    p99Ms: number
+  }>
+}
+
+export type ObservabilityMetricsResponse = { data?: ObservabilityMetrics }
+
 export type GetAuditLogsArgs = {
   page?: number
   limit?: number
@@ -144,6 +178,13 @@ export const adminEndpoints = api.injectEndpoints({
     }),
     getAuditLogs: builder.query<AuditLogListResponse, GetAuditLogsArgs | void>({
       query: (args) => ({ url: "/auditlogs", params: args ?? undefined }),
+      providesTags: ["Audit"],
+    }),
+    getObservabilityMetrics: builder.query<
+      ObservabilityMetricsResponse,
+      { window?: "15m" | "1h" | "6h" | "24h" } | void
+    >({
+      query: (args) => ({ url: "/observability/metrics", params: args ?? undefined }),
       providesTags: ["Audit"],
     }),
     getUserRoles: builder.query<RoleListResponse, number | string>({
@@ -208,6 +249,7 @@ export const {
   useRemoveRolePermissionMutation,
   useGetAuditFiltersQuery,
   useGetAuditLogsQuery,
+  useGetObservabilityMetricsQuery,
   useGetUserRolesQuery,
   useAssignUserRoleMutation,
   useRemoveUserRoleMutation,

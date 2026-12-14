@@ -84,6 +84,15 @@
           "permission": "audit.read"
         },
         {
+          "title": "Observability",
+          "url": "/observability",
+          "icon": "Time04Icon",
+          "workspaces": [
+            "acme-admin"
+          ],
+          "permission": "admin.access"
+        },
+        {
           "title": "Files",
           "url": "/files",
           "icon": "File01Icon",

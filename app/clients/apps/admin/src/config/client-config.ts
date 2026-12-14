@@ -93,6 +93,7 @@ const ROUTE_FEATURES: Record<string, keyof ClientConfig["features"]> = {
   "/access-control": "accessControl",
   "/keys": "accessControl",
   "/audit-logs": "auditLog",
+  "/observability": "observability",
   "/files": "fileUpload",
 }
 

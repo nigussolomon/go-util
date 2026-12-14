@@ -10,6 +10,7 @@ import {
   File01Icon,
   Key01Icon,
   Settings01Icon,
+  Time04Icon,
 } from "@hugeicons/core-free-icons"
 
 import { isRouteEnabled, portalConfig } from "./client-config"
@@ -28,6 +29,7 @@ const ICONS: Record<string, typeof LayoutBottomIcon> = {
   File01Icon,
   Key01Icon,
   Settings01Icon,
+  Time04Icon,
 }
 
 function icon(name: string) {

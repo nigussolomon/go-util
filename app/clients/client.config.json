@@ -57,6 +57,7 @@
   },
   "features": {
     "auditLog": true,
+    "observability": true,
     "accessControl": true,
     "userManagement": true,
     "fileUpload": true,
