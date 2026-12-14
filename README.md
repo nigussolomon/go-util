@@ -43,6 +43,8 @@ dashboard backed by OpenTelemetry, an OTLP Collector, and Prometheus.
 - **[`docs/requirements/`](./docs/requirements/)** — detailed per-package and
   demo-app requirements.
 - **[`docs/RELEASE.md`](./docs/RELEASE.md)** — release and publishing procedure.
+- **[`docs/implementation/idempotency/`](./docs/implementation/idempotency/)** —
+  phased plan for library-owned idempotency and retry-safe scaling capabilities.
 
 ---
 

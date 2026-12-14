@@ -38,6 +38,8 @@ has no `go.mod`, so use the Makefile for workspace-wide commands.
 - Go API guidance: `app/skill.md`.
 - Client guidance: `app/clients/skill.md` and `app/clients/AGENTS.md`.
 - Package-specific README files explain installation and public usage.
+- Active cross-library implementation plans live under `docs/implementation/`
+  and are split into reviewable phase documents.
 
 Do not create long-lived implementation plans for work that has shipped. Capture
 future behavior in a requirements document or a focused issue instead.
