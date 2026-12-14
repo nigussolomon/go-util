@@ -35,9 +35,10 @@ import (
 // ---- shared suite state -------------------------------------------------------
 
 var (
-	baseURL  string // rate-limit-disabled server (bulk suite)
-	abuseURL string // rate-limit + lockout ON server (abuse suite)
-	multiURL string // multi-session server (session-policy suite)
+	baseURL   string // rate-limit-disabled server (bulk suite)
+	abuseURL  string // rate-limit + lockout ON server (abuse suite)
+	multiURL  string // multi-session server (session-policy suite)
+	verifyURL string // verification-enabled server (email verification suite)
 
 	ginLogPath     string // captured stdout/stderr of the bulk server (route table)
 	codeCaptureDir string // dir holding the per-run code-capture file
@@ -70,6 +71,7 @@ func TestMain(m *testing.M) {
 	killListenersOnPort(18080)
 	killListenersOnPort(18081)
 	killListenersOnPort(18082)
+	killListenersOnPort(18083)
 	cleanupStaleBinaries()
 
 	http.DefaultClient.Timeout = 30 * time.Second
@@ -81,11 +83,15 @@ func TestMain(m *testing.M) {
 	var stopMulti func()
 	multiURL, stopMulti = startServerWithEnv(18082, true, filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-gin-multi-%d.log", os.Getpid())),
 		[]string{"SESSION_MULTI=true", "SESSION_MAX=3"})
+	var stopVerify func()
+	verifyURL, stopVerify = startServerWithEnv(18083, true, filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-gin-verify-%d.log", os.Getpid())),
+		[]string{"VERIFICATION_ENABLED=true"})
 
 	code := m.Run()
 	stopBulk()
 	stopAbuse()
 	stopMulti()
+	stopVerify()
 	_ = os.RemoveAll(codeCaptureDir)
 	os.Exit(code)
 }

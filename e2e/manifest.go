@@ -56,10 +56,10 @@ var Manifest = []Scenario{
 	{ID: "MS6", Claims: []string{"go-auth.session.admin-list"}, Route: "GET /api/auth/users/:userId/sessions"},
 	{ID: "MS7", Claims: []string{"go-auth.session.admin-revoke"}, Route: "DELETE /api/auth/users/:userId/sessions/:sessionId"},
 
-	// ---- go-auth: OTP / password reset ----
-	// Verification has no scenarios here: the demo intentionally disables
-	// VerificationOptions (see app/clients/skill.md), so /auth/verify and
-	// /auth/verify/resend are not registered and registration signs in directly.
+	// ---- go-auth: OTP / password reset / verification ----
+	// The bulk server leaves verification disabled so registration signs in
+	// directly. V3 exercises a dedicated verification-enabled server.
+	{ID: "V3", Claims: []string{"go-auth.verify.enabled"}, Route: "POST /api/auth/verify"},
 	{ID: "O1", Claims: []string{"go-auth.otp.request"}, Route: "POST /api/auth/otp/request"},
 	{ID: "O2", Claims: []string{"go-auth.otp.wrong-code"}, Route: "POST /api/auth/otp/login"},
 	{ID: "O3", Claims: []string{"go-auth.otp.login"}, Route: "POST /api/auth/otp/login"},

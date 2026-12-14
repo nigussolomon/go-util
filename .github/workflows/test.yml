@@ -18,6 +18,17 @@ jobs:
       - name: file ownership wiring guard
         run: make security-check
 
+  generator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.26.x"
+      - name: go test (generator templates)
+        working-directory: ./cmd/go-util-gen
+        run: go test ./... -count=1
+
   test:
     runs-on: ubuntu-latest
     strategy:

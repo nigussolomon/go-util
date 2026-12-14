@@ -121,6 +121,12 @@ func TestGenerateFull(t *testing.T) {
 	if !strings.Contains(string(authConfig), "PortalAccess:") {
 		t.Error("generated config_auth.go does not wire PortalAccess")
 	}
+	if !strings.Contains(string(configGo), "VerificationEnabled") {
+		t.Error("generated config.go is missing the VerificationEnabled field")
+	}
+	if !strings.Contains(string(authConfig), "Verification:") {
+		t.Error("generated config_auth.go does not wire Verification")
+	}
 }
 
 func TestDryRunWritesNothing(t *testing.T) {
@@ -216,7 +222,7 @@ func TestGenerateCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"POSTGRES_DB=go_util", "S3_ENDPOINT=http://localhost:9000", "cp .env.example .env"} {
+	for _, want := range []string{"POSTGRES_DB=go_util", "S3_ENDPOINT=http://localhost:9000", "VERIFICATION_ENABLED=false", "cp .env.example .env"} {
 		if !strings.Contains(string(env), want) {
 			t.Errorf(".env.example missing %s", want)
 		}

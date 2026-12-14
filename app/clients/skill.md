@@ -326,7 +326,9 @@ these pages into an app.
 
 `RegisterPage` (packages/auth) + `RegisterForm` (packages/ui) call the
 `register` mutation, then sign in. The web portal exposes it at `/register`.
-Verification is disabled in the demo config so registration completes immediately.
+Verification is opt-in via `VERIFICATION_ENABLED=false` (the demo default), so
+registration completes immediately. When enabled, registration returns no
+tokens and `RegisterPage` shows a code step before signing in.
 
 ### Impersonation
 

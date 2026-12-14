@@ -41,6 +41,10 @@ type Config struct {
 	SessionMaxSessions int
 	// PasswordResetEnabled turns on /auth/password-reset/* routes.
 	PasswordResetEnabled bool
+	// VerificationEnabled turns on /auth/verify* and requires email verification
+	// after registration. It is opt-in so the demo's register flow can sign in
+	// immediately; production deployments should enable it.
+	VerificationEnabled bool
 	// OTPEnabled turns on OTP login and the MFA challenge endpoints.
 	OTPEnabled bool
 	// OTPChannel is the delivery channel ("email" or "phone").
@@ -84,6 +88,7 @@ func Load() (Config, error) {
 		S3PublicURL:           os.Getenv("S3_PUBLIC_URL"),
 		SessionMulti:          os.Getenv("SESSION_MULTI") == "true",
 		PasswordResetEnabled:  os.Getenv("PASSWORD_RESET_ENABLED") == "true",
+		VerificationEnabled:   os.Getenv("VERIFICATION_ENABLED") == "true",
 		OTPEnabled:            os.Getenv("OTP_ENABLED") == "true",
 		OTPChannel:            env("OTP_CHANNEL", "email"),
 		GoogleClientID:        os.Getenv("GOOGLE_CLIENT_ID"),

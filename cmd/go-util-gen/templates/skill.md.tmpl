@@ -135,8 +135,9 @@ Key options set here:
   left for each additional trusted proxy that appends. By default the connection
   peer (`Request.RemoteAddr`) is used.
 - `OTP`, `Onboarding`, `PasswordReset` — delivery callbacks log or capture codes
-  in dev; wire real email/SMS in production. `Verification` is intentionally
-  disabled in the demo so registration signs in immediately.
+  in dev; wire real email/SMS in production. `Verification` is opt-in via
+  `VERIFICATION_ENABLED`; the demo leaves it off so registration signs in
+  immediately, while production deployments should enable it.
 - `Session` — single-session by default; `SESSION_MULTI=true` enables multiple.
 - `APIKey` — server-to-server keys; raw key is returned once and stored hashed.
   Key management (`/auth/api-keys*`) is admin-only (`admin.access`).

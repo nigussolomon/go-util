@@ -39,6 +39,10 @@ func NewAuthService(
 	if cfg.OTPEnabled {
 		otp = &goauth.OTPOptions{Channel: cfg.OTPChannel, DeliverCode: deliverOTP}
 	}
+	var verification *goauth.VerificationOptions
+	if cfg.VerificationEnabled {
+		verification = &goauth.VerificationOptions{DeliverCode: deliverOTP}
+	}
 
 	var svc *goauth.Service
 	var err error
@@ -70,6 +74,7 @@ func NewAuthService(
 		PermissionRegistry: registry,
 		RBAC:               &goauth.RBACOptions{SuperAdminPermission: "admin.access"},
 		OTP:                otp,
+		Verification:       verification,
 		OAuth:              googleOptions(cfg),
 		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
 		PasswordReset:      &goauth.PasswordResetOptions{Enabled: cfg.PasswordResetEnabled, DeliverToken: deliverReset},
