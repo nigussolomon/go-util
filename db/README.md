@@ -16,5 +16,7 @@ make db-down      # containers stop; volumes are preserved
 | S3 API (RustFS) | `9000` | S3 endpoint used by `go-file` |
 | S3 console (RustFS) | `9001` | Web UI (root user/password from `.env`) |
 
-`db/migrations/` and `db/seed/` hold reference SQL and seed data, added as
-features are implemented (Phase 1+).
+The demo app applies its development schema and seed data on startup. This
+directory is the standalone PostgreSQL/RustFS stack used by the root
+`make db-up` target; the app-local compose file also includes the OTLP
+Collector and Prometheus services.

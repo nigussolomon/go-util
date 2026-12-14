@@ -48,8 +48,8 @@ which parses source comments at build time. Differences from the NestJS flow:
   `@securityDefinitions.apikey Bearer` (header `Authorization`).
 - **Generic controllers → consumer-side annotations.** `go-crud` is generic, so its
   Swagger annotations can't live in the library. Instead, wire its standalone
-  `HandleXxx` methods through a small, annotated controller (copy
-  `app/internal/api/post_controller.go`). `go-auth`/`go-file` already ship their
+  `HandleXxx` methods through a small, annotated module controller under
+  `app/internal/app/modules/`. `go-auth`/`go-file` already ship their
   annotations in-library.
 - **Serving.** `ginSwagger.WrapHandler(swaggerFiles.Handler)` at `/swagger/*any`;
   run `make swagger` to regenerate `app/docs`.
@@ -73,4 +73,4 @@ gocrud.RegisterRoutes(r, posts, gocrud.RouteOptions{
 })
 ```
 
-See [`app/`](../app) for a complete, runnable port wiring all four libraries.
+See [`app/`](../app) for a complete, runnable port wiring the library suite.

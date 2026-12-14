@@ -407,8 +407,8 @@ Set display names once so success messages read correctly:
 
 ### Consumer controller (copy this for your entity)
 
-`app/internal/api/post_controller.go` is the canonical template. A minimal
-version:
+The generated post module controller under `app/internal/app/modules/` is the
+canonical template. A minimal version:
 
 ```go
 type PostController struct {
@@ -437,8 +437,8 @@ g.POST("", auth.Require("posts.create"), ctrl.Create)
 // ...wire the rest; use a passthrough when the permission resolves to ""...
 ```
 
-The demo's `docs/PLAN-SWAGGER.md` has the full inventory and the exact
-`swag init` invocation. Generating docs:
+The demo's module controller is the canonical consumer-side annotation example.
+Generating docs:
 
 ```bash
 # from the demo app (or any consumer with these modules in its build graph)

@@ -1,16 +1,15 @@
 # go-util
 
 A collection of reusable, production-ready **Go (Gin)** utilities that remove the
-boilerplate you usually write for every API: CRUD, authentication, error handling,
-and S3-compatible file uploads.
+boilerplate you usually write for APIs: errors, authentication, CRUD, auditing,
+notifications, data pipelines, observability, and S3-compatible file uploads.
 
 `go-util` is the Go port of [`nest-util`](https://github.com/nigussolomon/nest-util)
 (NestJS). It keeps the same feature surface and configuration philosophy, expressed
 idiomatically in Go + Gin + GORM.
 
-> **Status: implemented.** All five libraries and a runnable demo app are complete.
-> Each library (`go-error`, `go-auth`, `go-crud`, `go-file`, `go-audit`) is an
-> independent Go module; the `app/` demo wires them into one Gin API.
+> **Status: implemented.** The libraries, generator, black-box E2E suite, and
+> runnable demo app are complete. Each library is an independent Go module.
 
 ---
 
@@ -22,28 +21,28 @@ idiomatically in Go + Gin + GORM.
 | `go-auth` | Registration/login, JWT + refresh tokens (single- or multi-session), permissions/RBAC, API keys, OTP, password reset, verification, onboarding | [`docs/requirements/go-auth.md`](./docs/requirements/go-auth.md) |
 | `go-crud` | Generic CRUD service + route registration, filtering, pagination, hooks, ownership (`/mine`), status/approval pipelines, audit logging | [`docs/requirements/go-crud.md`](./docs/requirements/go-crud.md) |
 | `go-file` | S3/MinIO-compatible file uploads with presigned URLs and metadata tracking | [`docs/requirements/go-file.md`](./docs/requirements/go-file.md) |
-| `go-audit` | Request/response/client capture middleware + secret redaction; enriches `go-crud` audit rows with full before/after state | [`libs/go-audit/README.md`](./libs/go-audit/README.md) |
+| `go-audit` | Request/response capture, secret redaction, structured logs, OpenTelemetry metrics, and audit enrichment | [`libs/go-audit/README.md`](./libs/go-audit/README.md) |
+| `go-notify` | FCM push, SMTP email, device tokens, delivery history, and WebSocket streaming | [`docs/requirements/go-notify.md`](./docs/requirements/go-notify.md) |
+| `go-pipe` | REST/DB/CSV connectors, transforms, idempotent landing, quarantine, runs, and action-only audit | [`docs/requirements/go-pipe.md`](./docs/requirements/go-pipe.md) |
 
 The packages are designed to be used together in one Gin app, but each is
 independently installable. Only `go-error` is a required dependency of the others.
 
-`go-notify` (FCM push + SMTP email, device tokens, history, WebSocket stream) is
-available as `libs/go-notify`. `go-payment` (checkout, subscriptions, refunds)
-remains **out of scope** (see the plan).
+The generator creates a reference application and Bun/Vite client from
+`cmd/go-util-gen/templates`. The demo also includes an admin observability
+dashboard backed by OpenTelemetry, an OTLP Collector, and Prometheus.
 
 ---
 
 ## Documentation
 
-- **[`docs/PLAN.md`](./docs/PLAN.md)** — the master implementation plan: scope,
-  architecture, Go-ecosystem mapping, repository layout, milestones, risks.
+- **[`AGENTS.md`](./AGENTS.md)** — canonical engineering guide for repository
+  structure, library boundaries, scaling capabilities, and verification.
 - **[`docs/requirements/README.md`](./docs/requirements/README.md)** — requirements
   index and the requirements-writing conventions.
-- **[`docs/requirements/`](./docs/requirements/)** — detailed per-package requirements
-  (`go-error`, `go-auth`, `go-crud`, `go-file`, demo app).
-- **[`docs/PLAN-SWAGGER.md`](./docs/PLAN-SWAGGER.md)** — how auto-generated
-  Swagger/OpenAPI docs are produced with `swaggo/swag` (the Go analogue of
-  `nest-util`'s `@nestjs/swagger`).
+- **[`docs/requirements/`](./docs/requirements/)** — detailed per-package and
+  demo-app requirements.
+- **[`docs/RELEASE.md`](./docs/RELEASE.md)** — release and publishing procedure.
 
 ---
 
@@ -69,11 +68,13 @@ make db-up && cd app && go run .   # then browse /swagger/index.html
 - `go-auth`/`go-file` annotations live **in the libraries** (lifted into named,
   swag-annotated handlers) so any consumer gets them for free.
 - `go-crud` is generic, so its Swagger annotations live **in the consumer** — the
-  demo's `app/internal/api/post_controller.go` is the canonical, copy-paste template
+  demo's generated module controller under `app/internal/app/modules/` is the
+  canonical consumer template
   (see [`docs/requirements/go-crud.md`](./docs/requirements/go-crud.md)).
 
-No new runtime dependencies are added to the four libraries; only the demo app
-depends on `gin-swagger` + `swag`.
+Swagger generation is a demo-app build concern. OpenTelemetry runtime
+dependencies belong to `go-audit`; the demo configures the collector and
+Prometheus services.
 
 ---
 
@@ -122,8 +123,9 @@ r.Use(goaudit.Middleware(auditSvc))
 
 ## Demo app
 
-`app/` is a runnable Gin API (`github.com/nigussolomon/go-util-demo`) that wires all
-four libraries together with PostgreSQL (or in-memory SQLite for tests) and MinIO.
+`app/` is a runnable Gin API (`github.com/nigussolomon/go-util-demo`) that wires
+the core libraries together with PostgreSQL (or in-memory SQLite for tests),
+MinIO, an OTLP Collector, and Prometheus.
 It includes:
 
 - Auth via `go-auth` (register/login/JWT/RBAC/OTP/reset/onboarding/api-keys).
@@ -135,12 +137,14 @@ It includes:
   info, with secrets redacted before storage. All land in one `audit_logs` table,
   distinguished by `entity`/`action`.
 - Idempotent seeding of an `admin` user/role and a `user` role.
+- Admin-only `/api/observability/metrics` with P50/P95/P99 latency, status
+  analytics, and route performance.
 
 ```bash
-# Start Postgres + MinIO (bucket auto-created)
-make db-up
-
+# Start the complete local app stack (Postgres, object storage, OTLP, Prometheus)
 cd app
+make dev-up
+
 DATABASE_DSN='host=localhost user=postgres password=postgres dbname=go_util port=5432 sslmode=disable' \
 S3_ENDPOINT='http://localhost:9000' go run .
 ```
@@ -165,8 +169,12 @@ go-util/
 ├── libs/go-crud    # generic CRUD, ownership, status/approval, audit, cursor pagination
 ├── libs/go-file    # S3-compatible uploads + presigned URLs
 ├── libs/go-audit   # request/response/client capture + secret redaction
-├── app/            # runnable demo wiring all five modules
+├── libs/go-notify  # email, push, notification history and streaming
+├── libs/go-pipe    # connectors, transforms, runs, quarantine and audit
+├── app/            # runnable demo API, client, and local observability stack
+├── cmd/go-util-gen # project generator and frozen application/client templates
+├── e2e/            # black-box verification module
 ├── db/             # docker-compose (Postgres + MinIO) + migration/seed notes
-└── docs/           # PLAN.md + per-package requirements
+└── docs/           # requirements, migration, and release documentation
 ```
 ```

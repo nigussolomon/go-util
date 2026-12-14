@@ -7,7 +7,7 @@ the generator's output deterministic, and how to use each go-util library here.
 
 ```bash
 cp .env.example .env
-make dev-up            # Postgres, object storage, OTLP Collector, Prometheus
+make dev-up            # from app/: Postgres, storage, collector, Prometheus
 make run               # load .env, build, run, auto-restart in dev
 make check             # tidy + swagger + vet + test + build
 make zod               # regenerate frontend Zod schemas from *.dto.go
