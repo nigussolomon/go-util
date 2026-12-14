@@ -1,5 +1,8 @@
 # Phase 0 — idempotency contract and shared conventions
 
+**Status: complete.** The stable error vocabulary is implemented in
+`libs/go-error`; storage and operation behavior remain deferred to later phases.
+
 ## Objective
 
 Define behavior before implementing library-specific storage. Every library must

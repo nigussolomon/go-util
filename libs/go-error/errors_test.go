@@ -68,3 +68,30 @@ func TestAsFindsWrappedAppError(t *testing.T) {
 		t.Fatalf("As() = %v, %v", found, ok)
 	}
 }
+
+func TestIdempotencyErrorKeysHaveStableMessages(t *testing.T) {
+	tests := []struct {
+		key     ErrorKey
+		status  int
+		message string
+	}{
+		{IdempotencyKeyRequired, http.StatusBadRequest, "An idempotency key is required"},
+		{IdempotencyInvalidKey, http.StatusBadRequest, "The idempotency key is invalid"},
+		{IdempotencyConflict, http.StatusConflict, "The idempotency key was already used with a different request"},
+		{IdempotencyInProgress, http.StatusTooEarly, "A request with this idempotency key is already in progress"},
+		{IdempotencyStoreUnavailable, http.StatusServiceUnavailable, "The idempotency service is temporarily unavailable"},
+		{IdempotencyResponseTooLarge, http.StatusUnprocessableEntity, "The idempotent response is too large to store"},
+	}
+
+	for _, tt := range tests {
+		t.Run(string(tt.key), func(t *testing.T) {
+			err := Keyed(tt.status, tt.key, nil)
+			if err.Key != tt.key || err.StatusCode != tt.status {
+				t.Fatalf("error = %#v", err)
+			}
+			if got := err.Error(); got != tt.message {
+				t.Fatalf("message = %q, want %q", got, tt.message)
+			}
+		})
+	}
+}

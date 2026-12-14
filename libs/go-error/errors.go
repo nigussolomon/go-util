@@ -46,6 +46,12 @@ const (
 	NotifyFCMDisabled                ErrorKey = "NOTIFY_FCM_DISABLED"
 	NotifySMTPDisabled               ErrorKey = "NOTIFY_SMTP_DISABLED"
 	NotifyInvalidConfig              ErrorKey = "NOTIFY_INVALID_CONFIG"
+	IdempotencyKeyRequired           ErrorKey = "IDEMPOTENCY_KEY_REQUIRED"
+	IdempotencyInvalidKey            ErrorKey = "IDEMPOTENCY_INVALID_KEY"
+	IdempotencyConflict              ErrorKey = "IDEMPOTENCY_CONFLICT"
+	IdempotencyInProgress            ErrorKey = "IDEMPOTENCY_IN_PROGRESS"
+	IdempotencyStoreUnavailable      ErrorKey = "IDEMPOTENCY_STORE_UNAVAILABLE"
+	IdempotencyResponseTooLarge      ErrorKey = "IDEMPOTENCY_RESPONSE_TOO_LARGE"
 	DBDuplicateEntry                 ErrorKey = "DB_DUPLICATE_ENTRY"
 	DBQueryFailed                    ErrorKey = "DB_QUERY_FAILED"
 )

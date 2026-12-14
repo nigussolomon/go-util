@@ -3,6 +3,9 @@
 This directory plans durable, multi-instance-safe idempotency capabilities
 embedded in the library that understands each operation's semantics.
 
+Phase 0 is complete: the shared error vocabulary is defined in `go-error` and
+covered by contract tests. Later phases remain design-only until implemented.
+
 ## Documents
 
 | Phase | Document | Scope |

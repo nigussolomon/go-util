@@ -8,6 +8,13 @@ Standardized, localized, panic-safe HTTP error handling for Gin APIs.
 - Structured 5xx and panic logging via `Options.Logger` (`*slog.Logger`) and `Options.OnError` hook; re-panics `http.ErrAbortHandler` per `net/http`.
 - Driver-agnostic DB error classification (PostgreSQL `SQLState`, MySQL `Number`, GORM/`database/sql` sentinels, and `errors.Join` trees).
 
+Idempotency-related capabilities use the stable keys
+`IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_INVALID_KEY`,
+`IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`,
+`IDEMPOTENCY_STORE_UNAVAILABLE`, and `IDEMPOTENCY_RESPONSE_TOO_LARGE`.
+The operation-owning libraries implement the behavior; `go-error` only defines
+the client-safe error vocabulary.
+
 ## Quickstart
 ```go
 router.Use(goerror.LocalizedErrorHandler(goerror.Options{
