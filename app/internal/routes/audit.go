@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
@@ -12,6 +13,7 @@ import (
 // /api/posts/auditlogs (scoped to posts by go-crud), this returns every
 // entity's events — including auth — from one endpoint.
 func registerAudit(api *gin.RouterGroup, d Deps) {
+	api.GET("/observability/metrics", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), goaudit.PrometheusMetricsHandler(d.Prometheus))
 	api.GET("/auditlogs", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), func(c *gin.Context) {
 		var query gocrud.AuditLogQuery
 		if err := c.ShouldBindQuery(&query); err != nil {

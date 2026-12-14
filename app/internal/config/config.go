@@ -8,12 +8,18 @@ import (
 )
 
 type Config struct {
-	AppEnv        string
-	Port          string
-	Debug         bool
-	EnableSwagger bool
-	SeedDemoData  bool
-	EnablePipe    bool
+	AppEnv               string
+	Port                 string
+	Debug                bool
+	LogLevel             string
+	LogFormat            string
+	LogSource            bool
+	OTELServiceName      string
+	OTELExporterEndpoint string
+	PrometheusURL        string
+	EnableSwagger        bool
+	SeedDemoData         bool
+	EnablePipe           bool
 	// PipeNamespaceDir is where per-pipe SQLite namespaces are stored. Empty
 	// means the OS temp directory (the disposable default).
 	PipeNamespaceDir string
@@ -73,6 +79,12 @@ func Load() (Config, error) {
 		AppEnv:                appEnv,
 		Port:                  env("PORT", "3000"),
 		Debug:                 os.Getenv("DEBUG") == "true",
+		LogLevel:              env("LOG_LEVEL", "info"),
+		LogFormat:             env("LOG_FORMAT", "json"),
+		LogSource:             os.Getenv("LOG_SOURCE") == "true",
+		OTELServiceName:       env("OTEL_SERVICE_NAME", "go-util-demo"),
+		OTELExporterEndpoint:  env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
+		PrometheusURL:         env("PROMETHEUS_URL", "http://localhost:9090"),
 		EnableSwagger:         os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
 		SeedDemoData:          os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
 		EnablePipe:            os.Getenv("ENABLE_PIPE") != "false",

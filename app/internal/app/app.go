@@ -2,6 +2,10 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/gin-gonic/gin"
@@ -37,10 +41,19 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	telemetry, err := goaudit.NewTelemetry(context.Background(), goaudit.TelemetryOptions{
+		ServiceName: cfg.OTELServiceName,
+		Endpoint:    cfg.OTELExporterEndpoint,
+	})
+	if err != nil {
+		_ = registry.Close()
+		return nil, nil, err
+	}
 	// Flush the audit sink if a later wiring step fails.
 	cleanupOnErr := true
 	defer func() {
 		if cleanupOnErr {
+			_ = telemetry.Shutdown(context.Background())
 			_ = registry.Close()
 		}
 	}()
@@ -52,10 +65,25 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return nil, nil, err
 	}
-	router.Use(gin.Logger(), gin.Recovery())
-	router.Use(goaudit.Middleware(registry.AuditSink))
+	logger := goaudit.NewLogger(goaudit.LoggerOptions{
+		Level:  goaudit.ParseLogLevel(cfg.LogLevel),
+		Format: cfg.LogFormat,
+		Source: cfg.LogSource,
+	})
+	slog.SetDefault(logger)
+	router.Use(goaudit.LoggingMiddleware(logger, goaudit.LoggingOptions{
+		Telemetry: telemetry,
+		UserID: func(c *gin.Context) string {
+			if user := goauth.CurrentUser(c); user != nil {
+				return fmt.Sprint(user.ID)
+			}
+			return ""
+		},
+	}))
+	router.Use(gin.Recovery())
+	router.Use(goaudit.Middleware(registry.AuditSink, goaudit.Options{Logger: logger}))
 	router.Use(goerror.LocalizedErrorHandler(goerror.Options{
-		Debug: cfg.Debug, DefaultLang: "en", SupportedLangs: []string{"en"},
+		Debug: cfg.Debug, Logger: logger, DefaultLang: "en", SupportedLangs: []string{"en"},
 	}))
 
 	routes.Register(router, routes.Deps{
@@ -63,6 +91,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		DB:          db,
 		Auth:        registry.Auth,
 		Audit:       registry.AuditService,
+		Prometheus:  goaudit.NewPrometheusClient(cfg.PrometheusURL),
 		Posts:       registry.Posts,
 		Permissions: registry.Permissions,
 		Files:       registry.Files,
@@ -70,5 +99,9 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	})
 
 	cleanupOnErr = false
-	return router, registry.Close, nil
+	return router, func() error {
+		telemetryErr := telemetry.Shutdown(context.Background())
+		registryErr := registry.Close()
+		return errors.Join(telemetryErr, registryErr)
+	}, nil
 }

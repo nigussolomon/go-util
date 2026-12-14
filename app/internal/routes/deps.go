@@ -7,6 +7,7 @@ import (
 	"github.com/nigussolomon/go-util-demo/internal/config"
 
 	"github.com/gin-gonic/gin"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
@@ -20,6 +21,7 @@ type Deps struct {
 	DB          *gorm.DB
 	Auth        *goauth.Service
 	Audit       *gocrud.AuditService
+	Prometheus  *goaudit.PrometheusClient
 	Posts       *posts.Controller
 	Files       *gofile.Service
 	Pipe        *gopipe.Engine

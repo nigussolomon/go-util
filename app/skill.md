@@ -92,7 +92,10 @@ Rules:
 
 Configured in `util-config/config_audit.go`: one `goaudit.AsyncSink` over
 `gocrud.NewAuditService(db)`. Registered as middleware in `app.go`, so
-mutations are observed centrally. `registry.Close()` drains the sink on exit.
+mutations are observed centrally. The same middleware stack also installs
+`goaudit.LoggingMiddleware`, which emits one structured `http.request.completed`
+event per request. `LOG_LEVEL`, `LOG_FORMAT`, and `LOG_SOURCE` configure the
+stdout logger. `registry.Close()` drains the sink on exit.
 
 Use it two ways:
 
@@ -100,6 +103,12 @@ Use it two ways:
   automatically; go-crud writes enriched rows through its `AuditService`.
 - **Explicit records:** `goaudit.Record` / library auditors emit action-only
   entries. Never put payload data, credentials, or raw identifiers in audit.
+- **Operational logs:** use `goaudit.Logger(c)` for request-correlated service
+  logs. Do not log passwords, tokens, cookies, raw bodies, or provider secrets.
+- **Observability:** `/api/observability/metrics` is admin-only and returns
+  bounded request volume, status rates, P50/P95/P99 latency, and top routes for
+  the generated admin dashboard. Metrics are exported through OpenTelemetry to
+  Prometheus; there is no in-process metrics fallback.
 - go-auth emits `user.create/update/delete/activate/deactivate`,
   `user.role.assign/remove`, `role.create`, and `role.permissions.assign/remove`
   for admin mutations. Request evidence (including redacted passwords) is
