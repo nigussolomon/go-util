@@ -1,4 +1,4 @@
-import { api } from "../api"
+import { api, idempotencyHeaders } from "../api"
 
 export type [[ .Module.Name ]]ListResponse = { data?: unknown[]; meta?: unknown }
 export type [[ .Module.Name ]]ItemResponse = { data?: unknown }
@@ -13,8 +13,11 @@ export const [[ lowerFirst .Module.Name ]]Endpoints = api.injectEndpoints({
       query: (id) => `/[[ .Module.Resource ]]/${id}`,
       providesTags: ["Project"],
     }),
-    create[[ .Module.Name ]]: builder.mutation<[[ .Module.Name ]]ItemResponse, Record<string, unknown>>({
-      query: (body) => ({ url: "/[[ .Module.Resource ]]", method: "POST", body }),
+    create[[ .Module.Name ]]: builder.mutation<[[ .Module.Name ]]ItemResponse, { body: Record<string, unknown>; idempotencyKey: string }>({
+      query: ({ body, idempotencyKey }) => ({
+        url: "/[[ .Module.Resource ]]", method: "POST", body,
+        headers: idempotencyHeaders(idempotencyKey),
+      }),
       invalidatesTags: ["Project", "Audit"],
     }),
     update[[ .Module.Name ]]: builder.mutation<[[ .Module.Name ]]ItemResponse, { id: string; body: Record<string, unknown> }>({

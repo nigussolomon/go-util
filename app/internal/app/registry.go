@@ -46,7 +46,7 @@ func NewRegistry(
 	if err != nil {
 		return nil, err
 	}
-	postService := posts.NewService(db, auditService)
+	postService := posts.NewService(db, auditService, cfg.RequireCreateIdempotency)
 	postController := posts.NewController(postService)
 	postPermissions := posts.BuildPermissions(permissionRegistry)
 	files, err := utilconfig.NewFileService(cfg, db, auth)

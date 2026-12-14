@@ -20,6 +20,7 @@ type Config struct {
 	EnableSwagger bool
 	SeedDemoData  bool
 	EnablePipe    bool
+	RequireCreateIdempotency bool
 	// PipeNamespaceDir is where per-pipe SQLite namespaces are stored. Empty
 	// means the OS temp directory (the disposable default).
 	PipeNamespaceDir string
@@ -101,6 +102,7 @@ func Load() (Config, error) {
 		EnableSwagger:      os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
 		SeedDemoData:       os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
 		EnablePipe:         os.Getenv("ENABLE_PIPE") != "false",
+		RequireCreateIdempotency: os.Getenv("REQUIRE_CREATE_IDEMPOTENCY") == "true",
 		PipeNamespaceDir:   os.Getenv("PIPE_NAMESPACE_DIR"),
 		DatabaseDSN:        os.Getenv("DATABASE_DSN"),
 		JWTSecret:          os.Getenv("JWT_SECRET"),

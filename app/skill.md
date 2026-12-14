@@ -182,6 +182,9 @@ Options worth knowing (set in `NewService`):
   controlled escapes from ownership.
 - `StatusPipeline`, `ApprovalPipeline` — lifecycle endpoints.
 - `AuditService` — enables `/auditlogs`.
+- `Idempotency` — configures durable create replay protection. Set
+  `REQUIRE_CREATE_IDEMPOTENCY=true` to require `Idempotency-Key`; the client
+  SDK generates one key per user intent and reuses it only for retries.
 
 Endpoints: `GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`,
 `GET /mine`, `GET /auditlogs`, plus status/approval endpoints when configured.

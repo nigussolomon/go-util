@@ -13,6 +13,20 @@ export function setPortalId(id: string) {
   portalId = id
 }
 
+/** Create one key per user intent and reuse it for retries of that intent. */
+export function createIdempotencyKey(): string {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  if (globalThis.crypto?.getRandomValues) {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+  }
+  throw new Error("Secure random source unavailable")
+}
+
+export function idempotencyHeaders(key: string): Record<string, string> {
+  return key ? { "Idempotency-Key": key } : {}
+}
+
 function portalHeaders(): Record<string, string> {
   return portalId ? { "X-Portal-Id": portalId } : {}
 }

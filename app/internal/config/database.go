@@ -62,5 +62,8 @@ func Migrate(db *gorm.DB) error {
 	if err := gocrud.Migrate(db); err != nil {
 		return err
 	}
+	if err := gocrud.MigrateIdempotency(db); err != nil {
+		return err
+	}
 	return gofile.Migrate(db)
 }

@@ -14,7 +14,7 @@ type Service = gocrud.Service[model.Post, CreatePostDTO, UpdatePostDTO]
 
 // NewService wires the generic go-crud service for Post, including ownership,
 // author relation, status pipeline, and approval pipeline.
-func NewService(db *gorm.DB, auditSvc *gocrud.AuditService) *Service {
+func NewService(db *gorm.DB, auditSvc *gocrud.AuditService, requireCreateIdempotency bool) *Service {
 	service := gocrud.New[model.Post, CreatePostDTO, UpdatePostDTO](db, gocrud.Options[model.Post]{
 		AllowedFilters:             []string{"title", "authorId", "status"},
 		AllowedSortFields:          []string{"createdAt", "title"},
@@ -35,6 +35,7 @@ func NewService(db *gorm.DB, auditSvc *gocrud.AuditService) *Service {
 		},
 		ApprovalPipeline: &gocrud.ApprovalPipelineConfig{InitialStatus: "submitted"},
 		AuditService:     auditSvc,
+		Idempotency:      gocrud.IdempotencyOptions{Required: requireCreateIdempotency, Store: gocrud.GORMIdempotencyStore{}},
 	})
 	service.RegisterAuditHandler(gocrud.ConsoleHandler{})
 	service.SetDisplayNames("post", "posts", "")

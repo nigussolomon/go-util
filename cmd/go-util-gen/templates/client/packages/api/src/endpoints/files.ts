@@ -1,10 +1,11 @@
-import { api } from "../api"
+import { api, idempotencyHeaders } from "../api"
 
 export type UploadRequest = {
   fileName: string
   mimeType: string
   folder?: string
   checksum?: string
+  idempotencyKey: string
 }
 
 export type UploadTicket = {
@@ -60,10 +61,16 @@ export type DownloadUrlResponse = { data?: { downloadUrl: string } }
 export const fileEndpoints = api.injectEndpoints({
   endpoints: (builder) => ({
     requestUpload: builder.mutation<UploadResponse, UploadRequest>({
-      query: (body) => ({ url: "/files/upload-url", method: "POST", body }),
+      query: ({ idempotencyKey, ...body }) => ({
+        url: "/files/upload-url", method: "POST", body,
+        headers: idempotencyHeaders(idempotencyKey),
+      }),
     }),
-    confirmUpload: builder.mutation<unknown, { fileId: string; key: string }>({
-      query: (body) => ({ url: "/files/confirm", method: "POST", body }),
+    confirmUpload: builder.mutation<unknown, { fileId: string; key: string; idempotencyKey: string }>({
+      query: ({ idempotencyKey, ...body }) => ({
+        url: "/files/confirm", method: "POST", body,
+        headers: idempotencyHeaders(idempotencyKey),
+      }),
       invalidatesTags: ["File", "Audit"],
     }),
 

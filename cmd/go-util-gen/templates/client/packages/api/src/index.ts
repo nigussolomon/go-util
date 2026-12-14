@@ -5,6 +5,7 @@ export {
   setAuthFailureHandler,
   markSessionValid,
   markSessionInvalid,
+  createIdempotencyKey,
 } from "./api"
 export { store } from "./store"
 export type { AppDispatch, RootState } from "./store"
@@ -14,4 +15,4 @@ export type { Tokens } from "./tokens"
 export * from "./endpoints"
 export { putObject } from "./upload"
 export type { PutObjectOptions } from "./upload"
-export { setPortalId } from "./api"
+export { setPortalId, idempotencyHeaders } from "./api"

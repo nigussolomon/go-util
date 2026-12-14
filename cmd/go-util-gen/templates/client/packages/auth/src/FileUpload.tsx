@@ -1,6 +1,6 @@
 import * as React from "react"
 
-import { putObject, useConfirmUploadMutation, useRequestUploadMutation } from "@workspace/api"
+import { createIdempotencyKey, putObject, useConfirmUploadMutation, useRequestUploadMutation } from "@workspace/api"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Cancel01Icon,
@@ -69,12 +69,14 @@ export function FileUpload({
       ])
 
       try {
+        const idempotencyKey = createIdempotencyKey()
         const ticket = (
           await requestUpload({
             fileName: file.name,
             mimeType: file.type || "application/octet-stream",
             folder,
             checksum: await fileChecksum(file),
+            idempotencyKey,
           }).unwrap()
         ).data
         if (!ticket) throw new Error("No upload ticket returned")
@@ -87,7 +89,7 @@ export function FileUpload({
           onProgress: (progress) => update(id, { progress }),
         })
         update(id, { status: "confirming", progress: 100 })
-        await confirmUpload({ fileId: ticket.fileId, key: ticket.key }).unwrap()
+        await confirmUpload({ fileId: ticket.fileId, key: ticket.key, idempotencyKey }).unwrap()
         update(id, { status: "done" })
         onUploaded?.(ticket.fileId)
       } catch (error) {

@@ -1,5 +1,10 @@
 # Phase 6 — demo, generator, and client integration
 
+**Status: in progress.** Demo and generated CRUD migrations/configuration now
+wire the durable idempotency store, and the client SDK preserves secure keys
+across file-upload initialization and confirmation retries. Full generated
+project regeneration and operational dashboards remain follow-up work.
+
 ## Objective
 
 Expose library capabilities consistently in the demo and generated projects

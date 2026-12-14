@@ -83,7 +83,7 @@ func NewRegistry(
 	}
 
 [[- if .Feature.CRUD ]]
-	postService := posts.NewService(db, auditService)
+	postService := posts.NewService(db, auditService, cfg.RequireCreateIdempotency)
 	postController := posts.NewController(postService)
 	postPermissions := posts.BuildPermissions(permissionRegistry)
 [[- end ]]
@@ -91,7 +91,7 @@ func NewRegistry(
 	modulePermissions := map[string]map[string]string{}
 [[- end ]]
 [[- range .Modules ]]
-	[[ lower .Name ]]Service := [[ .Package ]].NewService(db, auditService)
+	[[ lower .Name ]]Service := [[ .Package ]].NewService(db, auditService, cfg.RequireCreateIdempotency)
 	[[ lower .Name ]]Controller := [[ .Package ]].NewController([[ lower .Name ]]Service)
 	modulePermissions["[[ .Resource ]]"] = [[ .Package ]].BuildPermissions(permissionRegistry)
 [[- end ]]
