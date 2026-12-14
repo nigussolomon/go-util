@@ -68,6 +68,7 @@ func TestGenerateMinimal(t *testing.T) {
 
 func TestGenerateFull(t *testing.T) {
 	p := fullProject()
+	p.Client.Enabled = true
 	dir := t.TempDir()
 	files, err := Generate(p, dir, false, false)
 	if err != nil {
@@ -128,12 +129,29 @@ func TestGenerateFull(t *testing.T) {
 	if !strings.Contains(string(authConfig), "Verification:") {
 		t.Error("generated config_auth.go does not wire Verification")
 	}
+	if !strings.Contains(string(configGo), "RequireCreateIdempotency") {
+		t.Error("generated config.go is missing RequireCreateIdempotency")
+	}
+	databaseGo, err := os.ReadFile(filepath.Join(dir, "internal/config/database.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(databaseGo), "MigrateIdempotency") {
+		t.Error("generated database.go does not migrate idempotency state")
+	}
 	notifyConfig, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/config_notify.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(notifyConfig), "gonotify.New") {
 		t.Error("generated config_notify.go does not construct go-notify")
+	}
+	clientAPI, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/api.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(clientAPI), "createIdempotencyKey") {
+		t.Error("generated client SDK does not expose secure idempotency keys")
 	}
 }
 
@@ -555,7 +573,9 @@ type Order struct {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(endpoint), "useGetOrdersQuery") || !strings.Contains(string(endpoint), "api.injectEndpoints") {
+	if !strings.Contains(string(endpoint), "useGetOrdersQuery") ||
+		!strings.Contains(string(endpoint), "api.injectEndpoints") ||
+		!strings.Contains(string(endpoint), "idempotencyHeaders") {
 		t.Errorf("client endpoint missing hooks: %s", endpoint)
 	}
 	index, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/endpoints/index.ts"))

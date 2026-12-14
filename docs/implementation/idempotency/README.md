@@ -3,8 +3,10 @@
 This directory plans durable, multi-instance-safe idempotency capabilities
 embedded in the library that understands each operation's semantics.
 
-Phase 0 is complete: the shared error vocabulary is defined in `go-error` and
-covered by contract tests. Later phases remain design-only until implemented.
+Phases 0–6 are implemented and covered by library tests, with demo, generator,
+and client wiring included. Phase 7 tracks verification, rollout, and the
+remaining operational work; deferred capabilities are called out in the
+individual phase documents.
 
 ## Documents
 

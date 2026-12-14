@@ -1,5 +1,10 @@
 # Phase 7 — verification, rollout, and operations
 
+**Status: in progress.** Unit coverage, generator contract coverage, client
+checks, and race-detector runs pass for the completed library capabilities.
+The full E2E suite still requires local PostgreSQL/MinIO services, and
+`make gen-check` retains pre-existing generated-app drift outside this change.
+
 ## Objective
 
 Ship idempotency incrementally with proof of correctness and without silently
@@ -41,6 +46,10 @@ Add black-box scenarios for:
 - generated client sends the key correctly;
 - demo and generated source remain synchronized;
 - no local fallback appears in generated code.
+
+The generator test suite now asserts the migration, configuration flag, and
+secure client key helper. Generated endpoint tests also cover the
+`Idempotency-Key` header contract.
 
 ## Rollout stages
 
