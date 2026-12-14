@@ -179,6 +179,79 @@ func TestUploadConfirmDownloadDelete(t *testing.T) {
 	}
 }
 
+func TestUploadInitializationReplaysByIdempotencyKey(t *testing.T) {
+	service, _ := testService(t)
+	firstContext := uploadContext(`{"fileName":"photo.jpg","mimeType":"image/jpeg"}`)
+	firstContext.Request.Header.Set("Idempotency-Key", "upload-1")
+	first, err := service.RequestUpload(firstContext,
+		RequestUploadDTO{FileName: "photo.jpg", MimeType: "image/jpeg", Folder: "avatars"}, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	secondContext := uploadContext(`{"fileName":"photo.jpg","mimeType":"image/jpeg"}`)
+	secondContext.Request.Header.Set("Idempotency-Key", "upload-1")
+	second, err := service.RequestUpload(secondContext,
+		RequestUploadDTO{FileName: "photo.jpg", MimeType: "image/jpeg", Folder: "avatars"}, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.FileID != first.FileID || second.Key != first.Key {
+		t.Fatalf("replay = %#v, first = %#v", second, first)
+	}
+
+	var count int64
+	if err := service.db.Model(&File{}).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("file rows = %d, want 1", count)
+	}
+}
+
+func TestUploadInitializationRejectsChangedMetadata(t *testing.T) {
+	service, _ := testService(t)
+	firstContext := uploadContext(`{"fileName":"photo.jpg","mimeType":"image/jpeg"}`)
+	firstContext.Request.Header.Set("Idempotency-Key", "upload-2")
+	if _, err := service.RequestUpload(firstContext,
+		RequestUploadDTO{FileName: "photo.jpg", MimeType: "image/jpeg"}, "7"); err != nil {
+		t.Fatal(err)
+	}
+
+	secondContext := uploadContext(`{"fileName":"other.jpg","mimeType":"image/jpeg"}`)
+	secondContext.Request.Header.Set("Idempotency-Key", "upload-2")
+	_, err := service.RequestUpload(secondContext,
+		RequestUploadDTO{FileName: "other.jpg", MimeType: "image/jpeg"}, "7")
+	appErr, ok := goerror.As(err)
+	if !ok || appErr.Key != goerror.IdempotencyConflict {
+		t.Fatalf("error = %#v, want conflict", err)
+	}
+}
+
+func TestConfirmUploadIsIdempotent(t *testing.T) {
+	service, store := testService(t)
+	upload, err := service.RequestUpload(uploadContext(""),
+		RequestUploadDTO{FileName: "photo.jpg", MimeType: "image/jpeg"}, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.objects[upload.Key] = true
+
+	first, err := service.ConfirmUpload(uploadContext(""),
+		ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.ConfirmUpload(uploadContext(""),
+		ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID != second.ID || second.Status != StatusConfirmed {
+		t.Fatalf("first = %#v, second = %#v", first, second)
+	}
+}
+
 func testContextForFile() *gin.Context {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/files", nil)

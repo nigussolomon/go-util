@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,8 +22,9 @@ import (
 )
 
 const (
-	StatusPending   = "pending"
-	StatusConfirmed = "confirmed"
+	StatusPending    = "pending"
+	StatusCompleting = "completing"
+	StatusConfirmed  = "confirmed"
 
 	maxFileListLimit = 100
 )
@@ -182,6 +184,35 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 	if !s.mimeAllowed(dto.MimeType) {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileInvalidMime, nil)
 	}
+	idempotencyKey := ""
+	if c != nil && c.Request != nil {
+		idempotencyKey = strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	}
+	if len(idempotencyKey) > 128 || strings.IndexFunc(idempotencyKey, func(r rune) bool {
+		return r < 0x21 || r > 0x7e
+	}) >= 0 {
+		return nil, goerror.Keyed(http.StatusBadRequest, goerror.IdempotencyInvalidKey, nil)
+	}
+	requestHash := uploadRequestHash(dto, userID)
+	if idempotencyKey != "" {
+		var existing File
+		err := s.dbWithContext(c).Where("user_id = ? AND upload_idempotency_key = ?", userID, idempotencyKey).First(&existing).Error
+		if err == nil {
+			if existing.UploadRequestHash != requestHash {
+				return nil, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
+			}
+			presigned, signErr := s.s3.GeneratePresignedUploadURL(requestContext(c), existing.Key, existing.MimeType, s.expiresIn())
+			if signErr != nil {
+				return nil, signErr
+			}
+			presigned.FileID = existing.ID
+			presigned.Key = existing.Key
+			return presigned, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
 
 	storedName := GenerateStoredName(dto.FileName)
 	// Always nest caller-supplied Folder under PathPrefix so callers cannot
@@ -202,10 +233,23 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 		ID: newUUID(), OriginalName: dto.FileName, StoredName: storedName,
 		MimeType: normalizeMime(dto.MimeType), Bucket: s.s3.Bucket(), Key: key,
 		URL: s.publicURL(key), UserID: userID, Status: StatusPending,
-		Checksum:  normalizeChecksum(dto.Checksum),
-		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		Checksum:             normalizeChecksum(dto.Checksum),
+		UploadIdempotencyKey: stringPointer(idempotencyKey),
+		UploadRequestHash:    requestHash,
+		CreatedAt:            time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	if err := s.dbWithContext(c).Create(file).Error; err != nil {
+		if idempotencyKey != "" {
+			var existing File
+			if lookupErr := s.dbWithContext(c).Where("user_id = ? AND upload_idempotency_key = ?", userID, idempotencyKey).First(&existing).Error; lookupErr == nil {
+				if existing.UploadRequestHash != requestHash {
+					return nil, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
+				}
+				presigned.FileID = existing.ID
+				presigned.Key = existing.Key
+				return presigned, nil
+			}
+		}
 		return nil, err
 	}
 	presigned.FileID = file.ID
@@ -238,12 +282,38 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	if file.Key != dto.Key {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileUploadNotConfirmed, nil)
 	}
+	if file.Status == StatusConfirmed {
+		return &file, nil
+	}
+	if file.Status == StatusCompleting && file.UpdatedAt.After(time.Now().UTC().Add(-5*time.Minute)) {
+		return nil, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
+	}
+	claim := db.Model(&File{}).
+		Where("id = ? AND key = ? AND user_id = ? AND (status = ? OR (status = ? AND updated_at < ?))",
+			file.ID, file.Key, file.UserID, StatusPending, StatusCompleting, time.Now().UTC().Add(-5*time.Minute)).
+		Updates(map[string]any{"status": StatusCompleting, "updated_at": time.Now().UTC()})
+	if claim.Error != nil {
+		return nil, claim.Error
+	}
+	if claim.RowsAffected != 1 {
+		var current File
+		if err := db.First(&current, "id = ?", file.ID).Error; err == nil && current.Status == StatusConfirmed {
+			return &current, nil
+		}
+		return nil, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
+	}
+	retryPending := func() {
+		_ = db.Model(&File{}).Where("id = ? AND status = ?", file.ID, StatusCompleting).
+			Updates(map[string]any{"status": StatusPending, "updated_at": time.Now().UTC()}).Error
+	}
 
 	exists, size, err := s.s3.ObjectInfo(ctx, file.Key)
 	if err != nil {
+		retryPending()
 		return nil, err
 	}
 	if !exists {
+		retryPending()
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileUploadNotConfirmed, nil)
 	}
 	// Enforce the size limit before reading the object body so a caller cannot
@@ -262,14 +332,17 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	if file.Checksum != "" {
 		object, err := s.s3.GetObject(ctx, file.Key)
 		if err != nil {
+			retryPending()
 			return nil, err
 		}
 		actual, hashErr := objectChecksumHex(object)
 		closeErr := object.Close()
 		if hashErr != nil {
+			retryPending()
 			return nil, hashErr
 		}
 		if closeErr != nil {
+			retryPending()
 			return nil, closeErr
 		}
 		if file.Checksum != actual {
@@ -286,9 +359,36 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	file.URL = s.publicURL(file.Key)
 	file.UpdatedAt = time.Now().UTC()
 	if err := db.Save(&file).Error; err != nil {
+		retryPending()
 		return nil, err
 	}
 	return &file, nil
+}
+
+func stringPointer(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func uploadRequestHash(dto RequestUploadDTO, userID string) string {
+	canonical := struct {
+		UserID   string `json:"userId"`
+		FileName string `json:"fileName"`
+		MimeType string `json:"mimeType"`
+		Folder   string `json:"folder"`
+		Checksum string `json:"checksum"`
+	}{
+		UserID:   userID,
+		FileName: strings.TrimSpace(dto.FileName),
+		MimeType: normalizeMime(dto.MimeType),
+		Folder:   strings.TrimSpace(dto.Folder),
+		Checksum: normalizeChecksum(dto.Checksum),
+	}
+	body, _ := json.Marshal(canonical)
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *Service) GetDownloadURL(c *gin.Context, fileID string) (string, error) {
