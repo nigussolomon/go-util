@@ -12,6 +12,7 @@ import (
 	"[[ .Module ]]/internal/config"
 
 	"github.com/gin-gonic/gin"
+	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 [[- if .Feature.Files ]]
@@ -32,6 +33,7 @@ type Deps struct {
 	DB          *gorm.DB
 	Auth        *goauth.Service
 	Audit       *gocrud.AuditService
+	Prometheus  *goaudit.PrometheusClient
 [[- if .Feature.CRUD ]]
 	Posts       *posts.Controller
 [[- end ]]
