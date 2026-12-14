@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
@@ -192,7 +193,14 @@ func (e *Engine) hDisable(c *gin.Context) {
 // hRun triggers a manual pull. It is synchronous for v1 (idempotent full refresh);
 // schedule and webhook triggers are a deferred seam.
 func (e *Engine) hRun(c *gin.Context) {
-	res, err := e.Run(c.Request.Context(), c.Param("id"))
+	triggerID := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	var res Run
+	var err error
+	if triggerID == "" {
+		res, err = e.Run(c.Request.Context(), c.Param("id"))
+	} else {
+		res, err = e.RunWithTrigger(c.Request.Context(), c.Param("id"), triggerID)
+	}
 	if err != nil {
 		e.failHTTP(c, err)
 		return

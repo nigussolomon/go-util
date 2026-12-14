@@ -239,6 +239,17 @@ const maxParallelStreams = 8
 // Run is the manual trigger: it pulls every stream, maps, lands, and audits. It
 // never returns the data that moved — only counts and status.
 func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
+	return e.run(ctx, pipeID, "")
+}
+
+// RunWithTrigger runs a pipe for a caller-supplied business trigger ID.
+// Repeating the same trigger returns the existing durable run instead of
+// starting another active execution.
+func (e *Engine) RunWithTrigger(ctx context.Context, pipeID, triggerID string) (Run, error) {
+	return e.run(ctx, pipeID, triggerID)
+}
+
+func (e *Engine) run(ctx context.Context, pipeID, triggerID string) (Run, error) {
 	def, err := e.control.getPipe(ctx, pipeID)
 	if err != nil {
 		return Run{}, err
@@ -264,7 +275,13 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	}
 	hashKey := e.resolveHashKey(ctx, runDef.Policy.Audit, scoped)
 	aud := newAuditor(e.auditSink, runDef.Policy.Audit.ShouldHashIdentifiers(), hashKey)
-	run := e.control.createRun(ctx, pipeID)
+	run, execute, err := e.control.reserveRun(ctx, pipeID, strings.TrimSpace(triggerID))
+	if err != nil {
+		return Run{}, err
+	}
+	if !execute {
+		return toRun(*run), nil
+	}
 
 	pseudoKeys, err := resolvePseudonymKeys(ctx, runDef, scoped)
 	if err != nil {
@@ -284,6 +301,12 @@ func (e *Engine) Run(ctx context.Context, pipeID string) (Run, error) {
 	var runErr error
 
 	for _, level := range streamLevels(streams) {
+		if run.LeaseOwner != "" {
+			if err := e.control.heartbeat(ctx, run); err != nil {
+				e.failRun(ctx, run, aud, def, err)
+				return Run{}, err
+			}
+		}
 		type result struct {
 			stats runStats
 			err   error

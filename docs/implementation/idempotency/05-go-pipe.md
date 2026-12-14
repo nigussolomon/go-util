@@ -1,5 +1,10 @@
 # Phase 5 — `go-pipe` run identity, leases, and checkpoint recovery
 
+**Status: in progress.** Explicit trigger IDs now deduplicate durable runs,
+support lease expiry/reclamation, and expose the same behavior through the run
+route's `Idempotency-Key` header. Per-batch checkpoint persistence and worker
+pool recovery remain follow-up work.
+
 ## Objective
 
 Ensure repeated triggers do not create duplicate active runs and that interrupted

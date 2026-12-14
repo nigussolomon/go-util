@@ -2,6 +2,8 @@ package gopipe
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"time"
 
@@ -24,18 +26,24 @@ func (pipeModel) TableName() string { return "pipe_definitions" }
 
 // runModel is a durable record of one pipe execution (control plane).
 type runModel struct {
-	ID         string `gorm:"primaryKey"`
-	PipeID     string `gorm:"index"`
-	Status     string // running | succeeded | failed | partial
-	Trigger    string // "manual" in v1
-	Pulled     int
-	Written    int
-	Rejected   int
-	Failed     int
-	Watermark  string
-	Error      string
-	StartedAt  time.Time
-	FinishedAt time.Time
+	ID             string  `gorm:"primaryKey"`
+	PipeID         string  `gorm:"index"`
+	Status         string  // running | succeeded | failed | partial
+	Trigger        string  // "manual" in v1
+	TriggerID      *string `gorm:"size:128"`
+	RunKey         *string `gorm:"size:128;uniqueIndex"`
+	Attempt        int
+	LeaseOwner     string `gorm:"size:128"`
+	LeaseExpiresAt *time.Time
+	HeartbeatAt    *time.Time
+	Pulled         int
+	Written        int
+	Rejected       int
+	Failed         int
+	Watermark      string
+	Error          string
+	StartedAt      time.Time
+	FinishedAt     time.Time
 }
 
 func (runModel) TableName() string { return "pipe_runs" }
@@ -188,6 +196,79 @@ func (c *controlStore) createRun(ctx context.Context, pipeID string) *runModel {
 	return &rm
 }
 
+const runLeaseDuration = 5 * time.Minute
+
+// reserveRun creates a new run for an explicit trigger ID, or reclaims an
+// expired lease with compare-and-set. A completed or active duplicate is
+// returned with execute=false.
+func (c *controlStore) reserveRun(ctx context.Context, pipeID, triggerID string) (*runModel, bool, error) {
+	if triggerID == "" {
+		return c.createRun(ctx, pipeID), true, nil
+	}
+	if len(triggerID) > 128 {
+		return nil, false, keyed(400, PipeConfigInvalid, map[string]any{"reason": "trigger id is too long"})
+	}
+	sum := sha256.Sum256([]byte(pipeID + "\x00" + triggerID))
+	key := hex.EncodeToString(sum[:])
+	now := time.Now().UTC()
+	lease := now.Add(runLeaseDuration)
+	trigger := triggerID
+	rm := &runModel{
+		ID: newID(), PipeID: pipeID, Status: "running", Trigger: "manual",
+		TriggerID: &trigger, RunKey: &key, Attempt: 1,
+		LeaseOwner: newID(), LeaseExpiresAt: &lease, HeartbeatAt: &now,
+		StartedAt: now,
+	}
+	result := c.db.WithContext(ctx).Create(rm)
+	if result.Error == nil && result.RowsAffected == 1 {
+		return rm, true, nil
+	}
+	var existing runModel
+	if err := c.db.WithContext(ctx).Where("run_key = ?", key).First(&existing).Error; err != nil {
+		return nil, false, err
+	}
+	if existing.Status != "running" && existing.Status != "queued" {
+		return &existing, false, nil
+	}
+	if existing.LeaseExpiresAt != nil && existing.LeaseExpiresAt.After(now) {
+		return &existing, false, nil
+	}
+	updated := c.db.WithContext(ctx).Model(&runModel{}).
+		Where("id = ? AND (lease_expires_at IS NULL OR lease_expires_at < ?)", existing.ID, now).
+		Updates(map[string]any{
+			"status": "running", "attempt": gorm.Expr("attempt + 1"),
+			"lease_owner": rm.LeaseOwner, "lease_expires_at": lease,
+			"heartbeat_at": now, "started_at": now, "finished_at": nil,
+		})
+	if updated.Error != nil {
+		return nil, false, updated.Error
+	}
+	if updated.RowsAffected != 1 {
+		return &existing, false, nil
+	}
+	existing.Status = "running"
+	existing.Attempt++
+	existing.LeaseOwner = rm.LeaseOwner
+	existing.LeaseExpiresAt = &lease
+	existing.HeartbeatAt = &now
+	existing.StartedAt = now
+	existing.FinishedAt = time.Time{}
+	return &existing, true, nil
+}
+
+func (c *controlStore) heartbeat(ctx context.Context, run *runModel) error {
+	now := time.Now().UTC()
+	lease := now.Add(runLeaseDuration)
+	result := c.db.WithContext(ctx).Model(&runModel{}).
+		Where("id = ? AND status = ? AND lease_owner = ?", run.ID, "running", run.LeaseOwner).
+		Updates(map[string]any{"heartbeat_at": now, "lease_expires_at": lease})
+	if result.Error == nil && result.RowsAffected == 1 {
+		run.HeartbeatAt = &now
+		run.LeaseExpiresAt = &lease
+	}
+	return result.Error
+}
+
 func (c *controlStore) finishRun(ctx context.Context, rm *runModel, status string, stats runStats, runErr string) error {
 	rm.Status = status
 	rm.Pulled = stats.Pulled
@@ -197,7 +278,14 @@ func (c *controlStore) finishRun(ctx context.Context, rm *runModel, status strin
 	rm.Watermark = stats.Watermark
 	rm.Error = runErr
 	rm.FinishedAt = time.Now().UTC()
-	return c.db.WithContext(ctx).Save(rm).Error
+	rm.LeaseExpiresAt = nil
+	return c.db.WithContext(ctx).Model(&runModel{}).
+		Where("id = ? AND lease_owner = ?", rm.ID, rm.LeaseOwner).
+		Updates(map[string]any{
+			"status": rm.Status, "pulled": rm.Pulled, "written": rm.Written,
+			"rejected": rm.Rejected, "failed": rm.Failed, "watermark": rm.Watermark,
+			"error": rm.Error, "finished_at": rm.FinishedAt, "lease_expires_at": nil,
+		}).Error
 }
 
 func (c *controlStore) getRun(ctx context.Context, runID string) (runModel, error) {
