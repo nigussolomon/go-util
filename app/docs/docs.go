@@ -3826,6 +3826,12 @@ const docTemplate = `{
                 "NOTIFY_FCM_DISABLED",
                 "NOTIFY_SMTP_DISABLED",
                 "NOTIFY_INVALID_CONFIG",
+                "IDEMPOTENCY_KEY_REQUIRED",
+                "IDEMPOTENCY_INVALID_KEY",
+                "IDEMPOTENCY_CONFLICT",
+                "IDEMPOTENCY_IN_PROGRESS",
+                "IDEMPOTENCY_STORE_UNAVAILABLE",
+                "IDEMPOTENCY_RESPONSE_TOO_LARGE",
                 "DB_DUPLICATE_ENTRY",
                 "DB_QUERY_FAILED"
             ],
@@ -3863,6 +3869,12 @@ const docTemplate = `{
                 "NotifyFCMDisabled",
                 "NotifySMTPDisabled",
                 "NotifyInvalidConfig",
+                "IdempotencyKeyRequired",
+                "IdempotencyInvalidKey",
+                "IdempotencyConflict",
+                "IdempotencyInProgress",
+                "IdempotencyStoreUnavailable",
+                "IdempotencyResponseTooLarge",
                 "DBDuplicateEntry",
                 "DBQueryFailed"
             ]
