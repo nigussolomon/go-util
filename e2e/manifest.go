@@ -162,9 +162,37 @@ var Manifest = []Scenario{
 // Every entry must justify itself; removing the justification fails review.
 var IgnoredRoutes = []IgnoredRoute{
 	{Route: "GET /api/health", Reason: "application health probe, not a library feature"},
+	{Route: "GET /", Reason: "application landing response, not a library feature"},
 	{Route: "GET /swagger/*any", Reason: "Swagger UI and asset serving, not a library feature"},
 	// The demo intentionally disables VerificationOptions (registration signs in
 	// immediately), so the library's annotated verify handlers are documented in
 	// Swagger but never registered. The prefix also covers /auth/verify/resend.
 	{Route: "POST /api/auth/verify", Reason: "demo disables VerificationOptions; documented by the library but not registered"},
+	{Route: "GET /api/auth/mfa", Reason: "MFA setup is an optional interactive client flow; not exercised by the stdlib API suite"},
+	{Route: "POST /api/auth/mfa", Reason: "MFA setup is an optional interactive client flow; not exercised by the stdlib API suite"},
+	{Route: "GET /api/auth/oauth/connections", Reason: "OAuth providers are disabled in the demo configuration"},
+	{Route: "DELETE /api/auth/oauth/connections", Reason: "OAuth providers are disabled in the demo configuration"},
+	{Route: "GET /api/auth/config", Reason: "client capability metadata, not a library behavior claim"},
+	{Route: "GET /api/auth/security-questions", Reason: "security-question recovery is optional and disabled in the demo configuration"},
+	{Route: "POST /api/auth/security-questions", Reason: "security-question recovery is optional and disabled in the demo configuration"},
+	{Route: "POST /api/auth/mfa/recover", Reason: "MFA recovery is an optional interactive client flow; not exercised by the stdlib API suite"},
+	{Route: "POST /api/auth/impersonate", Reason: "impersonation is an optional admin-only flow; not exercised by the stdlib API suite"},
+	{Route: "POST /api/auth/impersonate/stop", Reason: "impersonation is an optional admin-only flow; not exercised by the stdlib API suite"},
+	{Route: "GET /api/auth/impersonate/status", Reason: "impersonation is an optional admin-only flow; not exercised by the stdlib API suite"},
+	{Route: "POST /api/files/attachments", Reason: "attachment management is outside the upload/download contract exercised by this suite"},
+	{Route: "GET /api/files/attachments", Reason: "attachment management is outside the upload/download contract exercised by this suite"},
+	{Route: "DELETE /api/files/attachments", Reason: "attachment management is outside the upload/download contract exercised by this suite"},
+	{Route: "GET /api/files/:id/verify", Reason: "file verification inspection is outside the upload/download contract exercised by this suite"},
+	{Route: "GET /api/pipes", Reason: "go-pipe has a dedicated e2e suite; this app suite does not duplicate its control-plane coverage"},
+	{Route: "POST /api/pipes", Reason: "go-pipe has a dedicated e2e suite; this app suite does not duplicate its control-plane coverage"},
+	{Route: "PUT /api/pipes", Reason: "go-pipe has a dedicated e2e suite; this app suite does not duplicate its control-plane coverage"},
+	{Route: "DELETE /api/pipes", Reason: "go-pipe has a dedicated e2e suite; this app suite does not duplicate its control-plane coverage"},
+	{Route: "GET /api/data", Reason: "go-pipe data console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
+	{Route: "POST /api/data", Reason: "go-pipe data console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
+	{Route: "GET /api/projects", Reason: "go-pipe project console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
+	{Route: "POST /api/projects", Reason: "go-pipe project console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
+	{Route: "PUT /api/projects", Reason: "go-pipe project console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
+	{Route: "DELETE /api/projects", Reason: "go-pipe project console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
+	{Route: "GET /api/observability/metrics", Reason: "observability adapter endpoint, not a library behavior claim in this suite"},
+	{Route: "GET /api/auditlogs/filters", Reason: "audit UI filter metadata, not a library behavior claim in this suite"},
 }
