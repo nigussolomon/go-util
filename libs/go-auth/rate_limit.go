@@ -2,7 +2,9 @@ package goauth
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -121,4 +123,43 @@ func (s *Service) rateLimitMiddleware(route string, rate RateLimit) gin.HandlerF
 // client-supplied headers here.
 func clientIP(c *gin.Context) string {
 	return c.ClientIP()
+}
+
+// remoteIP returns the peer address from the connection, ignoring X-Forwarded-For
+// and X-Real-IP. It is used for keys that must not be selectable by the caller:
+// Gin trusts forwarded headers by default, so c.ClientIP() is not safe for them.
+func remoteIP(c *gin.Context) string {
+	if c == nil || c.Request == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(c.Request.RemoteAddr))
+	if err != nil {
+		return ""
+	}
+	return host
+}
+
+// securityClientIP returns the IP used for per-client security limits. It uses
+// the connection peer unless a trusted proxy header is explicitly configured.
+func (s *Service) securityClientIP(c *gin.Context) string {
+	if s.opts.TrustedClientIPHeader == "" || c == nil || c.Request == nil {
+		return remoteIP(c)
+	}
+	raw := c.Request.Header.Get(s.opts.TrustedClientIPHeader)
+	parts := strings.Split(raw, ",")
+	for index := range parts {
+		parts[index] = strings.TrimSpace(parts[index])
+	}
+	// With hops=0 this is the rightmost entry, the address the nearest trusted
+	// proxy observed. Each additional trusted proxy that appends shifts the
+	// client entry one position further left.
+	index := len(parts) - 1 - s.opts.TrustedClientIPHops
+	if index < 0 || index >= len(parts) {
+		return remoteIP(c)
+	}
+	value := parts[index]
+	if net.ParseIP(value) == nil {
+		return remoteIP(c)
+	}
+	return value
 }

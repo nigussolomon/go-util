@@ -274,17 +274,17 @@ export function UsersPage() {
             <>
               {selected.length > 0 ? (
                 <>
-                  <Can permission="users.write" mutation>
+                  <Can permission="users.manage" mutation>
                 <Button variant="outline" onClick={() => bulk("activate")}>
                   Activate
                 </Button>
               </Can>
-                  <Can permission="users.write" mutation>
+                  <Can permission="users.manage" mutation>
                 <Button variant="outline" onClick={() => bulk("deactivate")}>
                   Deactivate
                 </Button>
               </Can>
-                  <Can permission="users.write" mutation>
+                  <Can permission="users.manage" mutation>
                 <Button variant="destructive" onClick={() => bulk("delete")}>
                   Delete
                 </Button>
@@ -295,7 +295,7 @@ export function UsersPage() {
                 <HugeiconsIcon icon={Download01Icon} strokeWidth={2} className="size-4" />
                 Export
               </Button>
-              <Can permission="users.write" mutation>
+              <Can permission="users.manage" mutation>
                 <Button onClick={() => setForm({ open: true })}>
                   <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} className="size-4" />
                   Add user

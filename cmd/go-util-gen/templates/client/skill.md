@@ -367,7 +367,7 @@ click handler will throw outside React's render phase and navigation silently
 fails.
 Do not wrap pages in `RequirePermission` — that creates a second, conflicting
 permission source. The API permission for a page's endpoints must match the
-route's declared permission (for example `users.read` for `/users`).
+route's declared permission (for example `users.manage` for `/users`).
 
 ### Attachments
 

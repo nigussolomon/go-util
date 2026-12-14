@@ -129,6 +129,11 @@ Key options set here:
 - `PermissionRegistry` — declares resources and permission names.
 - `RBAC.SuperAdminPermission` — `admin.access` bypasses permission checks.
 - `RateLimit`, `LoginAttempts` — always on outside e2e seams.
+  `TrustedClientIPHeader` is only set behind a trusted reverse proxy so
+  per-client MFA-recovery limits use the original IP. The rightmost value in a
+  comma-separated header is used; `TrustedClientIPHops` shifts that selection
+  left for each additional trusted proxy that appends. By default the connection
+  peer (`Request.RemoteAddr`) is used.
 - `OTP`, `Onboarding`, `PasswordReset` — delivery callbacks log or capture codes
   in dev; wire real email/SMS in production. `Verification` is intentionally
   disabled in the demo so registration signs in immediately.

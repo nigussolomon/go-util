@@ -30,6 +30,23 @@ type Options struct {
 	RefreshTokenField      string        // default "refresh_token"
 	AccessTokenField       string        // default "access_token"
 	RefreshTokenHeaderName string        // default "x-refresh-token"
+	// TrustedClientIPHeader names a header injected by a trusted reverse proxy
+	// that carries the original client IP (for example "X-Forwarded-For"). Only
+	// set it when the service accepts traffic solely through that proxy; an
+	// arbitrary client-supplied value would otherwise control per-client limits.
+	// For comma-separated values (X-Forwarded-For), the rightmost IP is used
+	// by default; it is the address the trusted proxy observed, while leftmost
+	// entries can be supplied by the client. TrustedClientIPHops selects that
+	// many entries further left for chained proxies that each append. The
+	// selected value must parse as an IP; invalid, out-of-range, or missing
+	// values fall back to the connection peer (Request.RemoteAddr).
+	// An empty header (default) always uses the connection peer.
+	TrustedClientIPHeader string
+	// TrustedClientIPHops is the number of additional trusted proxies that
+	// append to TrustedClientIPHeader before the client address. 0 (default)
+	// uses the rightmost entry; 1 uses the second-from-right, and so on.
+	// Negative values are rejected by New.
+	TrustedClientIPHops int
 	// Cookies enables httpOnly access/refresh cookies for browser clients.
 	Cookies *CookieOptions
 

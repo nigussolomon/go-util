@@ -81,7 +81,7 @@ func NewAuthService(
 			MaxSessions: cfg.SessionMaxSessions,
 		},
 		UserManagement: &goauth.UserManagementOptions{
-			Permission:    "users.read",
+			Permission:    "users.manage",
 			ListFields:    []string{"name", "isActive", "phone"},
 			CreateFields:  []string{"name", "phone"},
 			UpdateFields:  []string{"name", "phone"},

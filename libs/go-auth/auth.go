@@ -44,6 +44,9 @@ func New(opts Options) (*Service, error) {
 	if opts.RefreshTokenSecret != "" && len(opts.RefreshTokenSecret) < minSecretBytes {
 		return nil, fmt.Errorf("goauth: RefreshTokenSecret must be at least %d bytes", minSecretBytes)
 	}
+	if opts.TrustedClientIPHops < 0 {
+		return nil, errors.New("goauth: TrustedClientIPHops must not be negative")
+	}
 	if opts.IdentifierField == "" {
 		opts.IdentifierField = "email"
 	}

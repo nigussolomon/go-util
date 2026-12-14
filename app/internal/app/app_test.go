@@ -102,20 +102,43 @@ func TestSeedUserRoleIsUnprivileged(t *testing.T) {
 	if _, err := Seed(db); err != nil {
 		t.Fatal(err)
 	}
-	var role struct {
-		Permissions []string `gorm:"serializer:json"`
+	permissionsOf := func(name string) []string {
+		t.Helper()
+		var role struct {
+			Permissions []string `gorm:"serializer:json"`
+		}
+		if err := db.Table("roles").Where("name = ?", name).First(&role).Error; err != nil {
+			t.Fatal(err)
+		}
+		return role.Permissions
 	}
-	if err := db.Table("roles").Where("name = ?", "user").First(&role).Error; err != nil {
-		t.Fatal(err)
-	}
+
 	// A regular user must not reach admin user management or the global audit
-	// ledger. Both used to be granted to the demo "user" role by accident.
-	for _, forbidden := range []string{"users.read", "users.write", "audit.read", "accessControl.read", "admin.access", "admin.impersonate"} {
-		for _, permission := range role.Permissions {
-			if permission == forbidden {
-				t.Errorf("user role grants privileged permission %q", forbidden)
+	// ledger. These used to be granted to the demo "user" role by accident.
+	forbidden := []string{
+		"users.manage", "users.read", "users.write", "audit.read",
+		"accessControl.read", "admin.access", "admin.impersonate",
+	}
+	for _, permission := range permissionsOf("user") {
+		for _, banned := range forbidden {
+			if permission == banned {
+				t.Errorf("user role grants privileged permission %q", banned)
 			}
 		}
+	}
+
+	// Admin user management is write-scoped and only the admin role holds it.
+	adminHasManage := false
+	for _, permission := range permissionsOf("admin") {
+		if permission == "users.manage" {
+			adminHasManage = true
+		}
+		if permission == "users.read" || permission == "users.write" {
+			t.Errorf("admin role still carries legacy permission %q", permission)
+		}
+	}
+	if !adminHasManage {
+		t.Error("admin role is missing users.manage")
 	}
 }
 

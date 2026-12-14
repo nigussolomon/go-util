@@ -162,19 +162,27 @@ func (s *Service) handleRecoverMFA(c *gin.Context) {
 // passwords, so this cap stays on even when general rate limiting is disabled;
 // the per-IP limiter alone can be bypassed by rotating source addresses.
 //
-// Note the cap counts every attempt regardless of correctness, so an attacker
-// can burn a victim's budget and lock them out of recovery for the TTL window.
-// This is inherent to the limiter and is intentionally not tied to
-// RateLimit.Enabled, so it cannot be switched off by disabling request limits.
+// The per-account key has a larger budget than a single (account, IP) pair. A
+// caller on one address can therefore only burn that pair's budget; the victim
+// can still recover from another address, while IP rotation is capped by the
+// global account budget. None of this is tied to RateLimit.Enabled, so it
+// cannot be switched off by disabling request limits.
 const (
 	defaultMFARecoverLimit = 5
 	defaultMFARecoverTTL   = 15 * time.Minute
+	// Global account budget is this many times a single (account, IP) budget.
+	defaultMFARecoverAccountMultiplier = 5
 )
 
-// allowMFARecover caps recovery attempts per account, independent of the
-// per-IP limiter, so an attacker cannot brute-force a low-entropy security
-// answer by rotating source IPs. It reuses the configured rate-limit store so
-// multi-replica deployments share the counter.
+// allowMFARecover caps recovery attempts per (account, peer IP) pair and per
+// account, independent of the per-IP route limiter. It reuses the configured
+// rate-limit store so multi-replica deployments share the counters. The pair
+// key uses the connection peer (or an explicitly configured trusted proxy
+// header), not arbitrary client headers, so a caller cannot rotate it. On a
+// store error it degrades to this process's in-memory limiter with the same
+// keys and a budget capped at the default per-client limit; a transient
+// shared-store outage therefore tightens the cap to one process rather than
+// removing it.
 func (s *Service) allowMFARecover(c *gin.Context, identifier string) bool {
 	limit, ttl := defaultMFARecoverLimit, defaultMFARecoverTTL
 	var store RateLimitStore = s.limiter
@@ -187,13 +195,37 @@ func (s *Service) allowMFARecover(c *gin.Context, identifier string) bool {
 			store = opts.Store
 		}
 	}
-	key := "mfa/recover:account:" + strings.ToLower(strings.TrimSpace(identifier))
-	allowed, err := store.Allow(c.Request.Context(), key, limit, ttl)
-	if err != nil {
-		// Fail open on transient store outages rather than locking all users out.
-		return true
+	account := strings.ToLower(strings.TrimSpace(identifier))
+	keys := []struct {
+		name  string
+		limit int
+	}{
+		{"mfa/recover:account:" + account, limit * defaultMFARecoverAccountMultiplier},
+		{"mfa/recover:account-ip:" + account + ":" + s.securityClientIP(c), limit},
 	}
-	return allowed
+	for _, entry := range keys {
+		allowed, err := store.Allow(c.Request.Context(), entry.name, entry.limit, ttl)
+		if err == nil {
+			if !allowed {
+				return false
+			}
+			continue
+		}
+		// Shared store unavailable: fall back to the strict local limiter so a
+		// store outage cannot remove the brute-force cap on security answers.
+		// Cap the local budget at the default per-client limit: during an outage
+		// the effective cap is per process, so a larger account multiplier would
+		// multiply the budget across replicas.
+		localLimit := entry.limit
+		if localLimit > defaultMFARecoverLimit {
+			localLimit = defaultMFARecoverLimit
+		}
+		local, localErr := s.limiter.Allow(c.Request.Context(), entry.name, localLimit, ttl)
+		if localErr != nil || !local {
+			return false
+		}
+	}
+	return true
 }
 
 // handleAuthConfig exposes non-sensitive client-facing auth settings.
