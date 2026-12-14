@@ -29,6 +29,7 @@ type UnregisterDeviceDTO struct {
 }
 
 type SendPushDTO struct {
+	EventID     string            `json:"eventId"`
 	UserID      string            `json:"userId"`
 	Title       string            `json:"title"`
 	Body        string            `json:"body"`
@@ -38,6 +39,7 @@ type SendPushDTO struct {
 }
 
 type SendEmailDTO struct {
+	EventID string     `json:"eventId"`
 	UserID  string     `json:"userId"`
 	To      StringList `json:"to" binding:"required"`
 	Subject string     `json:"subject" binding:"required"`

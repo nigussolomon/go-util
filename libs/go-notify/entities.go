@@ -24,19 +24,26 @@ func (DeviceToken) TableName() string { return "device_tokens" }
 
 // Notification is a persisted delivery attempt (push or email).
 type Notification struct {
-	ID        string         `gorm:"primaryKey;size:36" json:"id"`
-	UserID    *string        `gorm:"index" json:"userId,omitempty"`
-	Channel   string         `gorm:"size:16" json:"channel"`
-	Provider  string         `gorm:"size:16" json:"provider"`
-	Status    string         `gorm:"size:16;default:sent" json:"status"`
-	Title     string         `json:"title,omitempty"`
-	Body      string         `gorm:"type:text" json:"body,omitempty"`
-	Subject   string         `json:"subject,omitempty"`
-	To        string         `json:"to,omitempty"`
-	Error     string         `gorm:"type:text" json:"error,omitempty"`
-	Metadata  map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
-	SentAt    time.Time      `json:"sentAt"`
-	CreatedAt time.Time      `json:"createdAt"`
+	ID             string         `gorm:"primaryKey;size:36" json:"id"`
+	UserID         *string        `gorm:"index" json:"userId,omitempty"`
+	Channel        string         `gorm:"size:16" json:"channel"`
+	Provider       string         `gorm:"size:16" json:"provider"`
+	Status         string         `gorm:"size:16;default:sent" json:"status"`
+	EventID        string         `gorm:"size:128" json:"-"`
+	DedupeKey      *string        `gorm:"size:128;uniqueIndex" json:"-"`
+	PayloadHash    string         `gorm:"size:64" json:"-"`
+	AttemptCount   int            `gorm:"default:0" json:"-"`
+	NextAttemptAt  *time.Time     `json:"-"`
+	LeaseExpiresAt *time.Time     `json:"-"`
+	ResultJSON     []byte         `gorm:"type:text" json:"-"`
+	Title          string         `json:"title,omitempty"`
+	Body           string         `gorm:"type:text" json:"body,omitempty"`
+	Subject        string         `json:"subject,omitempty"`
+	To             string         `json:"to,omitempty"`
+	Error          string         `gorm:"type:text" json:"error,omitempty"`
+	Metadata       map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
+	SentAt         time.Time      `json:"sentAt"`
+	CreatedAt      time.Time      `json:"createdAt"`
 }
 
 func (Notification) TableName() string { return "notifications" }

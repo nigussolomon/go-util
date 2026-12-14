@@ -1,0 +1,129 @@
+package go_notify
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const notificationLease = 5 * time.Minute
+
+type notificationReservation struct {
+	record *Notification
+	replay bool
+}
+
+func notificationPayloadHash(value any) string {
+	body, _ := json.Marshal(value)
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
+func notificationDedupeKey(eventID, userID, channel, recipient string) string {
+	sum := sha256.Sum256([]byte(eventID + "\x00" + userID + "\x00" + channel + "\x00" + recipient))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) reserveNotification(eventID, userID, channel, recipient, payloadHash string, input notificationInput) (notificationReservation, error) {
+	eventID = strings.TrimSpace(eventID)
+	if eventID == "" {
+		return notificationReservation{}, nil
+	}
+	if len(eventID) > 128 || strings.IndexFunc(eventID, func(r rune) bool {
+		return r < 0x21 || r > 0x7e
+	}) >= 0 {
+		return notificationReservation{}, goerror.Keyed(http.StatusBadRequest, goerror.IdempotencyInvalidKey, nil)
+	}
+	key := notificationDedupeKey(eventID, userID, channel, recipient)
+	now := time.Now().UTC()
+	lease := now.Add(notificationLease)
+	record := &Notification{
+		ID: newUUID(), UserID: nullableString(userID), Channel: channel,
+		Provider: input.Provider, EventID: eventID,
+		PayloadHash: payloadHash, DedupeKey: &key, Status: "sending", AttemptCount: 1,
+		LeaseExpiresAt: &lease, NextAttemptAt: &now,
+		Title: input.Title, Body: input.Body, Subject: input.Subject, To: recipient,
+		Metadata: map[string]any{},
+	}
+	created := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(record)
+	if created.Error != nil {
+		return notificationReservation{}, created.Error
+	}
+	if created.RowsAffected == 1 {
+		return notificationReservation{record: record}, nil
+	}
+
+	var existing Notification
+	if err := s.db.Where("dedupe_key = ?", key).First(&existing).Error; err != nil {
+		return notificationReservation{}, err
+	}
+	if existing.PayloadHash != payloadHash {
+		return notificationReservation{}, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
+	}
+	if existing.Status == "delivered" || existing.Status == "sent" {
+		return notificationReservation{record: &existing, replay: true}, nil
+	}
+	if existing.Status == "sending" && existing.LeaseExpiresAt != nil && existing.LeaseExpiresAt.After(now) {
+		return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
+	}
+	updated := s.db.Model(&Notification{}).
+		Where("id = ? AND (status <> ? OR lease_expires_at IS NULL OR lease_expires_at < ?)", existing.ID, "sending", now).
+		Updates(map[string]any{
+			"status": "sending", "attempt_count": gorm.Expr("attempt_count + 1"),
+			"lease_expires_at": lease, "next_attempt_at": now,
+		})
+	if updated.Error != nil {
+		return notificationReservation{}, updated.Error
+	}
+	if updated.RowsAffected != 1 {
+		return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
+	}
+	existing.Status = "sending"
+	existing.AttemptCount++
+	existing.LeaseExpiresAt = &lease
+	return notificationReservation{record: &existing}, nil
+}
+
+func (s *Service) finishNotification(record *Notification, status, message string, result *SendPushResult) error {
+	updates := map[string]any{
+		"status": status, "error": message, "lease_expires_at": nil,
+		"next_attempt_at": nil, "sent_at": time.Now().UTC(),
+	}
+	if result != nil {
+		body, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		updates["result_json"] = body
+	}
+	err := s.db.Model(&Notification{}).Where("id = ? AND status = ?", record.ID, "sending").Updates(updates).Error
+	if err == nil {
+		record.Status = status
+		record.Error = message
+		record.LeaseExpiresAt = nil
+		record.NextAttemptAt = nil
+		record.SentAt = time.Now().UTC()
+		if result != nil {
+			record.ResultJSON, _ = json.Marshal(result)
+		}
+	}
+	return err
+}
+
+func (s *Service) replayPushResult(record *Notification) (SendPushResult, error) {
+	var result SendPushResult
+	if len(record.ResultJSON) == 0 {
+		return result, nil
+	}
+	if err := json.Unmarshal(record.ResultJSON, &result); err != nil {
+		return SendPushResult{}, err
+	}
+	return result, nil
+}

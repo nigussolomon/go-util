@@ -186,6 +186,79 @@ func TestPushPrunesDeadTokensAndRecordsHistory(t *testing.T) {
 	}
 }
 
+func TestPushWithEventDeduplicatesDelivery(t *testing.T) {
+	messenger := &fakeMessenger{}
+	service, err := New(Options{DB: testDB(t), Messenger: messenger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RegisterDeviceToken("user-1", "token-a", string(PlatformWeb), ""); err != nil {
+		t.Fatal(err)
+	}
+	payload := PushPayload{Title: "event", Body: "once"}
+	first, err := service.PushWithEvent("user-1", "event-1", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.PushWithEvent("user-1", "event-1", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messenger.calls) != 1 || first.SuccessCount != second.SuccessCount {
+		t.Fatalf("calls = %#v, first = %#v, second = %#v", messenger.calls, first, second)
+	}
+	if _, err := service.PushWithEvent("user-1", "event-2", payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(messenger.calls) != 2 {
+		t.Fatalf("different event was deduplicated: calls = %#v", messenger.calls)
+	}
+}
+
+func TestNotificationEventConflict(t *testing.T) {
+	mailer := &fakeMailer{}
+	service, err := New(Options{DB: testDB(t), Mailer: mailer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.EmailWithEvent(
+		EmailPayload{To: []string{"a@example.com"}, Subject: "one", Text: "body"},
+		"user-1", "event-1",
+	); err != nil {
+		t.Fatal(err)
+	}
+	err = service.EmailWithEvent(
+		EmailPayload{To: []string{"a@example.com"}, Subject: "two", Text: "body"},
+		"user-1", "event-1",
+	)
+	appErr, ok := goerror.As(err)
+	if !ok || appErr.Key != goerror.IdempotencyConflict {
+		t.Fatalf("error = %#v, want conflict", err)
+	}
+	if len(mailer.sent) != 1 {
+		t.Fatalf("conflicting event was delivered: %d", len(mailer.sent))
+	}
+}
+
+func TestEmailWithEventRetriesAfterFailure(t *testing.T) {
+	mailer := &fakeMailer{err: errors.New("smtp down")}
+	service, err := New(Options{DB: testDB(t), Mailer: mailer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := EmailPayload{To: []string{"a@example.com"}, Subject: "retry"}
+	if err := service.EmailWithEvent(payload, "user-1", "event-retry"); err == nil {
+		t.Fatal("expected initial delivery failure")
+	}
+	mailer.err = nil
+	if err := service.EmailWithEvent(payload, "user-1", "event-retry"); err != nil {
+		t.Fatal(err)
+	}
+	if len(mailer.sent) != 2 {
+		t.Fatalf("retry sends = %d, want 2", len(mailer.sent))
+	}
+}
+
 func TestPushWithNoTokensRecordsFailure(t *testing.T) {
 	service, err := New(Options{DB: testDB(t), Messenger: &fakeMessenger{}})
 	if err != nil {

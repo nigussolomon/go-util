@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -155,6 +156,62 @@ func (s *Service) ListDeviceTokens(userID string) ([]DeviceToken, error) {
 // Push sends to all of a user's tokens, records one history row, and prunes
 // tokens that FCM reports as permanently invalid.
 func (s *Service) Push(userID string, payload PushPayload) (SendPushResult, error) {
+	return s.push(userID, payload)
+}
+
+// PushWithEvent sends a push notification with durable business-event
+// deduplication. Reusing eventID replays the stored result.
+func (s *Service) PushWithEvent(userID, eventID string, payload PushPayload) (SendPushResult, error) {
+	if strings.TrimSpace(eventID) == "" {
+		return s.Push(userID, payload)
+	}
+	tokens, err := s.ListDeviceTokens(userID)
+	if err != nil {
+		return SendPushResult{}, err
+	}
+	if s.messenger == nil {
+		return SendPushResult{}, goerror.Keyed(503, goerror.NotifyFCMDisabled, nil)
+	}
+	input := notificationInput{
+		UserID: &userID, Channel: "push", Provider: "fcm",
+		Title: payload.Title, Body: payload.Body, Metadata: payload.Data,
+	}
+	reservation, err := s.reserveNotification(eventID, userID, "push", userID, notificationPayloadHash(payload), input)
+	if err != nil {
+		return SendPushResult{}, err
+	}
+	if reservation.replay {
+		return s.replayPushResult(reservation.record)
+	}
+	var result SendPushResult
+	if len(tokens) == 0 {
+		result = SendPushResult{}
+		if err := s.finishNotification(reservation.record, "retryable", "no device tokens registered", &result); err != nil {
+			return result, err
+		}
+		return result, nil
+	}
+	result = s.sendToTokens(tokens, payload)
+	status := "delivered"
+	if result.FailureCount > 0 {
+		status = "retryable"
+	}
+	message := ""
+	if result.FailureCount > 0 {
+		message = fmt.Sprintf("%d delivery(ies) failed", result.FailureCount)
+	}
+	if err := s.finishNotification(reservation.record, status, message, &result); err != nil {
+		return result, err
+	}
+	s.emitNotification(reservation.record)
+	dead := s.deadTokens(result)
+	if len(dead) > 0 {
+		_ = s.db.Where("token IN ?", dead).Delete(&DeviceToken{}).Error
+	}
+	return result, nil
+}
+
+func (s *Service) push(userID string, payload PushPayload) (SendPushResult, error) {
 	tokens, err := s.ListDeviceTokens(userID)
 	if err != nil {
 		return SendPushResult{}, err
@@ -262,6 +319,43 @@ func (s *Service) deadTokens(result SendPushResult) []string {
 
 // Email sends through SMTP and records the outcome (failed rows are kept).
 func (s *Service) Email(payload EmailPayload, userID string) error {
+	return s.email(payload, userID)
+}
+
+// EmailWithEvent sends an email with durable business-event deduplication.
+// Reusing eventID does not send the message again after delivery.
+func (s *Service) EmailWithEvent(payload EmailPayload, userID, eventID string) error {
+	if strings.TrimSpace(eventID) == "" {
+		return s.Email(payload, userID)
+	}
+	if s.mailer == nil {
+		return goerror.Keyed(503, goerror.NotifySMTPDisabled, nil)
+	}
+	to := joinAddresses(payload.To)
+	input := notificationInput{
+		UserID: nullableString(userID), Channel: "email", Provider: "smtp",
+		Title: payload.Subject, Subject: payload.Subject,
+		Body: firstNonEmpty(payload.Text, payload.HTML), To: to,
+	}
+	reservation, err := s.reserveNotification(eventID, userID, "email", to, notificationPayloadHash(payload), input)
+	if err != nil {
+		return err
+	}
+	if reservation.replay {
+		return nil
+	}
+	if err := s.mailer.Send(payload); err != nil {
+		_ = s.finishNotification(reservation.record, "retryable", err.Error(), nil)
+		return err
+	}
+	if err := s.finishNotification(reservation.record, "delivered", "", nil); err != nil {
+		return err
+	}
+	s.emitNotification(reservation.record)
+	return nil
+}
+
+func (s *Service) email(payload EmailPayload, userID string) error {
 	if s.mailer == nil {
 		return goerror.Keyed(503, goerror.NotifySMTPDisabled, nil)
 	}
@@ -279,6 +373,12 @@ func (s *Service) Email(payload EmailPayload, userID string) error {
 	}
 	_, err := s.recordNotification(input)
 	return err
+}
+
+func (s *Service) emitNotification(record *Notification) {
+	if record.UserID != nil {
+		s.hub.EmitToUser(*record.UserID, NotificationCreatedEvent, record)
+	}
 }
 
 func (s *Service) GetNotifications(query NotifyHistoryQuery) (ListResult, error) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
@@ -176,7 +177,11 @@ func (s *Service) handlePush(c *gin.Context) {
 		return
 	}
 	userID := s.targetUserID(user, dto.UserID)
-	result, err := s.Push(userID, PushPayload{
+	eventID := strings.TrimSpace(dto.EventID)
+	if eventID == "" {
+		eventID = strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	}
+	result, err := s.PushWithEvent(userID, eventID, PushPayload{
 		Title: dto.Title, Body: dto.Body, ImageURL: dto.ImageURL,
 		ClickAction: dto.ClickAction, Data: dto.Data,
 	})
@@ -200,10 +205,14 @@ func (s *Service) handleEmail(c *gin.Context) {
 		return
 	}
 	userID := s.targetUserID(user, dto.UserID)
-	err := s.Email(EmailPayload{
+	eventID := strings.TrimSpace(dto.EventID)
+	if eventID == "" {
+		eventID = strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	}
+	err := s.EmailWithEvent(EmailPayload{
 		To: dto.To, Subject: dto.Subject, Text: dto.Text, HTML: dto.HTML,
 		CC: dto.CC, BCC: dto.BCC, ReplyTo: dto.ReplyTo,
-	}, userID)
+	}, userID, eventID)
 	if err != nil {
 		c.Error(err)
 		c.Abort()
