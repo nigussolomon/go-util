@@ -15,7 +15,7 @@ func fullProject() Project {
 		LibsVersion:  "v0.1.0",
 		LocalLibsDir: "../libs",
 		DB:           "postgres",
-		Feature:      Feature{Auth: true, Files: true, Pipes: true, Swagger: true},
+		Feature:      Feature{Auth: true, Files: true, Notify: true, Pipes: true, Swagger: true},
 	}
 }
 
@@ -48,6 +48,7 @@ func TestGenerateMinimal(t *testing.T) {
 		"internal/app/modules/posts/post.controller.go",
 		"internal/routes/posts.go", "internal/routes/swagger.go",
 		"internal/app/util-config/config_pipe.go",
+		"internal/routes/notify.go", "internal/app/util-config/config_notify.go",
 	} {
 		if contains(files, unwanted) {
 			t.Errorf("unexpected %s in minimal project", unwanted)
@@ -74,7 +75,7 @@ func TestGenerateFull(t *testing.T) {
 	}
 	for _, want := range []string{
 		"internal/app/modules/.gitkeep",
-		"internal/routes/files.go", "internal/routes/pipes.go", "internal/routes/swagger.go",
+		"internal/routes/files.go", "internal/routes/notify.go", "internal/routes/pipes.go", "internal/routes/swagger.go",
 		"docs/docs.go", "Makefile",
 	} {
 		if !contains(files, want) {
@@ -126,6 +127,13 @@ func TestGenerateFull(t *testing.T) {
 	}
 	if !strings.Contains(string(authConfig), "Verification:") {
 		t.Error("generated config_auth.go does not wire Verification")
+	}
+	notifyConfig, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/config_notify.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(notifyConfig), "gonotify.New") {
+		t.Error("generated config_notify.go does not construct go-notify")
 	}
 }
 

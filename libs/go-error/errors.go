@@ -41,6 +41,11 @@ const (
 	FileUploadNotConfirmed           ErrorKey = "FILE_UPLOAD_NOT_CONFIRMED"
 	FileChecksumMismatch             ErrorKey = "FILE_CHECKSUM_MISMATCH"
 	FileOwnershipForbidden           ErrorKey = "FILE_OWNERSHIP_FORBIDDEN"
+	NotifyDeviceTokenInvalid         ErrorKey = "NOTIFY_DEVICE_TOKEN_INVALID"
+	NotifySocketDisabled             ErrorKey = "NOTIFY_SOCKET_DISABLED"
+	NotifyFCMDisabled                ErrorKey = "NOTIFY_FCM_DISABLED"
+	NotifySMTPDisabled               ErrorKey = "NOTIFY_SMTP_DISABLED"
+	NotifyInvalidConfig              ErrorKey = "NOTIFY_INVALID_CONFIG"
 	DBDuplicateEntry                 ErrorKey = "DB_DUPLICATE_ENTRY"
 	DBQueryFailed                    ErrorKey = "DB_QUERY_FAILED"
 )

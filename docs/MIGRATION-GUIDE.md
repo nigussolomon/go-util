@@ -12,7 +12,8 @@ expression is idiomatic Go.
 | `@nest-util/nest-auth` | `github.com/nigussolomon/go-util/libs/go-auth` | `Service`, `RegisterRoutes`, JWT/RBAC/OTP/reset/onboarding/api-keys |
 | `@nest-util/nest-crud` | `github.com/nigussolomon/go-util/libs/go-crud` | `New[E,C,U]`, `RegisterRoutes`, ownership, status/approval, audit, cursor |
 | `@nest-util/nest-file` | `github.com/nigussolomon/go-util/libs/go-file` | `Service`, `S3Service`, `RegisterRoutes` |
-| `@nest-util/nest-notify` / `nest-payment` | — | **Out of scope** for first release |
+| `@nest-util/nest-notify` | `github.com/nigussolomon/go-util/libs/go-notify` | `Service`, `RegisterRoutes`, FCM/SMTP, history, WebSocket |
+| `@nest-util/nest-payment` | — | **Out of scope** for first release |
 
 ## Mental model differences
 

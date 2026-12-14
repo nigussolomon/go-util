@@ -36,7 +36,7 @@ The behavioral specification is `nest-util`:
 | `@nest-util/nest-auth` | `go-auth` | In scope |
 | `@nest-util/nest-crud` | `go-crud` | In scope |
 | `@nest-util/nest-file` | `go-file` | In scope |
-| `@nest-util/nest-notify` | `go-notify` | **Out of scope (phase 2)** |
+| `@nest-util/nest-notify` | `go-notify` | In scope (library; demo integration phase 2) |
 | `@nest-util/nest-payment` | `go-payment` | **Out of scope (phase 2)** |
 
 Where the two ecosystems differ, the plan follows Go idiom (see §4) while keeping

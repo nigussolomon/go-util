@@ -11,6 +11,7 @@ type Feature struct {
 	Auth    bool `yaml:"auth"`
 	CRUD    bool `yaml:"crud"`
 	Files   bool `yaml:"files"`
+	Notify  bool `yaml:"notify"`
 	Pipes   bool `yaml:"pipes"`
 	Swagger bool `yaml:"swagger"`
 }
@@ -98,7 +99,7 @@ func (p *Project) applyPreset(name string) error {
 	case "":
 		return nil
 	case "full":
-		p.Feature = Feature{Auth: true, Files: true, Pipes: true, Swagger: true}
+		p.Feature = Feature{Auth: true, Files: true, Notify: true, Pipes: true, Swagger: true}
 	case "minimal":
 		p.Feature = Feature{Auth: true}
 	default:

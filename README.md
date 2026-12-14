@@ -27,9 +27,9 @@ idiomatically in Go + Gin + GORM.
 The packages are designed to be used together in one Gin app, but each is
 independently installable. Only `go-error` is a required dependency of the others.
 
-`go-notify` (FCM + SMTP) and `go-payment` (checkout, subscriptions, refunds) exist
-in `nest-util` but are intentionally **out of scope for the first release** (see
-the plan).
+`go-notify` (FCM push + SMTP email, device tokens, history, WebSocket stream) is
+available as `libs/go-notify`. `go-payment` (checkout, subscriptions, refunds)
+remains **out of scope** (see the plan).
 
 ---
 

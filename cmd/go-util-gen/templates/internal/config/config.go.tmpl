@@ -27,6 +27,19 @@ type Config struct {
 	S3SecretKey      string
 	S3PublicURL      string
 
+	// Notification settings. FCM/SMTP providers are enabled by the presence
+	// of their credentials; the HTTP surface is controlled by NotifyEnabled.
+	NotifyEnabled       bool
+	FCMProjectID        string
+	FCMClientEmail      string
+	FCMPrivateKey       string
+	SMTPHost            string
+	SMTPPort            int
+	SMTPUser            string
+	SMTPPass            string
+	SMTPFromName        string
+	SMTPFromAddress     string
+
 	// DisableRateLimit and CodeCaptureFile are populated ONLY in builds compiled
 	// with `-tags e2e` (see config_e2e.go). Production builds always keep them
 	// disabled/empty.
@@ -86,6 +99,16 @@ func Load() (Config, error) {
 		S3AccessKey:        os.Getenv("AWS_ACCESS_KEY_ID"),
 		S3SecretKey:        os.Getenv("AWS_SECRET_ACCESS_KEY"),
 		S3PublicURL:        os.Getenv("S3_PUBLIC_URL"),
+		NotifyEnabled:      os.Getenv("NOTIFY_ENABLED") == "true",
+		FCMProjectID:       os.Getenv("FCM_PROJECT_ID"),
+		FCMClientEmail:     os.Getenv("FCM_CLIENT_EMAIL"),
+		FCMPrivateKey:      os.Getenv("FCM_PRIVATE_KEY"),
+		SMTPHost:           os.Getenv("SMTP_HOST"),
+		SMTPPort:           intEnv("SMTP_PORT", 587),
+		SMTPUser:           os.Getenv("SMTP_USER"),
+		SMTPPass:           os.Getenv("SMTP_PASS"),
+		SMTPFromName:       os.Getenv("SMTP_FROM_NAME"),
+		SMTPFromAddress:    os.Getenv("SMTP_FROM_ADDRESS"),
 		SessionMulti:       os.Getenv("SESSION_MULTI") == "true",
 		PasswordResetEnabled: os.Getenv("PASSWORD_RESET_ENABLED") == "true",
 		VerificationEnabled:  os.Getenv("VERIFICATION_ENABLED") == "true",

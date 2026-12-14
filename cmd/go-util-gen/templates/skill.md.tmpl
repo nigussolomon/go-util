@@ -205,6 +205,22 @@ protected by route permissions. Allowed MIME types and max size come from
 `UploadOptions`.
 
 [[- end ]]
+[[- if .Feature.Notify ]]
+### go-notify
+
+Available with `--with-notify` (`features.notify`). It sends FCM push and SMTP
+email, persists device tokens and notification history, and can stream
+`notification:created` over a WebSocket.
+
+Configured in `util-config/config_notify.go`. `NOTIFY_ENABLED` exposes
+`/api/notify/*`; FCM needs `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`,
+`FCM_PRIVATE_KEY`; SMTP needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_ADDRESS`
+(plus optional `SMTP_USER`/`SMTP_PASS`/`SMTP_FROM_NAME`). Endpoints: devices
+(POST/GET/DELETE), push, email, history, mine. History and mine are always
+scoped to the current user. Socket streaming is opt-in in the library via
+`socket.authorize` or a `TokenVerifier`; the generated wiring leaves it off.
+
+[[- end ]]
 [[- if .Feature.Pipes ]]
 ### go-pipe
 
@@ -283,7 +299,8 @@ copies a frozen template and needs no network.
 
 ## Generated project tools
 
-- `go-util-gen new ...` scaffolds a project; flags must precede NAME.
+- `go-util-gen new ...` scaffolds a project; flags must precede NAME. Optional
+  features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-swagger`.
 - `./tools/gen` is pinned to `[[ .GenVersion ]]` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with

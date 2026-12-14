@@ -3821,6 +3821,11 @@ const docTemplate = `{
                 "FILE_UPLOAD_NOT_CONFIRMED",
                 "FILE_CHECKSUM_MISMATCH",
                 "FILE_OWNERSHIP_FORBIDDEN",
+                "NOTIFY_DEVICE_TOKEN_INVALID",
+                "NOTIFY_SOCKET_DISABLED",
+                "NOTIFY_FCM_DISABLED",
+                "NOTIFY_SMTP_DISABLED",
+                "NOTIFY_INVALID_CONFIG",
                 "DB_DUPLICATE_ENTRY",
                 "DB_QUERY_FAILED"
             ],
@@ -3853,6 +3858,11 @@ const docTemplate = `{
                 "FileUploadNotConfirmed",
                 "FileChecksumMismatch",
                 "FileOwnershipForbidden",
+                "NotifyDeviceTokenInvalid",
+                "NotifySocketDisabled",
+                "NotifyFCMDisabled",
+                "NotifySMTPDisabled",
+                "NotifyInvalidConfig",
                 "DBDuplicateEntry",
                 "DBQueryFailed"
             ]

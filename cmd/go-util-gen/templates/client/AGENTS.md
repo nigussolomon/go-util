@@ -14,6 +14,9 @@ Read the companion docs before making changes:
 - Bun only: `bun install`, `bun run dev`, `bun run build`, `bun run typecheck`.
 - Apps must import `@workspace/api` for every server integration. **Never call
   `fetch` directly in an app** — add an RTK Query endpoint slice instead.
+- Notifications come from server `go-notify`; client integrations belong in
+  `packages/api/src/endpoints/notify.ts` (or a WebSocket hook in that package).
+  Apps never call `/api/notify/*` or open `/api/notify/ws` directly.
 - Call `setPortalId(portalConfig.id)` from `@workspace/api` in each app entry so
   every request carries `X-Portal-Id`; the API uses it to enforce portal/role
   rules. Never omit it and never hardcode a portal id.

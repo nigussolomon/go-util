@@ -16,6 +16,9 @@ import (
 [[- if .Feature.Files ]]
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
 [[- end ]]
+[[- if .Feature.Notify ]]
+	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
+[[- end ]]
 [[- if .Feature.Pipes ]]
 	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 [[- end ]]
@@ -37,6 +40,9 @@ type Registry struct {
 [[- end ]]
 [[- if .Feature.Files ]]
 	Files        *gofile.Service
+[[- end ]]
+[[- if .Feature.Notify ]]
+	Notify       *gonotify.Service
 [[- end ]]
 [[- if .Feature.Pipes ]]
 	Pipe         *gopipe.Engine
@@ -97,6 +103,13 @@ func NewRegistry(
 	}
 [[- end ]]
 
+[[- if .Feature.Notify ]]
+	notify, err := utilconfig.NewNotifyService(cfg, db, auth)
+	if err != nil {
+		return nil, err
+	}
+[[- end ]]
+
 [[- if .Feature.Pipes ]]
 	var pipe *gopipe.Engine
 	if cfg.EnablePipe {
@@ -118,6 +131,9 @@ func NewRegistry(
 [[- end ]]
 [[- if .Feature.Files ]]
 		Files:        files,
+[[- end ]]
+[[- if .Feature.Notify ]]
+		Notify:       notify,
 [[- end ]]
 [[- if .Feature.Pipes ]]
 		Pipe:         pipe,

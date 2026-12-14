@@ -42,6 +42,10 @@ func skipped(rel string, p Project) bool {
 		return true
 	case !p.Feature.Files && rel == "internal/routes/files.go.tmpl":
 		return true
+	case !p.Feature.Notify && rel == "internal/app/util-config/config_notify.go.tmpl":
+		return true
+	case !p.Feature.Notify && rel == "internal/routes/notify.go.tmpl":
+		return true
 	case !p.Feature.Pipes && rel == "internal/app/util-config/config_pipe.go.tmpl":
 		return true
 	case !p.Feature.Pipes && rel == "internal/routes/pipes.go.tmpl":

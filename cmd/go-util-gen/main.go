@@ -36,7 +36,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("go-util-gen", flag.ContinueOnError)
 	var (
 		module, title, libsVersion, genVersion, localLibsDir, db, preset, out, manifest string
-		withAuth, withFiles, withPipes, withSwagger                                     bool
+		withAuth, withFiles, withNotify, withPipes, withSwagger                         bool
 		force, dryRun, demo, noGit, noClient                                            bool
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
@@ -50,6 +50,7 @@ func run(args []string) error {
 	fs.StringVar(&manifest, "manifest", "", "regenerate from an existing go-util-gen.yaml (NAME is optional)")
 	fs.BoolVar(&withAuth, "with-auth", true, "include go-auth (default true)")
 	fs.BoolVar(&withFiles, "with-files", false, "include go-file")
+	fs.BoolVar(&withNotify, "with-notify", false, "include go-notify")
 	fs.BoolVar(&withPipes, "with-pipes", false, "include go-pipe")
 	fs.BoolVar(&withSwagger, "with-swagger", false, "include Swagger UI")
 	fs.BoolVar(&force, "force", false, "overwrite existing files")
@@ -134,6 +135,9 @@ func run(args []string) error {
 	}
 	if changed["with-files"] {
 		project.Feature.Files = withFiles
+	}
+	if changed["with-notify"] {
+		project.Feature.Notify = withNotify
 	}
 	if changed["with-pipes"] {
 		project.Feature.Pipes = withPipes

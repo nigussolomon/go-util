@@ -9,6 +9,13 @@ require (
 	github.com/nigussolomon/go-util/libs/go-crud [[ .LibsVersion ]]
 	github.com/nigussolomon/go-util/libs/go-error [[ .LibsVersion ]]
 	github.com/nigussolomon/go-util/libs/go-file [[ .LibsVersion ]]
+[[- if .Feature.Notify ]]
+	github.com/nigussolomon/go-util/libs/go-notify [[ .LibsVersion ]]
+	firebase.google.com/go/v4 v4.23.0
+	github.com/gorilla/websocket v1.5.3
+	github.com/wneessen/go-mail v0.8.2
+	google.golang.org/api v0.311.0
+[[- end ]]
 [[- if .Feature.Pipes ]]
 	github.com/nigussolomon/go-util/libs/go-pipe [[ .LibsVersion ]]
 [[- end ]]
@@ -102,6 +109,10 @@ replace github.com/nigussolomon/go-util/libs/go-crud => [[ .LocalLibsDir ]]/go-c
 replace github.com/nigussolomon/go-util/libs/go-error => [[ .LocalLibsDir ]]/go-error
 
 replace github.com/nigussolomon/go-util/libs/go-file => [[ .LocalLibsDir ]]/go-file
+[[- if .Feature.Notify ]]
+
+replace github.com/nigussolomon/go-util/libs/go-notify => [[ .LocalLibsDir ]]/go-notify
+[[- end ]]
 [[- if .Feature.Pipes ]]
 
 replace github.com/nigussolomon/go-util/libs/go-pipe => [[ .LocalLibsDir ]]/go-pipe

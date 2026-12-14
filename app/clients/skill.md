@@ -83,7 +83,12 @@ Password reset uses `useRequestPasswordResetMutation` and
   reintroduce token storage in `localStorage` or JS.
 
 Tag types: `Auth`, `User`, `Role`, `Permission`, `Post`, `File`, `Pipe`,
-`Project`, `Audit`.
+`Project`, `Audit`, `Notification`.
+
+When the server enables go-notify (`/api/notify/*`), add RTK Query endpoints in
+`packages/api/src/endpoints/notify.ts` and invalidate `Notification`. The
+optional WebSocket stream (`/api/notify/ws`) must be wrapped in a hook inside
+`@workspace/api`; apps never open sockets or call `/api/notify/*` directly.
 
 ### Using hooks in a component
 

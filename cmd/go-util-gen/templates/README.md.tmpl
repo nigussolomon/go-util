@@ -30,6 +30,9 @@ assigned on registration.
 [[- if .Feature.Files ]]
 | `/api/files` | go-file | upload-url, confirm, list, mine, download, metadata, delete |
 [[- end ]]
+[[- if .Feature.Notify ]]
+| `/api/notify` | go-notify | device tokens, push, email, history, mine, optional WebSocket |
+[[- end ]]
 [[- if .Feature.Pipes ]]
 | `/api/pipes` | go-pipe | definitions, runs, projects, secrets, read-only data explorer |
 | `/api/pipes/ui/` | go-pipe | embedded admin console (public assets, JWT-gated data API) |

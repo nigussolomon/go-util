@@ -17,6 +17,9 @@ import (
 [[- if .Feature.Files ]]
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
 [[- end ]]
+[[- if .Feature.Notify ]]
+	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
+[[- end ]]
 [[- if .Feature.Pipes ]]
 	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 [[- end ]]
@@ -34,6 +37,9 @@ type Deps struct {
 [[- end ]]
 [[- if .Feature.Files ]]
 	Files       *gofile.Service
+[[- end ]]
+[[- if .Feature.Notify ]]
+	Notify      *gonotify.Service
 [[- end ]]
 [[- if .Feature.Pipes ]]
 	Pipe        *gopipe.Engine
@@ -73,6 +79,9 @@ func Register(router *gin.Engine, d Deps) {
 [[- end ]]
 [[- if .Feature.Files ]]
 	registerFiles(api, d)
+[[- end ]]
+[[- if .Feature.Notify ]]
+	registerNotify(api, d)
 [[- end ]]
 [[- if .Feature.Pipes ]]
 	registerPipes(api, d)

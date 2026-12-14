@@ -23,6 +23,9 @@ func registerBase(router *gin.Engine, api *gin.RouterGroup, d Deps) {
 [[- if .Feature.Pipes ]]
 		info["pipes"] = "/api/pipes/ui/"
 [[- end ]]
+[[- if .Feature.Notify ]]
+		info["notify"] = "/api/notify"
+[[- end ]]
 		c.JSON(http.StatusOK, info)
 	})
 	api.GET("/health", func(c *gin.Context) {

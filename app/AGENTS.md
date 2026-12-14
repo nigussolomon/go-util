@@ -10,6 +10,9 @@ Read `skill.md` in this directory for the full contract.
 - Add modules from hand-written Go models with `./tools/gen module ./models/<name>.go`;
   never hand-write a controller, service, route, or DTO file.
 - Library option builders live in `internal/app/util-config/`.
+- `go-notify` is available as `libs/go-notify` but the demo app does not wire it;
+  generated projects add it with `--with-notify` and configure it in
+  `internal/app/util-config/config_notify.go`. Never hand-write notify routes.
 - `internal/app/modules/*` must not import `internal/routes` or `internal/app`.
 - Swagger annotations stay in the controller file.
 - Regenerate, don't hand-edit: `go.sum` and `docs/docs.go` are tool output.
