@@ -53,8 +53,8 @@ Two apps ship by default: `apps/admin` (full admin portal, system roles only)
 and `apps/web` (slim portal for user roles, Settings only plus `/register`).
 API roles cannot access either portal.
 
-Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
-`/keys`, `/settings`, `/signout`, plus public `/forgot-password` and
+Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/observability`,
+`/files`, `/keys`, `/settings`, `/signout`, plus public `/forgot-password` and
 `/reset-password`, `/recover-mfa`. New admin areas need a feature flag in `client.config.json`
 and an `isRouteEnabled` mapping.
 
@@ -146,7 +146,8 @@ Rules for endpoints:
 Existing slices: `auth.ts`, `admin.ts`, `files.ts`, `settings.ts`, `api-keys.ts`.
 Exported hooks live at the bottom of each slice.
 
-- `admin.ts` — users, roles (by `type`), permissions, audit logs + facets
+- `admin.ts` — users, roles (by `type`), permissions, audit logs + facets,
+  and Prometheus-backed observability metrics
 - `files.ts` — upload ticket, confirm, list, mine, metadata, download URL, delete
 - `settings.ts` — profile update, password change, logout-all, user sessions,
   get/delete user
@@ -154,6 +155,11 @@ Exported hooks live at the bottom of each slice.
 
 Every mutation invalidates `Audit`. Use `useLazy…Query` for imperative reads such
 as generating a download URL.
+
+The Observability page uses `useGetObservabilityMetricsQuery` and reads metrics
+through the application API. The browser must not query Prometheus directly.
+The backend returns `503` when Prometheus is unavailable; do not add a client
+side metrics fallback.
 
 ### Upload flow
 

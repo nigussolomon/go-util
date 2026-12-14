@@ -7,7 +7,7 @@ the generator's output deterministic, and how to use each go-util library here.
 
 ```bash
 cp .env.example .env
-make dev-up            # Postgres and object storage, when configured
+make dev-up            # Postgres, object storage, OTLP Collector, Prometheus
 make run               # load .env, build, run, auto-restart in dev
 make check             # tidy + swagger + vet + test + build
 make zod               # regenerate frontend Zod schemas from *.dto.go
@@ -22,6 +22,7 @@ Public entry points:
 - `GET /api/health` — health check
 - `GET /swagger/index.html` — Swagger UI (bearer token persists in dev)
 - `GET /api/pipes/ui/` — embedded go-pipe admin console
+- `GET /api/observability/metrics` — admin-only Prometheus-backed metrics
 
 ## Layout
 
@@ -108,7 +109,10 @@ Use it two ways:
 - **Observability:** `/api/observability/metrics` is admin-only and returns
   bounded request volume, status rates, P50/P95/P99 latency, and top routes for
   the generated admin dashboard. Metrics are exported through OpenTelemetry to
-  Prometheus; there is no in-process metrics fallback.
+  the local OTLP Collector and Prometheus; there is no in-process metrics
+  fallback. Configure `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, and
+  `PROMETHEUS_URL`. If Prometheus is unavailable, the endpoint returns `503`
+  rather than fabricated or process-local data.
 - go-auth emits `user.create/update/delete/activate/deactivate`,
   `user.role.assign/remove`, `role.create`, and `role.permissions.assign/remove`
   for admin mutations. Request evidence (including redacted passwords) is

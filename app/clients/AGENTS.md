@@ -30,8 +30,8 @@ Read the companion docs before making changes:
   them into an app.
 - Two apps ship: `apps/admin` for system roles and `apps/web` for user roles
   (Settings only + registration). API roles access no portal.
-- Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`, `/files`,
-  `/keys`, `/settings`, `/signout`, plus public `/forgot-password` and
+- Routes: `/dashboard`, `/users`, `/access-control`, `/audit-logs`,
+  `/observability`, `/files`, `/keys`, `/settings`, `/signout`, plus public `/forgot-password` and
   `/reset-password`. Keep navigation in
   `apps/admin/src/router.tsx`. `AppShell` is mounted once in `App.tsx`; page
   components return only content. New admin areas need a feature flag in the

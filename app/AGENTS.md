@@ -2,7 +2,8 @@
 
 Read `skill.md` in this directory for the full contract.
 
-- Services are constructed in `internal/app/registry.go` — never in `app.go`.
+- Application services are constructed in `internal/app/registry.go`; process-level
+  middleware and telemetry providers may be initialized in `app.go`.
 - Routes live in `internal/routes/<group>.go` — never in a controller.
 - One folder per controller under `internal/app/modules/<name>/`: service,
   controller, and `<name>.dto.go` in separate files.
