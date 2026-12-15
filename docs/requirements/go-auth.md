@@ -106,10 +106,17 @@ Top-level `Options` (mirrors `AuthModuleOptions`):
 | `PasswordResetRequest` | `{TTLSeconds, Limit}` | `{60, 3}` |
 | `PasswordResetReset` | `{TTLSeconds, Limit}` | `{3600, 10}` |
 | `KeyGenerator` | `func(*gin.Context) string` | client IP |
+| `Store` | `RateLimitStore` | `nil` (bounded in-memory per process) |
+| `OnStoreError` | `StoreErrorPolicy` | `StoreErrorOpen` |
 
 When a limit is exceeded, the route returns the **same generic 401** as failed
-login (anti-enumeration). Default store is in-memory and per process; a shared
-GORM store and per-principal limits are planned in
+login (anti-enumeration). The default store is bounded and per process, so
+multi-replica deployments should assign a shared store. `GORMRateLimitStore`
+uses the application database and requires `MigrateRateLimit`; keys are hashed
+before storage and logs. `CleanupExpiredRateLimits` reclaims expired counters
+in bounded batches. `OnStoreError: StoreErrorClosed` denies with the generic
+401 instead of failing open when a configured store is unavailable. Per-principal
+limits are planned in
 [`docs/implementation/auth-rate-limits/`](../implementation/auth-rate-limits/README.md).
 
 ### `LoginAttemptOptions` (per-account lockout)

@@ -70,6 +70,9 @@ func applyDefaults(opts *Options) error {
 
 	if opts.RateLimit != nil {
 		opts.RateLimit.Enabled = true
+		if opts.RateLimit.OnStoreError == "" {
+			opts.RateLimit.OnStoreError = StoreErrorOpen
+		}
 		defaultRate(&opts.RateLimit.Global, 60, 60)
 		defaultRate(&opts.RateLimit.Login, 10, 60)
 		defaultRate(&opts.RateLimit.Register, 5, 3600)

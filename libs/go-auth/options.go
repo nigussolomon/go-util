@@ -215,10 +215,14 @@ type RateLimitOptions struct {
 	VerifyResend         RateLimit
 	MFARecover           RateLimit
 	KeyGenerator         func(c *gin.Context) string
-	// Store plugs in a distributed rate-limit backend (e.g. Redis) for multi-replica
-	// deployments. When nil, a bounded in-memory sliding-window store with expiry
-	// eviction is used.
+	// Store plugs in a distributed rate-limit backend for multi-replica
+	// deployments. When nil, a bounded in-memory fixed-window store with expiry
+	// eviction is used. GORMRateLimitStore shares counters through the
+	// application database without adding a dependency.
 	Store RateLimitStore
+	// OnStoreError selects fail-open (default) or fail-closed behavior when a
+	// configured store is unavailable. It is ignored when Store is nil.
+	OnStoreError StoreErrorPolicy
 }
 
 type LoginAttemptOptions struct {

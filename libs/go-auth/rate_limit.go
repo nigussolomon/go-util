@@ -18,6 +18,26 @@ type RateLimitStore interface {
 	Allow(ctx context.Context, key string, limit int, ttl time.Duration) (bool, error)
 }
 
+// StoreErrorPolicy controls what happens when a configured rate-limit store is
+// unavailable. The zero value is StoreErrorOpen, preserving the historical
+// fail-open behavior. StoreErrorClosed denies the request with the generic auth
+// error and never silently falls back to process-local state.
+type StoreErrorPolicy string
+
+const (
+	StoreErrorOpen   StoreErrorPolicy = "open"
+	StoreErrorClosed StoreErrorPolicy = "closed"
+)
+
+// storeErrorPolicy returns the configured policy, defaulting to fail-open when
+// rate limiting or the option is not configured.
+func (s *Service) storeErrorPolicy() StoreErrorPolicy {
+	if s.opts.RateLimit == nil || s.opts.RateLimit.OnStoreError == "" {
+		return StoreErrorOpen
+	}
+	return s.opts.RateLimit.OnStoreError
+}
+
 type rateWindow struct {
 	count int
 	reset time.Time
@@ -101,8 +121,15 @@ func (s *Service) rateLimitMiddleware(route string, rate RateLimit) gin.HandlerF
 		}
 		allowed, err := store.Allow(c.Request.Context(), limiterKey, rate.Limit, ttl)
 		if err != nil {
+			// Log route and error category only: limiter keys contain client IPs.
 			s.logger().ErrorContext(c.Request.Context(), "goauth: rate limit store error", "route", route, "error", err)
-			// Fail open on transient store outages rather than locking out all users.
+			if s.storeErrorPolicy() == StoreErrorClosed {
+				c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthInvalidCredentials, nil))
+				c.Abort()
+				return
+			}
+			// Default: fail open on transient store outages rather than locking
+			// out all users. Opt into StoreErrorClosed for fail-closed deployments.
 			c.Next()
 			return
 		}

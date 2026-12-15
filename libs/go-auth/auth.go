@@ -71,6 +71,13 @@ func New(opts Options) (*Service, error) {
 	if opts.RefreshTokenHeaderName == "" {
 		opts.RefreshTokenHeaderName = "x-refresh-token"
 	}
+	if opts.RateLimit != nil {
+		switch opts.RateLimit.OnStoreError {
+		case "", StoreErrorOpen, StoreErrorClosed:
+		default:
+			return nil, fmt.Errorf("goauth: invalid RateLimit.OnStoreError %q", opts.RateLimit.OnStoreError)
+		}
+	}
 	if err := applyDefaults(&opts); err != nil {
 		return nil, err
 	}

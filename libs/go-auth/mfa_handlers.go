@@ -211,8 +211,13 @@ func (s *Service) allowMFARecover(c *gin.Context, identifier string) bool {
 			}
 			continue
 		}
-		// Shared store unavailable: fall back to the strict local limiter so a
-		// store outage cannot remove the brute-force cap on security answers.
+		// Log route and error category only: these keys contain identifiers.
+		s.logger().ErrorContext(c.Request.Context(), "goauth: rate limit store error", "route", "mfa/recover", "error", err)
+		if s.storeErrorPolicy() == StoreErrorClosed {
+			return false
+		}
+		// Default fail-open: fall back to the strict local limiter so a store
+		// outage cannot remove the brute-force cap on security answers.
 		// Cap the local budget at the default per-client limit: during an outage
 		// the effective cap is per process, so a larger account multiplier would
 		// multiply the budget across replicas.

@@ -1,5 +1,10 @@
 # Phase 0 — durable shared rate-limit store
 
+**Status: implemented.** `GORMRateLimitStore`, `RateLimitRecord`,
+`MigrateRateLimit`, `CleanupExpiredRateLimits`, and `StoreErrorPolicy` are in
+`go-auth`. The upsert/`RETURNING` behavior is verified against the SQLite driver
+used by the library tests; PostgreSQL uses GORM's native `RETURNING` support.
+
 ## Objective
 
 Provide a default `RateLimitStore` implementation that shares counters across all
