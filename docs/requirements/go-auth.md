@@ -108,7 +108,9 @@ Top-level `Options` (mirrors `AuthModuleOptions`):
 | `KeyGenerator` | `func(*gin.Context) string` | client IP |
 
 When a limit is exceeded, the route returns the **same generic 401** as failed
-login (anti-enumeration). In-memory store (per process), pluggable later.
+login (anti-enumeration). Default store is in-memory and per process; a shared
+GORM store and per-principal limits are planned in
+[`docs/implementation/auth-rate-limits/`](../implementation/auth-rate-limits/README.md).
 
 ### `LoginAttemptOptions` (per-account lockout)
 

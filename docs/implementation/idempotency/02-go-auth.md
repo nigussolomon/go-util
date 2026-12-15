@@ -2,7 +2,8 @@
 
 **Status: in progress.** Atomic delivery cooldown claims and one-time OTP,
 verification, and password-reset consumption are implemented. Token-response
-replay and distributed rate-limit storage remain follow-up work in this phase.
+replay remains follow-up work in this phase. Distributed rate-limit storage is
+planned separately in [`../auth-rate-limits/`](../auth-rate-limits/README.md).
 
 ## Objective
 
