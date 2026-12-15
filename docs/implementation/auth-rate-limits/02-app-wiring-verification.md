@@ -1,5 +1,10 @@
 # Phase 2 — application wiring, observability, and verification
 
+**Status: implemented.** Demo and generated projects expose the store/failure
+settings, gate the migration, run a bounded cleanup job, and export bounded
+decision/cleanup metrics. Generator and app tests cover the wiring; the Postgres
+integration test runs in the `e2e` workflow.
+
 ## Objective
 
 Expose the durable store and cleanup job in the demo and generated projects,

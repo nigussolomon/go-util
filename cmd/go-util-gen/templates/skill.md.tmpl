@@ -147,6 +147,13 @@ Key options set here:
   comma-separated header is used; `TrustedClientIPHops` shifts that selection
   left for each additional trusted proxy that appends. By default the connection
   peer (`Request.RemoteAddr`) is used.
+- `AUTH_RATE_LIMIT_STORE=gorm` shares counters through the database for
+  multi-replica deployments (`goauth.GORMRateLimitStore`); the default `memory`
+  store is per process. `AUTH_RATE_LIMIT_ON_STORE_ERROR=closed` denies with the
+  generic 401 on a store outage instead of failing open. Cleanup is bounded by
+  `AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS` and
+  `AUTH_RATE_LIMIT_CLEANUP_BATCH`; decisions and reclaimed rows are exported as
+  OTLP metrics with bounded labels.
 - `OTP`, `Onboarding`, `PasswordReset` — delivery callbacks log or capture codes
   in dev; wire real email/SMS in production. `Verification` is opt-in via
   `VERIFICATION_ENABLED`; the demo leaves it off so registration signs in

@@ -139,6 +139,47 @@ func TestGenerateFull(t *testing.T) {
 	if !strings.Contains(string(databaseGo), "MigrateIdempotency") {
 		t.Error("generated database.go does not migrate idempotency state")
 	}
+
+	// Shared rate-limit store wiring must stay synchronized with the demo app.
+	for _, want := range []string{
+		"RateLimitStore", "RateLimitOnStoreError",
+		"RateLimitCleanupInterval", "RateLimitCleanupBatch",
+	} {
+		if !strings.Contains(string(configGo), want) {
+			t.Errorf("generated config.go is missing %s", want)
+		}
+	}
+	if !strings.Contains(string(databaseGo), "MigrateRateLimit") {
+		t.Error("generated database.go does not gate the rate-limit migration")
+	}
+	for _, want := range []string{"GORMRateLimitStore", "StoreErrorClosed"} {
+		if !strings.Contains(string(authConfig), want) {
+			t.Errorf("generated config_auth.go is missing %s", want)
+		}
+	}
+	appGo, err := os.ReadFile(filepath.Join(dir, "internal/app/app.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(appGo), "StartRateLimitCleanup") {
+		t.Error("generated app.go does not start the rate-limit cleanup job")
+	}
+	rateLimitUtil, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/rate_limit.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rateLimitUtil), "NewRateLimitObserver") {
+		t.Error("generated util-config is missing the rate-limit observer")
+	}
+	envExample, err := os.ReadFile(filepath.Join(dir, ".env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(envExample), "AUTH_RATE_LIMIT_STORE") ||
+		!strings.Contains(string(envExample), "AUTH_RATE_LIMIT_ON_STORE_ERROR") {
+		t.Error("generated .env.example is missing rate-limit settings")
+	}
+
 	notifyConfig, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/config_notify.go"))
 	if err != nil {
 		t.Fatal(err)

@@ -168,6 +168,75 @@ func TestTwoServicesShareRateLimitStore(t *testing.T) {
 	}
 }
 
+type recordedRateLimitEvent struct {
+	operation string
+	outcome   RateLimitOutcome
+}
+
+type recordingRateLimitObserver struct {
+	mu     sync.Mutex
+	events []recordedRateLimitEvent
+}
+
+func (o *recordingRateLimitObserver) ObserveRateLimit(operation string, outcome RateLimitOutcome) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events = append(o.events, recordedRateLimitEvent{operation: operation, outcome: outcome})
+}
+
+func (o *recordingRateLimitObserver) snapshot() []recordedRateLimitEvent {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]recordedRateLimitEvent(nil), o.events...)
+}
+
+func TestRateLimitObserverReceivesDecisions(t *testing.T) {
+	db := rateLimitTestDB(t)
+	observer := &recordingRateLimitObserver{}
+	service := newTestService(t, db, func(o *Options) {
+		o.RateLimit = &RateLimitOptions{
+			Login:    RateLimit{Limit: 1, TTLSeconds: 60},
+			Store:    &GORMRateLimitStore{DB: db},
+			Observer: observer,
+		}
+	})
+	call := func() {
+		c := rateLimitContext("192.0.2.50:1234")
+		service.rateLimitMiddleware("login", service.opts.RateLimit.Login)(c)
+	}
+	call()
+	call()
+
+	events := observer.snapshot()
+	if len(events) != 2 {
+		t.Fatalf("events = %d, want 2", len(events))
+	}
+	if events[0].operation != "login" || events[0].outcome != RateLimitAllowed {
+		t.Fatalf("first event = %#v", events[0])
+	}
+	if events[1].operation != "login" || events[1].outcome != RateLimitDenied {
+		t.Fatalf("second event = %#v", events[1])
+	}
+}
+
+func TestRateLimitObserverReceivesStoreErrors(t *testing.T) {
+	observer := &recordingRateLimitObserver{}
+	service := newTestService(t, authTestDB(t), func(o *Options) {
+		o.RateLimit = &RateLimitOptions{
+			Login:    RateLimit{Limit: 1, TTLSeconds: 60},
+			Store:    failingRateLimitStore{},
+			Observer: observer,
+		}
+	})
+	c := rateLimitContext("192.0.2.60:1234")
+	service.rateLimitMiddleware("login", service.opts.RateLimit.Login)(c)
+
+	events := observer.snapshot()
+	if len(events) != 1 || events[0].outcome != RateLimitError {
+		t.Fatalf("events = %#v, want one error", events)
+	}
+}
+
 func TestRateLimitStoreErrorPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

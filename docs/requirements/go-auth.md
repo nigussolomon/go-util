@@ -108,6 +108,7 @@ Top-level `Options` (mirrors `AuthModuleOptions`):
 | `KeyGenerator` | `func(*gin.Context) string` | client IP |
 | `Store` | `RateLimitStore` | `nil` (bounded in-memory per process) |
 | `OnStoreError` | `StoreErrorPolicy` | `StoreErrorOpen` |
+| `Observer` | `RateLimitObserver` | `nil` |
 
 When a limit is exceeded, the route returns the **same generic 401** as failed
 login (anti-enumeration). The default store is bounded and per process, so

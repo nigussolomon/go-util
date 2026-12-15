@@ -223,6 +223,9 @@ type RateLimitOptions struct {
 	// OnStoreError selects fail-open (default) or fail-closed behavior when a
 	// configured store is unavailable. It is ignored when Store is nil.
 	OnStoreError StoreErrorPolicy
+	// Observer receives bounded allow/deny/error decisions. Keys, IPs, and
+	// identifiers are never passed to it.
+	Observer RateLimitObserver
 }
 
 type LoginAttemptOptions struct {

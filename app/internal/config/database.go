@@ -48,8 +48,9 @@ func OpenDB(cfg Config) (*gorm.DB, error) {
 	return db, nil
 }
 
-// Migrate creates consumer and library-owned tables.
-func Migrate(db *gorm.DB) error {
+// Migrate creates consumer and library-owned tables. The shared rate-limit
+// table is created only when the gorm store is selected.
+func Migrate(cfg Config, db *gorm.DB) error {
 	if err := db.AutoMigrate(&model.User{}); err != nil {
 		return err
 	}
@@ -64,6 +65,11 @@ func Migrate(db *gorm.DB) error {
 	}
 	if err := gocrud.MigrateIdempotency(db); err != nil {
 		return err
+	}
+	if cfg.RateLimitStore == "gorm" {
+		if err := goauth.MigrateRateLimit(db); err != nil {
+			return err
+		}
 	}
 	return gofile.Migrate(db)
 }

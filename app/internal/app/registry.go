@@ -35,6 +35,7 @@ func NewRegistry(
 	cfg config.Config,
 	db *gorm.DB,
 	userRoleID uint,
+	observer goauth.RateLimitObserver,
 	deliverOTP, deliverReset func(goauth.OTPDelivery) error,
 ) (*Registry, error) {
 	permissionRegistry := utilconfig.AuthPermissionRegistry()
@@ -42,7 +43,7 @@ func NewRegistry(
 	auditService := gocrud.NewAuditService(db)
 	auditSink := utilconfig.NewAuditSink(auditService)
 
-	auth, err := utilconfig.NewAuthService(cfg, db, userRoleID, permissionRegistry, auditSink, deliverOTP, deliverReset)
+	auth, err := utilconfig.NewAuthService(cfg, db, userRoleID, permissionRegistry, auditSink, observer, deliverOTP, deliverReset)
 	if err != nil {
 		return nil, err
 	}

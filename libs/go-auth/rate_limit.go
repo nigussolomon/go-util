@@ -38,6 +38,27 @@ func (s *Service) storeErrorPolicy() StoreErrorPolicy {
 	return s.opts.RateLimit.OnStoreError
 }
 
+// RateLimitOutcome is the bounded result of one rate-limit decision.
+type RateLimitOutcome string
+
+const (
+	RateLimitAllowed RateLimitOutcome = "allowed"
+	RateLimitDenied  RateLimitOutcome = "denied"
+	RateLimitError   RateLimitOutcome = "error"
+)
+
+// RateLimitObserver records decisions without receiving keys or identifiers.
+// Implementations must keep label values from a bounded set.
+type RateLimitObserver interface {
+	ObserveRateLimit(operation string, outcome RateLimitOutcome)
+}
+
+func (s *Service) observeRateLimit(operation string, outcome RateLimitOutcome) {
+	if s.opts.RateLimit != nil && s.opts.RateLimit.Observer != nil {
+		s.opts.RateLimit.Observer.ObserveRateLimit(operation, outcome)
+	}
+}
+
 type rateWindow struct {
 	count int
 	reset time.Time
@@ -121,6 +142,7 @@ func (s *Service) rateLimitMiddleware(route string, rate RateLimit) gin.HandlerF
 		}
 		allowed, err := store.Allow(c.Request.Context(), limiterKey, rate.Limit, ttl)
 		if err != nil {
+			s.observeRateLimit(route, RateLimitError)
 			// Log route and error category only: limiter keys contain client IPs.
 			s.logger().ErrorContext(c.Request.Context(), "goauth: rate limit store error", "route", route, "error", err)
 			if s.storeErrorPolicy() == StoreErrorClosed {
@@ -134,10 +156,12 @@ func (s *Service) rateLimitMiddleware(route string, rate RateLimit) gin.HandlerF
 			return
 		}
 		if !allowed {
+			s.observeRateLimit(route, RateLimitDenied)
 			c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthInvalidCredentials, nil))
 			c.Abort()
 			return
 		}
+		s.observeRateLimit(route, RateLimitAllowed)
 		c.Next()
 	}
 }

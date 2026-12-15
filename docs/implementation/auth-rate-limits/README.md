@@ -1,7 +1,8 @@
 # Distributed auth rate-limit implementation plan
 
-**Status: in progress.** Phase 0 (durable shared store and failure policy) is
-implemented and covered by `go-auth` tests. Phases 1–2 remain planned.
+**Status: in progress.** Phases 0 (durable shared store and failure policy) and
+2 (demo/generator wiring, cleanup, metrics, verification) are implemented.
+Phase 1 (per-principal limits) remains planned.
 
 ## Why
 

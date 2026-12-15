@@ -18,9 +18,11 @@ import (
 // Telemetry records request metrics through OpenTelemetry. Export and storage
 // are delegated to the configured OTLP collector.
 type Telemetry struct {
-	provider *metric_sdk.MeterProvider
-	requests otelmetric.Int64Counter
-	duration otelmetric.Float64Histogram
+	provider           *metric_sdk.MeterProvider
+	requests           otelmetric.Int64Counter
+	duration           otelmetric.Float64Histogram
+	rateLimitDecisions otelmetric.Int64Counter
+	cleanupRows        otelmetric.Int64Counter
 }
 
 // TelemetryOptions configures OpenTelemetry metrics export.
@@ -83,7 +85,31 @@ func NewTelemetry(ctx context.Context, options TelemetryOptions) (*Telemetry, er
 		_ = provider.Shutdown(ctx)
 		return nil, err
 	}
-	return &Telemetry{provider: provider, requests: requests, duration: duration}, nil
+	rateLimitDecisions, err := meter.Int64Counter(
+		"auth.rate_limit.decisions",
+		otelmetric.WithDescription("Rate-limit decisions by operation, outcome, and store kind"),
+		otelmetric.WithUnit("{decision}"),
+	)
+	if err != nil {
+		_ = provider.Shutdown(ctx)
+		return nil, err
+	}
+	cleanupRows, err := meter.Int64Counter(
+		"auth.rate_limit.cleanup.rows",
+		otelmetric.WithDescription("Expired rate-limit rows reclaimed"),
+		otelmetric.WithUnit("{row}"),
+	)
+	if err != nil {
+		_ = provider.Shutdown(ctx)
+		return nil, err
+	}
+	return &Telemetry{
+		provider:           provider,
+		requests:           requests,
+		duration:           duration,
+		rateLimitDecisions: rateLimitDecisions,
+		cleanupRows:        cleanupRows,
+	}, nil
 }
 
 // Observe records one request with bounded-cardinality attributes.
@@ -99,6 +125,29 @@ func (t *Telemetry) Observe(method, route string, status int, duration time.Dura
 	ctx := context.Background()
 	t.requests.Add(ctx, 1, attrs)
 	t.duration.Record(ctx, duration.Seconds(), attrs)
+}
+
+// ObserveRateLimit records one bounded decision. Callers supply operation,
+// outcome, and store kind from fixed sets; keys and identifiers are never
+// accepted as labels.
+func (t *Telemetry) ObserveRateLimit(operation, outcome, storeKind string) {
+	if t == nil || t.rateLimitDecisions == nil {
+		return
+	}
+	attrs := otelmetric.WithAttributes(
+		attribute.String("operation", operation),
+		attribute.String("outcome", outcome),
+		attribute.String("store", storeKind),
+	)
+	t.rateLimitDecisions.Add(context.Background(), 1, attrs)
+}
+
+// ObserveRateLimitCleanup records the number of expired counters reclaimed.
+func (t *Telemetry) ObserveRateLimitCleanup(rows int64) {
+	if t == nil || t.cleanupRows == nil || rows <= 0 {
+		return
+	}
+	t.cleanupRows.Add(context.Background(), rows)
 }
 
 // Shutdown flushes pending OTLP metrics.

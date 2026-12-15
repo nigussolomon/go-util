@@ -27,7 +27,7 @@ import (
 // lives in registry.go, utility setup in util-config/, and HTTP routes in
 // internal/routes/. The returned shutdown function drains background workers.
 func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
-	if err := config.Migrate(db); err != nil {
+	if err := config.Migrate(cfg, db); err != nil {
 		return nil, nil, err
 	}
 	seeds, err := Seed(db)
@@ -40,26 +40,38 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	deliverOTP := func(d goauth.OTPDelivery) error { return deliver("otp", d) }
 	deliverReset := func(d goauth.OTPDelivery) error { return deliver("reset", d) }
 
-	registry, err := NewRegistry(cfg, db, seeds.UserRoleID, deliverOTP, deliverReset)
-	if err != nil {
-		return nil, nil, err
-	}
 	telemetry, err := goaudit.NewTelemetry(context.Background(), goaudit.TelemetryOptions{
 		ServiceName: cfg.OTELServiceName,
 		Endpoint:    cfg.OTELExporterEndpoint,
 	})
 	if err != nil {
-		_ = registry.Close()
 		return nil, nil, err
 	}
-	// Flush the audit sink if a later wiring step fails.
+	// Flush background work if a later wiring step fails.
 	cleanupOnErr := true
+	var registry *Registry
+	var cleanup *utilconfig.RateLimitCleanup
 	defer func() {
-		if cleanupOnErr {
-			_ = telemetry.Shutdown(context.Background())
+		if !cleanupOnErr {
+			return
+		}
+		if cleanup != nil {
+			_ = cleanup.Close()
+		}
+		if registry != nil {
 			_ = registry.Close()
 		}
+		_ = telemetry.Shutdown(context.Background())
 	}()
+
+	registry, err = NewRegistry(cfg, db, seeds.UserRoleID,
+		utilconfig.NewRateLimitObserver(telemetry, cfg.RateLimitStore), deliverOTP, deliverReset)
+	if err != nil {
+		return nil, nil, err
+	}
+	if cfg.RateLimitStore == "gorm" {
+		cleanup = utilconfig.StartRateLimitCleanup(db, cfg.RateLimitCleanupInterval, cfg.RateLimitCleanupBatch, telemetry)
+	}
 
 	if !cfg.Debug && gin.Mode() != gin.TestMode && os.Getenv("GIN_MODE") == "" {
 		gin.SetMode(gin.ReleaseMode)
@@ -119,7 +131,11 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	cleanupOnErr = false
 	return router, func() error {
 		telemetryErr := telemetry.Shutdown(context.Background())
+		var cleanupErr error
+		if cleanup != nil {
+			cleanupErr = cleanup.Close()
+		}
 		registryErr := registry.Close()
-		return errors.Join(telemetryErr, registryErr)
+		return errors.Join(telemetryErr, cleanupErr, registryErr)
 	}, nil
 }

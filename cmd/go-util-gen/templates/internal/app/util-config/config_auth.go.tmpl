@@ -25,13 +25,20 @@ func NewAuthService(
 	userRoleID uint,
 	registry *goauth.PermissionRegistry,
 	auditSink goaudit.Sink,
+	observer goauth.RateLimitObserver,
 	deliverOTP, deliverReset func(goauth.OTPDelivery) error,
 ) (*goauth.Service, error) {
 	// Rate limiting and login lockout are security defaults kept ON in production.
 	var rateLimit *goauth.RateLimitOptions
 	var loginAttempts *goauth.LoginAttemptOptions
 	if !cfg.DisableRateLimit {
-		rateLimit = &goauth.RateLimitOptions{}
+		rateLimit = &goauth.RateLimitOptions{Observer: observer}
+		if cfg.RateLimitStore == "gorm" {
+			rateLimit.Store = &goauth.GORMRateLimitStore{DB: db}
+		}
+		if cfg.RateLimitOnStoreError == "closed" {
+			rateLimit.OnStoreError = goauth.StoreErrorClosed
+		}
 		loginAttempts = &goauth.LoginAttemptOptions{}
 	}
 

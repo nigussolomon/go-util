@@ -3,8 +3,10 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
+	"time"
 )
 
 type Config struct {
@@ -21,6 +23,15 @@ type Config struct {
 	SeedDemoData  bool
 	EnablePipe    bool
 	RequireCreateIdempotency bool
+	// RateLimitStore selects the shared limiter backend: "memory" (default,
+	// per process) or "gorm" (shared through the application database).
+	RateLimitStore string
+	// RateLimitOnStoreError is "open" (default) or "closed".
+	RateLimitOnStoreError string
+	// RateLimitCleanupInterval and RateLimitCleanupBatch bound the cleanup job
+	// that reclaims expired counters when RateLimitStore is "gorm".
+	RateLimitCleanupInterval time.Duration
+	RateLimitCleanupBatch    int
 	// PipeNamespaceDir is where per-pipe SQLite namespaces are stored. Empty
 	// means the OS temp directory (the disposable default).
 	PipeNamespaceDir string
@@ -89,6 +100,15 @@ func Load() (Config, error) {
 	appEnv := env("APP_ENV", "production")
 	isDev := appEnv == "dev" || appEnv == "development"
 
+	cleanupSeconds, err := strictIntEnv("AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS", 300)
+	if err != nil {
+		return Config{}, err
+	}
+	cleanupBatch, err := strictIntEnv("AUTH_RATE_LIMIT_CLEANUP_BATCH", 500)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		AppEnv:             appEnv,
 		Port:               env("PORT", "3000"),
@@ -103,6 +123,10 @@ func Load() (Config, error) {
 		SeedDemoData:       os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
 		EnablePipe:         os.Getenv("ENABLE_PIPE") != "false",
 		RequireCreateIdempotency: os.Getenv("REQUIRE_CREATE_IDEMPOTENCY") == "true",
+		RateLimitStore:           env("AUTH_RATE_LIMIT_STORE", "memory"),
+		RateLimitOnStoreError:    env("AUTH_RATE_LIMIT_ON_STORE_ERROR", "open"),
+		RateLimitCleanupInterval: time.Duration(cleanupSeconds) * time.Second,
+		RateLimitCleanupBatch:    cleanupBatch,
 		PipeNamespaceDir:   os.Getenv("PIPE_NAMESPACE_DIR"),
 		DatabaseDSN:        os.Getenv("DATABASE_DSN"),
 		JWTSecret:          os.Getenv("JWT_SECRET"),
@@ -138,6 +162,23 @@ func Load() (Config, error) {
 		CookieDomain:         os.Getenv("COOKIE_DOMAIN"),
 		PortalAccessEnabled:   os.Getenv("PORTAL_ACCESS_ENABLED") == "true",
 		SessionMaxSessions: intEnv("SESSION_MAX", 0),
+	}
+
+	switch cfg.RateLimitStore {
+	case "memory", "gorm":
+	default:
+		return Config{}, fmt.Errorf("config: AUTH_RATE_LIMIT_STORE must be memory or gorm, got %q", cfg.RateLimitStore)
+	}
+	switch cfg.RateLimitOnStoreError {
+	case "open", "closed":
+	default:
+		return Config{}, fmt.Errorf("config: AUTH_RATE_LIMIT_ON_STORE_ERROR must be open or closed, got %q", cfg.RateLimitOnStoreError)
+	}
+	if cfg.RateLimitCleanupInterval <= 0 {
+		return Config{}, errors.New("config: AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS must be positive")
+	}
+	if cfg.RateLimitCleanupBatch <= 0 {
+		return Config{}, errors.New("config: AUTH_RATE_LIMIT_CLEANUP_BATCH must be positive")
 	}
 
 	if isDev {
@@ -177,6 +218,18 @@ func env(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func strictIntEnv(key string, fallback int) (int, error) {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("config: %s must be an integer", key)
+	}
+	return parsed, nil
 }
 
 func intEnv(key string, fallback int) int {

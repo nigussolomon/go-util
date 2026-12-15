@@ -15,6 +15,7 @@ import (
 func testConfig() config.Config {
 	return config.Config{
 		AppEnv: "dev", SeedDemoData: true, EnableSwagger: true,
+		RateLimitStore: "memory", RateLimitOnStoreError: "open",
 		DatabaseDSN:   ":memory:",
 		JWTSecret:     "test-jwt-secret-0123456789abcdef0123456789",
 		RefreshSecret: "test-refresh-secret-0123456789abcdef012345",
@@ -96,7 +97,7 @@ func TestSeedUserRoleIsUnprivileged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Migrate(db); err != nil {
+	if err := config.Migrate(testConfig(), db); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Seed(db); err != nil {
@@ -148,7 +149,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Migrate(db); err != nil {
+	if err := config.Migrate(testConfig(), db); err != nil {
 		t.Fatal(err)
 	}
 	first, err := Seed(db)
