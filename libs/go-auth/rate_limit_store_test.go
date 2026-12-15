@@ -203,6 +203,28 @@ func TestRateLimitStoreErrorPolicy(t *testing.T) {
 	}
 }
 
+func TestRateLimitStoreErrorPolicyClosedWithHealthyStore(t *testing.T) {
+	db := rateLimitTestDB(t)
+	service := newTestService(t, db, func(o *Options) {
+		o.RateLimit = &RateLimitOptions{
+			Login:        RateLimit{Limit: 2, TTLSeconds: 60},
+			Store:        &GORMRateLimitStore{DB: db},
+			OnStoreError: StoreErrorClosed,
+		}
+	})
+	call := func() bool {
+		c := rateLimitContext("192.0.2.40:1234")
+		service.rateLimitMiddleware("login", service.opts.RateLimit.Login)(c)
+		return !c.IsAborted()
+	}
+	if !call() || !call() {
+		t.Fatal("fail-closed policy must not deny requests when the store is healthy")
+	}
+	if call() {
+		t.Fatal("third request must still be denied by the configured limit")
+	}
+}
+
 func TestMFARecoverStoreErrorPolicy(t *testing.T) {
 	service := newTestService(t, authTestDB(t), func(o *Options) {
 		o.RateLimit = &RateLimitOptions{
@@ -224,6 +246,18 @@ func TestNewRejectsInvalidStoreErrorPolicy(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("New must reject an unknown StoreErrorPolicy")
+	}
+}
+
+func TestNewRejectsNilStore(t *testing.T) {
+	_, err := New(Options{
+		DB:         authTestDB(t),
+		UserEntity: User{},
+		JWTSecret:  "test-secret-0123456789abcdef0123456789",
+		RateLimit:  &RateLimitOptions{Store: (*GORMRateLimitStore)(nil)},
+	})
+	if err == nil {
+		t.Fatal("New must reject a typed nil RateLimit.Store")
 	}
 }
 

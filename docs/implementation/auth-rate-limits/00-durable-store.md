@@ -2,8 +2,11 @@
 
 **Status: implemented.** `GORMRateLimitStore`, `RateLimitRecord`,
 `MigrateRateLimit`, `CleanupExpiredRateLimits`, and `StoreErrorPolicy` are in
-`go-auth`. The upsert/`RETURNING` behavior is verified against the SQLite driver
-used by the library tests; PostgreSQL uses GORM's native `RETURNING` support.
+`go-auth`. The upsert/`RETURNING` behavior is verified against both the SQLite
+driver used by the library tests and PostgreSQL via a gated integration test in
+the demo module (run by the `e2e` CI workflow). Columns in the `DO UPDATE`
+expressions are table-qualified because PostgreSQL treats unqualified names as
+ambiguous with the `EXCLUDED` row.
 
 ## Objective
 

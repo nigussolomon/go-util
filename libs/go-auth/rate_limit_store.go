@@ -87,12 +87,17 @@ func (s GORMRateLimitStore) Allow(ctx context.Context, key string, limit int, tt
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+	// PostgreSQL treats unqualified column names in DO UPDATE expressions as
+	// ambiguous with the EXCLUDED row, so qualify them with the table name.
+	table := RateLimitRecord{}.TableName()
+	expired := clause.Column{Table: table, Name: "expires_at"}
+	counter := clause.Column{Table: table, Name: "counter"}
 	err := s.DB.WithContext(ctx).Clauses(
 		clause.OnConflict{
 			Columns: []clause.Column{{Name: "key_hash"}},
 			DoUpdates: clause.Assignments(map[string]any{
-				"counter":    gorm.Expr("CASE WHEN expires_at <= ? THEN 1 ELSE counter + 1 END", now),
-				"expires_at": gorm.Expr("CASE WHEN expires_at <= ? THEN ? ELSE expires_at END", now, expiresAt),
+				"counter":    gorm.Expr("CASE WHEN ? <= ? THEN 1 ELSE ? + 1 END", expired, now, counter),
+				"expires_at": gorm.Expr("CASE WHEN ? <= ? THEN ? ELSE ? END", expired, now, expiresAt, expired),
 				"updated_at": now,
 			}),
 		},

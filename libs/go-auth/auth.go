@@ -77,6 +77,17 @@ func New(opts Options) (*Service, error) {
 		default:
 			return nil, fmt.Errorf("goauth: invalid RateLimit.OnStoreError %q", opts.RateLimit.OnStoreError)
 		}
+		// A typed nil assigned to an interface is non-nil, so the store would
+		// be used and panic on its first call. Reject it at construction.
+		if opts.RateLimit.Store != nil {
+			value := reflect.ValueOf(opts.RateLimit.Store)
+			switch value.Kind() {
+			case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+				if value.IsNil() {
+					return nil, errors.New("goauth: RateLimit.Store must not be a nil value")
+				}
+			}
+		}
 	}
 	if err := applyDefaults(&opts); err != nil {
 		return nil, err

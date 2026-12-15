@@ -38,6 +38,8 @@ jobs:
         run: docker compose -f db/docker-compose.yml run --rm createbuckets
       - name: e2e
         run: make e2e
+      - name: Postgres rate-limit store integration
+        run: cd app && E2E_DB_DSN="host=localhost user=postgres password=postgres dbname=go_util port=5432 sslmode=disable" go test ./... -run TestGORMRateLimitStorePostgres -count=1
       - name: Tear down
         if: always()
         run: docker compose -f db/docker-compose.yml down -v
