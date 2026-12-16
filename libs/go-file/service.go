@@ -105,6 +105,9 @@ func New(opts Options) (*Service, error) {
 		if uploadOpts.PresignedURLExpiresIn == 0 {
 			uploadOpts.PresignedURLExpiresIn = time.Hour
 		}
+		if uploadOpts.PendingTTL <= 0 {
+			uploadOpts.PendingTTL = 24 * time.Hour
+		}
 	}
 	opts.Upload = &uploadOpts
 
@@ -211,6 +214,31 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
+		}
+	}
+
+	// Quotas apply to new sessions only; an idempotent replay above returns the
+	// existing session without consuming additional budget.
+	if pendingLimit := s.opts.Upload.MaxPendingPerUser; pendingLimit > 0 {
+		var pending int64
+		if err := s.dbWithContext(c).Model(&File{}).
+			Where("user_id = ? AND status IN ?", userID, []string{StatusPending, StatusCompleting}).
+			Count(&pending).Error; err != nil {
+			return nil, err
+		}
+		if pending >= int64(pendingLimit) {
+			return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
+		}
+	}
+	if quota := s.opts.Upload.MaxUserBytes; quota > 0 {
+		var total int64
+		if err := s.dbWithContext(c).Model(&File{}).
+			Where("user_id = ? AND status = ?", userID, StatusConfirmed).
+			Select("COALESCE(SUM(size), 0)").Scan(&total).Error; err != nil {
+			return nil, err
+		}
+		if total >= quota {
+			return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
 		}
 	}
 
@@ -354,6 +382,26 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	}
 
 	file.Size = size
+	// Recheck byte quota once the real object size is known. Reject fail-closed
+	// by dropping the orphaned object and its session, as for oversized objects.
+	if quota := s.opts.Upload.MaxUserBytes; quota > 0 {
+		var total int64
+		if err := db.Model(&File{}).
+			Where("user_id = ? AND status = ? AND id <> ?", file.UserID, StatusConfirmed, file.ID).
+			Select("COALESCE(SUM(size), 0)").Scan(&total).Error; err != nil {
+			retryPending()
+			return nil, err
+		}
+		if total+size > quota {
+			if delErr := s.s3.DeleteObject(ctx, file.Key); delErr != nil {
+				s.logger().ErrorContext(ctx, "gofile: failed to delete over-quota s3 object", "error", delErr)
+			}
+			if dbErr := db.Delete(&file).Error; dbErr != nil {
+				s.logger().ErrorContext(ctx, "gofile: failed to delete over-quota file row", "error", dbErr)
+			}
+			return nil, goerror.Keyed(http.StatusRequestEntityTooLarge, goerror.FileTooLarge, nil)
+		}
+	}
 
 	file.Status = StatusConfirmed
 	file.URL = s.publicURL(file.Key)

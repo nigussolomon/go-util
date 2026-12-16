@@ -48,12 +48,16 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	cleanupOnErr := true
 	var registry *Registry
 	var cleanup *utilconfig.RateLimitCleanup
+	var fileCleanup *utilconfig.FileCleanup
 	defer func() {
 		if !cleanupOnErr {
 			return
 		}
 		if cleanup != nil {
 			_ = cleanup.Close()
+		}
+		if fileCleanup != nil {
+			_ = fileCleanup.Close()
 		}
 		if registry != nil {
 			_ = registry.Close()
@@ -68,6 +72,9 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	}
 	if cfg.RateLimitStore == "gorm" {
 		cleanup = utilconfig.StartRateLimitCleanup(db, cfg.RateLimitCleanupInterval, cfg.RateLimitCleanupBatch, telemetry)
+	}
+	if registry.Files != nil {
+		fileCleanup = utilconfig.StartFileCleanup(db, registry.Files.S3(), cfg)
 	}
 
 	if !cfg.Debug && gin.Mode() != gin.TestMode && os.Getenv("GIN_MODE") == "" {
@@ -117,7 +124,11 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		if cleanup != nil {
 			cleanupErr = cleanup.Close()
 		}
+		var fileCleanupErr error
+		if fileCleanup != nil {
+			fileCleanupErr = fileCleanup.Close()
+		}
 		registryErr := registry.Close()
-		return errors.Join(telemetryErr, cleanupErr, registryErr)
+		return errors.Join(telemetryErr, cleanupErr, fileCleanupErr, registryErr)
 	}, nil
 }

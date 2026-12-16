@@ -218,7 +218,10 @@ Three-step upload:
 Other endpoints: `GET /api/files`, `/mine`, `/:id`, `/:id/download`, `DELETE`.
 Ownership is enforced on mine/update/delete; reads may be shared and are
 protected by route permissions. Allowed MIME types and max size come from
-`UploadOptions`.
+`UploadOptions`. `FILE_PENDING_TTL_SECONDS` bounds unconfirmed sessions and a
+bounded cleanup job removes their objects and metadata; `FILE_MAX_PENDING_PER_USER`
+and `FILE_MAX_USER_BYTES` enforce per-user quotas (0 = unlimited). Rejections
+use the generic `FILE_TOO_LARGE` 413.
 
 ### go-notify
 

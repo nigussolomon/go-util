@@ -37,6 +37,13 @@ type Config struct {
 	// that reclaims expired counters when RateLimitStore is "gorm".
 	RateLimitCleanupInterval time.Duration
 	RateLimitCleanupBatch    int
+
+	// File upload retention and quota bounds. Zero quotas are unlimited.
+	FilePendingTTL        time.Duration
+	FileMaxPendingPerUser int
+	FileMaxUserBytes      int64
+	FileCleanupInterval   time.Duration
+	FileCleanupBatch      int
 	// PipeNamespaceDir is where per-pipe SQLite namespaces are stored. Empty
 	// means the OS temp directory (the disposable default).
 	PipeNamespaceDir string
@@ -100,6 +107,26 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	filePendingTTL, err := strictIntEnv("FILE_PENDING_TTL_SECONDS", 86400)
+	if err != nil {
+		return Config{}, err
+	}
+	fileMaxPending, err := strictIntEnv("FILE_MAX_PENDING_PER_USER", 0)
+	if err != nil {
+		return Config{}, err
+	}
+	fileMaxBytes, err := strictInt64Env("FILE_MAX_USER_BYTES", 0)
+	if err != nil {
+		return Config{}, err
+	}
+	fileCleanupInterval, err := strictIntEnv("FILE_CLEANUP_INTERVAL_SECONDS", 300)
+	if err != nil {
+		return Config{}, err
+	}
+	fileCleanupBatch, err := strictIntEnv("FILE_CLEANUP_BATCH", 100)
+	if err != nil {
+		return Config{}, err
+	}
 
 	cfg := Config{
 		AppEnv:                   appEnv,
@@ -120,6 +147,11 @@ func Load() (Config, error) {
 		PrincipalRateLimits:      env("AUTH_PRINCIPAL_RATE_LIMITS", ""),
 		RateLimitCleanupInterval: time.Duration(cleanupSeconds) * time.Second,
 		RateLimitCleanupBatch:    cleanupBatch,
+		FilePendingTTL:           time.Duration(filePendingTTL) * time.Second,
+		FileMaxPendingPerUser:    fileMaxPending,
+		FileMaxUserBytes:         fileMaxBytes,
+		FileCleanupInterval:      time.Duration(fileCleanupInterval) * time.Second,
+		FileCleanupBatch:         fileCleanupBatch,
 		PipeNamespaceDir:         os.Getenv("PIPE_NAMESPACE_DIR"),
 		DatabaseDSN:              os.Getenv("DATABASE_DSN"),
 		JWTSecret:                os.Getenv("JWT_SECRET"),
@@ -174,6 +206,12 @@ func Load() (Config, error) {
 	if cfg.RateLimitCleanupBatch <= 0 {
 		return Config{}, errors.New("config: AUTH_RATE_LIMIT_CLEANUP_BATCH must be positive")
 	}
+	if cfg.FilePendingTTL <= 0 || cfg.FileCleanupInterval <= 0 || cfg.FileCleanupBatch <= 0 {
+		return Config{}, errors.New("config: file cleanup TTL, interval, and batch must be positive")
+	}
+	if cfg.FileMaxPendingPerUser < 0 || cfg.FileMaxUserBytes < 0 {
+		return Config{}, errors.New("config: file quotas must not be negative")
+	}
 
 	if isDev {
 		if cfg.DatabaseDSN == "" {
@@ -220,6 +258,18 @@ func strictIntEnv(key string, fallback int) (int, error) {
 		return fallback, nil
 	}
 	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("config: %s must be an integer", key)
+	}
+	return parsed, nil
+}
+
+func strictInt64Env(key string, fallback int64) (int64, error) {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("config: %s must be an integer", key)
 	}

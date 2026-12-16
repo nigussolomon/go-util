@@ -63,6 +63,14 @@ type UploadOptions struct {
 	AllowedMimeTypes      []string      // supports "image/*"
 	PathPrefix            string        // default "uploads"
 	PresignedURLExpiresIn time.Duration // default 1h
+	// PendingTTL bounds how long an unconfirmed upload session survives.
+	// Default 24h.
+	PendingTTL time.Duration
+	// MaxPendingPerUser caps unconfirmed sessions per user (0 = unlimited).
+	MaxPendingPerUser int
+	// MaxUserBytes caps total confirmed bytes per user (0 = unlimited). It is
+	// enforced both when requesting and confirming an upload.
+	MaxUserBytes int64
 }
 
 type ControllerOptions struct {

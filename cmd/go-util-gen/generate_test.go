@@ -182,6 +182,35 @@ func TestGenerateFull(t *testing.T) {
 		t.Error("generated .env.example is missing rate-limit settings")
 	}
 
+	// File retention and quotas must stay synchronized with the demo app.
+	for _, want := range []string{
+		"FilePendingTTL", "FileMaxPendingPerUser", "FileMaxUserBytes",
+		"FileCleanupInterval", "FileCleanupBatch",
+	} {
+		if !strings.Contains(string(configGo), want) {
+			t.Errorf("generated config.go is missing %s", want)
+		}
+	}
+	filesConfig, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/config_files.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(filesConfig), "MaxPendingPerUser") ||
+		!strings.Contains(string(filesConfig), "MaxUserBytes") {
+		t.Error("generated config_files.go does not wire file quotas")
+	}
+	fileCleanup, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/file_cleanup.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(fileCleanup), "CleanupAbandonedUploads") {
+		t.Error("generated file_cleanup.go does not call the cleanup helper")
+	}
+	if !strings.Contains(string(envExample), "FILE_PENDING_TTL_SECONDS") ||
+		!strings.Contains(string(envExample), "FILE_MAX_USER_BYTES") {
+		t.Error("generated .env.example is missing file retention settings")
+	}
+
 	notifyConfig, err := os.ReadFile(filepath.Join(dir, "internal/app/util-config/config_notify.go"))
 	if err != nil {
 		t.Fatal(err)

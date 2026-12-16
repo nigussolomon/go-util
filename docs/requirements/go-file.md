@@ -44,6 +44,9 @@ type UploadOptions struct {
     AllowedMimeTypes     []string  // supports "image/*" wildcards
     PathPrefix           string    // default "uploads"
     PresignedURLExpiresIn time.Duration // default 1h
+    PendingTTL            time.Duration // abandoned session TTL, default 24h
+    MaxPendingPerUser     int           // 0 = unlimited
+    MaxUserBytes          int64         // confirmed bytes per user, 0 = unlimited
 }
 
 type ControllerOptions struct {

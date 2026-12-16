@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,6 +17,7 @@ func testConfig() config.Config {
 	return config.Config{
 		AppEnv: "dev", SeedDemoData: true, EnableSwagger: true,
 		RateLimitStore: "memory", RateLimitOnStoreError: "open",
+		FilePendingTTL: 24 * time.Hour, FileCleanupInterval: time.Hour, FileCleanupBatch: 10,
 		DatabaseDSN:   ":memory:",
 		JWTSecret:     "test-jwt-secret-0123456789abcdef0123456789",
 		RefreshSecret: "test-refresh-secret-0123456789abcdef012345",

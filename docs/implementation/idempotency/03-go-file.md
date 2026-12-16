@@ -1,8 +1,9 @@
 # Phase 3 — `go-file` upload and object-operation idempotency
 
-**Status: in progress.** Upload initialization replay and compare-and-set
-completion are implemented on the existing pending `File` session. Multipart
-parts, cleanup, quotas, and storage-backed E2E coverage remain deferred.
+**Status: in progress.** Upload initialization replay, compare-and-set
+completion, bounded abandoned-session cleanup, and per-user quotas are
+implemented on the existing pending `File` session. Multipart parts, object-part
+cleanup, and storage-backed E2E coverage remain deferred.
 
 ## Objective
 
