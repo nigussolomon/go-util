@@ -31,7 +31,7 @@ func notificationDedupeKey(eventID, userID, channel, recipient string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *Service) reserveNotification(eventID, userID, channel, recipient, payloadHash string, input notificationInput) (notificationReservation, error) {
+func (s *Service) reserveNotification(eventID, userID, channel, recipient, payloadHash string, input notificationInput, status string) (notificationReservation, error) {
 	eventID = strings.TrimSpace(eventID)
 	if eventID == "" {
 		return notificationReservation{}, nil
@@ -47,10 +47,13 @@ func (s *Service) reserveNotification(eventID, userID, channel, recipient, paylo
 	record := &Notification{
 		ID: newUUID(), UserID: nullableString(userID), Channel: channel,
 		Provider: input.Provider, EventID: eventID,
-		PayloadHash: payloadHash, DedupeKey: &key, Status: "sending", AttemptCount: 1,
-		LeaseExpiresAt: &lease, NextAttemptAt: &now,
-		Title: input.Title, Body: input.Body, Subject: input.Subject, To: recipient,
+		PayloadHash: payloadHash, DedupeKey: &key, Status: status, AttemptCount: 1,
+		NextAttemptAt: &now,
+		Title:         input.Title, Body: input.Body, Subject: input.Subject, To: recipient,
 		Metadata: map[string]any{},
+	}
+	if status == "sending" {
+		record.LeaseExpiresAt = &lease
 	}
 	created := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(record)
 	if created.Error != nil {
@@ -67,27 +70,34 @@ func (s *Service) reserveNotification(eventID, userID, channel, recipient, paylo
 	if existing.PayloadHash != payloadHash {
 		return notificationReservation{}, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
 	}
-	if existing.Status == "delivered" || existing.Status == "sent" {
+	if existing.Status == "delivered" || existing.Status == "sent" || existing.Status == status {
 		return notificationReservation{record: &existing, replay: true}, nil
 	}
 	if existing.Status == "sending" && existing.LeaseExpiresAt != nil && existing.LeaseExpiresAt.After(now) {
 		return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
 	}
+	updates := map[string]any{
+		"status": status, "attempt_count": gorm.Expr("attempt_count + 1"),
+		"lease_expires_at": nil, "next_attempt_at": now,
+	}
+	if status == "sending" {
+		updates["lease_expires_at"] = lease
+	}
 	updated := s.db.Model(&Notification{}).
 		Where("id = ? AND (status <> ? OR lease_expires_at IS NULL OR lease_expires_at < ?)", existing.ID, "sending", now).
-		Updates(map[string]any{
-			"status": "sending", "attempt_count": gorm.Expr("attempt_count + 1"),
-			"lease_expires_at": lease, "next_attempt_at": now,
-		})
+		Updates(updates)
 	if updated.Error != nil {
 		return notificationReservation{}, updated.Error
 	}
 	if updated.RowsAffected != 1 {
 		return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
 	}
-	existing.Status = "sending"
+	existing.Status = status
 	existing.AttemptCount++
-	existing.LeaseExpiresAt = &lease
+	existing.LeaseExpiresAt = nil
+	if status == "sending" {
+		existing.LeaseExpiresAt = &lease
+	}
 	return notificationReservation{record: &existing}, nil
 }
 

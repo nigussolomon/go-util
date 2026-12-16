@@ -218,6 +218,18 @@ func TestGenerateFull(t *testing.T) {
 	if !strings.Contains(string(notifyConfig), "gonotify.New") {
 		t.Error("generated config_notify.go does not construct go-notify")
 	}
+	if !strings.Contains(string(configGo), "NotifyWorkersEnabled") {
+		t.Error("generated config.go is missing notify worker config")
+	}
+	if !strings.Contains(string(notifyConfig), "WorkerOptions") {
+		t.Error("generated config_notify.go does not wire notify workers")
+	}
+	if !strings.Contains(string(appGo), "StartWorkers") {
+		t.Error("generated app.go does not start notify workers")
+	}
+	if !strings.Contains(string(envExample), "NOTIFY_WORKERS_ENABLED") {
+		t.Error("generated .env.example is missing notify worker settings")
+	}
 	clientAPI, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/api.ts"))
 	if err != nil {
 		t.Fatal(err)

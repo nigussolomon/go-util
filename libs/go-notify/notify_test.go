@@ -80,6 +80,10 @@ func testDB(t *testing.T) *gorm.DB {
 	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
+	// In-memory SQLite is per connection; workers and the test must share one.
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
+	}
 	return db
 }
 

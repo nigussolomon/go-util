@@ -1,9 +1,11 @@
 # Phase 4 — `go-notify` delivery deduplication and durable retries
 
-**Status: in progress.** Opt-in event IDs now reserve durable notification
-records, deduplicate delivered push/email events, reject changed payloads, and
-permit retry after failed delivery. Worker pools, provider-specific retry
-classification, and dead-letter tooling remain deferred.
+**Status: in progress.** Opt-in event IDs reserve durable notification records,
+deduplicate delivered push/email events, reject changed payloads, and permit
+retry after failed delivery. A bounded worker pool now leases queued/retryable
+rows, classifies failures, dead-letters terminal deliveries, and supports
+explicit replay and bounded retention. Per-recipient/tenant quotas and provider
+circuit breakers remain deferred.
 
 ## Objective
 

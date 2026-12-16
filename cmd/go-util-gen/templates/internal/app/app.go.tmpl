@@ -12,6 +12,9 @@ import (
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
+[[- if .Feature.Notify ]]
+	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
+[[- end ]]
 	"gorm.io/gorm"
 
 	utilconfig "[[ .Module ]]/internal/app/util-config"
@@ -54,6 +57,9 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 [[- if .Feature.Files ]]
 	var fileCleanup *utilconfig.FileCleanup
 [[- end ]]
+[[- if .Feature.Notify ]]
+	var notifyWorkers *gonotify.Worker
+[[- end ]]
 	defer func() {
 		if !cleanupOnErr {
 			return
@@ -64,6 +70,11 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 [[- if .Feature.Files ]]
 		if fileCleanup != nil {
 			_ = fileCleanup.Close()
+		}
+[[- end ]]
+[[- if .Feature.Notify ]]
+		if notifyWorkers != nil {
+			_ = notifyWorkers.Close()
 		}
 [[- end ]]
 		if registry != nil {
@@ -83,6 +94,11 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 [[- if .Feature.Files ]]
 	if registry.Files != nil {
 		fileCleanup = utilconfig.StartFileCleanup(db, registry.Files.S3(), cfg)
+	}
+[[- end ]]
+[[- if .Feature.Notify ]]
+	if registry.Notify != nil {
+		notifyWorkers = registry.Notify.StartWorkers()
 	}
 [[- end ]]
 
@@ -154,10 +170,19 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 			fileCleanupErr = fileCleanup.Close()
 		}
 [[- end ]]
+[[- if .Feature.Notify ]]
+		var notifyWorkersErr error
+		if notifyWorkers != nil {
+			notifyWorkersErr = notifyWorkers.Close()
+		}
+[[- end ]]
 		registryErr := registry.Close()
 		return errors.Join(telemetryErr, cleanupErr,
 [[- if .Feature.Files ]]
 			fileCleanupErr,
+[[- end ]]
+[[- if .Feature.Notify ]]
+			notifyWorkersErr,
 [[- end ]]
 			registryErr)
 	}, nil

@@ -34,6 +34,7 @@ type Notification struct {
 	PayloadHash    string         `gorm:"size:64" json:"-"`
 	AttemptCount   int            `gorm:"default:0" json:"-"`
 	NextAttemptAt  *time.Time     `json:"-"`
+	LeaseOwner     *string        `gorm:"size:64" json:"-"`
 	LeaseExpiresAt *time.Time     `json:"-"`
 	ResultJSON     []byte         `gorm:"type:text" json:"-"`
 	Title          string         `json:"title,omitempty"`

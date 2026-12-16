@@ -3,6 +3,7 @@ package go_notify
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
@@ -41,8 +42,39 @@ type Options struct {
 	// Hub overrides the WebSocket fan-out (tests or a custom stream).
 	Hub Hub
 
+	// Worker configures the bounded durable delivery pool. nil keeps the
+	// synchronous send behavior.
+	Worker *WorkerOptions
+	// Classifier maps provider errors to retryable or permanent. The default
+	// treats provider/config errors as permanent and everything else as
+	// retryable.
+	Classifier DeliveryErrorClassifier
+
 	Logger *slog.Logger
 }
+
+// WorkerOptions bounds the durable delivery pool.
+type WorkerOptions struct {
+	Enabled      bool
+	PollInterval time.Duration // default 5s
+	BatchSize    int           // default 20
+	Concurrency  int           // default 2
+	MaxAttempts  int           // default 5
+	LeaseTTL     time.Duration // default 5m
+	BaseBackoff  time.Duration // default 30s
+	MaxBackoff   time.Duration // default 1h
+}
+
+// DeliveryFailureKind distinguishes retryable outages from permanent failures.
+type DeliveryFailureKind string
+
+const (
+	DeliveryRetryable DeliveryFailureKind = "retryable"
+	DeliveryPermanent DeliveryFailureKind = "permanent"
+)
+
+// DeliveryErrorClassifier classifies a provider error without seeing secrets.
+type DeliveryErrorClassifier func(err error) DeliveryFailureKind
 
 type FCMOptions struct {
 	Enabled bool

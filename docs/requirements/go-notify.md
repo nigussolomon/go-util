@@ -33,6 +33,8 @@ type Options struct {
     Messenger Messenger                                // FCM seam
     Mailer Mailer                                      // SMTP seam
     Hub Hub                                            // stream fan-out seam
+    Worker *WorkerOptions                              // optional durable delivery pool
+    Classifier DeliveryErrorClassifier                 // retryable vs permanent
     Logger *slog.Logger
 }
 

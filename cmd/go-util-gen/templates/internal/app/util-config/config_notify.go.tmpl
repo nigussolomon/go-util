@@ -1,6 +1,8 @@
 package utilconfig
 
 import (
+	"time"
+
 	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	"gorm.io/gorm"
@@ -46,6 +48,14 @@ func NewNotifyService(cfg config.Config, db *gorm.DB, auth *goauth.Service) (*go
 			User:    cfg.SMTPUser,
 			Pass:    cfg.SMTPPass,
 			From:    gonotify.From{Name: cfg.SMTPFromName, Address: cfg.SMTPFromAddress},
+		}
+	}
+	if cfg.NotifyWorkersEnabled {
+		options.Worker = &gonotify.WorkerOptions{
+			Enabled:      true,
+			Concurrency:  cfg.NotifyWorkerConcurrency,
+			PollInterval: time.Duration(cfg.NotifyWorkerPollSeconds) * time.Second,
+			MaxAttempts:  cfg.NotifyWorkerMaxAttempts,
 		}
 	}
 	return gonotify.New(options)

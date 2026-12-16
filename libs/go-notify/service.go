@@ -61,6 +61,32 @@ func New(opts Options) (*Service, error) {
 	if opts.AdminPermission == "" {
 		opts.AdminPermission = "admin.access"
 	}
+	if opts.Worker != nil {
+		if opts.Worker.PollInterval <= 0 {
+			opts.Worker.PollInterval = 5 * time.Second
+		}
+		if opts.Worker.BatchSize <= 0 {
+			opts.Worker.BatchSize = 20
+		}
+		if opts.Worker.Concurrency <= 0 {
+			opts.Worker.Concurrency = 2
+		}
+		if opts.Worker.MaxAttempts <= 0 {
+			opts.Worker.MaxAttempts = 5
+		}
+		if opts.Worker.LeaseTTL <= 0 {
+			opts.Worker.LeaseTTL = notificationLease
+		}
+		if opts.Worker.BaseBackoff <= 0 {
+			opts.Worker.BaseBackoff = 30 * time.Second
+		}
+		if opts.Worker.MaxBackoff <= 0 {
+			opts.Worker.MaxBackoff = time.Hour
+		}
+	}
+	if opts.Classifier == nil {
+		opts.Classifier = defaultDeliveryErrorClassifier
+	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
@@ -176,7 +202,7 @@ func (s *Service) PushWithEvent(userID, eventID string, payload PushPayload) (Se
 		UserID: &userID, Channel: "push", Provider: "fcm",
 		Title: payload.Title, Body: payload.Body, Metadata: payload.Data,
 	}
-	reservation, err := s.reserveNotification(eventID, userID, "push", userID, notificationPayloadHash(payload), input)
+	reservation, err := s.reserveNotification(eventID, userID, "push", userID, notificationPayloadHash(payload), input, "sending")
 	if err != nil {
 		return SendPushResult{}, err
 	}
@@ -337,7 +363,7 @@ func (s *Service) EmailWithEvent(payload EmailPayload, userID, eventID string) e
 		Title: payload.Subject, Subject: payload.Subject,
 		Body: firstNonEmpty(payload.Text, payload.HTML), To: to,
 	}
-	reservation, err := s.reserveNotification(eventID, userID, "email", to, notificationPayloadHash(payload), input)
+	reservation, err := s.reserveNotification(eventID, userID, "email", to, notificationPayloadHash(payload), input, "sending")
 	if err != nil {
 		return err
 	}
