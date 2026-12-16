@@ -79,10 +79,12 @@ func (s *Service) StartWorkers() *Worker {
 		close(worker.done)
 		return worker
 	}
-	owner := newUUID()
 	var wg sync.WaitGroup
 	for i := 0; i < opts.Concurrency; i++ {
 		wg.Add(1)
+		// Each worker owns a distinct lease identity. A shared owner would let
+		// a worker whose claim CAS lost read another worker's claimed rows.
+		owner := newUUID()
 		go func() {
 			defer wg.Done()
 			s.work(ctx, owner)
