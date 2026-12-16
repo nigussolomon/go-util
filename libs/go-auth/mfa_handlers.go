@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nigussolomon/go-util/libs/go-error"
@@ -158,79 +156,11 @@ func (s *Service) handleRecoverMFA(c *gin.Context) {
 	respond(c, http.StatusOK, "MFA disabled, sign in to continue", nil)
 }
 
-// Per-account recovery limits. Security answers are lower entropy than
-// passwords, so this cap stays on even when general rate limiting is disabled;
-// the per-IP limiter alone can be bypassed by rotating source addresses.
-//
-// The per-account key has a larger budget than a single (account, IP) pair. A
-// caller on one address can therefore only burn that pair's budget; the victim
-// can still recover from another address, while IP rotation is capped by the
-// global account budget. None of this is tied to RateLimit.Enabled, so it
-// cannot be switched off by disabling request limits.
-const (
-	defaultMFARecoverLimit = 5
-	defaultMFARecoverTTL   = 15 * time.Minute
-	// Global account budget is this many times a single (account, IP) budget.
-	defaultMFARecoverAccountMultiplier = 5
-)
-
-// allowMFARecover caps recovery attempts per (account, peer IP) pair and per
-// account, independent of the per-IP route limiter. It reuses the configured
-// rate-limit store so multi-replica deployments share the counters. The pair
-// key uses the connection peer (or an explicitly configured trusted proxy
-// header), not arbitrary client headers, so a caller cannot rotate it. On a
-// store error it degrades to this process's in-memory limiter with the same
-// keys and a budget capped at the default per-client limit; a transient
-// shared-store outage therefore tightens the cap to one process rather than
-// removing it.
+// allowMFARecover is the recovery-specific entry point to the shared
+// per-principal limiter. Recovery stays capped even when general rate limiting
+// is disabled, because security answers are lower entropy than passwords.
 func (s *Service) allowMFARecover(c *gin.Context, identifier string) bool {
-	limit, ttl := defaultMFARecoverLimit, defaultMFARecoverTTL
-	var store RateLimitStore = s.limiter
-	if opts := s.opts.RateLimit; opts != nil {
-		if opts.MFARecover.Limit > 0 && opts.MFARecover.TTLSeconds > 0 {
-			limit = opts.MFARecover.Limit
-			ttl = time.Duration(opts.MFARecover.TTLSeconds) * time.Second
-		}
-		if opts.Store != nil {
-			store = opts.Store
-		}
-	}
-	account := strings.ToLower(strings.TrimSpace(identifier))
-	keys := []struct {
-		name  string
-		limit int
-	}{
-		{"mfa/recover:account:" + account, limit * defaultMFARecoverAccountMultiplier},
-		{"mfa/recover:account-ip:" + account + ":" + s.securityClientIP(c), limit},
-	}
-	for _, entry := range keys {
-		allowed, err := store.Allow(c.Request.Context(), entry.name, entry.limit, ttl)
-		if err == nil {
-			if !allowed {
-				return false
-			}
-			continue
-		}
-		// Log route and error category only: these keys contain identifiers.
-		s.logger().ErrorContext(c.Request.Context(), "goauth: rate limit store error", "route", "mfa/recover", "error", err)
-		if s.storeErrorPolicy() == StoreErrorClosed {
-			return false
-		}
-		// Default fail-open: fall back to the strict local limiter so a store
-		// outage cannot remove the brute-force cap on security answers.
-		// Cap the local budget at the default per-client limit: during an outage
-		// the effective cap is per process, so a larger account multiplier would
-		// multiply the budget across replicas.
-		localLimit := entry.limit
-		if localLimit > defaultMFARecoverLimit {
-			localLimit = defaultMFARecoverLimit
-		}
-		local, localErr := s.limiter.Allow(c.Request.Context(), entry.name, localLimit, ttl)
-		if localErr != nil || !local {
-			return false
-		}
-	}
-	return true
+	return s.allowPrincipal(c, PrincipalMFARecover, identifier)
 }
 
 // handleAuthConfig exposes non-sensitive client-facing auth settings.

@@ -1,5 +1,10 @@
 # Phase 1 — per-principal limits with combined budgets
 
+**Status: implemented.** `allowPrincipal` replaces the recovery-only helper,
+`PrincipalLimits` opts operations in, and login/OTP/reset/recovery handlers
+return the generic 401 when a principal limit fires. `mfa/recover` stays capped
+by default; other operations are opt-in.
+
 ## Objective
 
 Extend distributed limiting beyond client IPs to per-account identifiers for

@@ -86,6 +86,9 @@ func (s *Service) LoginWithOTP(c *gin.Context) (Tokens, error) {
 	if identifier == "" || code == "" {
 		return Tokens{}, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
+	if !s.allowPrincipal(c, PrincipalOTPLogin, identifier) {
+		return Tokens{}, invalidCredentials()
+	}
 
 	user, err := s.findByIdentifier(identifier)
 	if err != nil || !s.isVerified(user) {

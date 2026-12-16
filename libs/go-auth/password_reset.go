@@ -151,6 +151,9 @@ func (s *Service) ResetPassword(c *gin.Context) error {
 	if err != nil {
 		return invalidCredentials()
 	}
+	if !s.allowPrincipal(c, PrincipalPasswordReset, s.schema.stringField(user, s.identifierGoName)) {
+		return invalidCredentials()
+	}
 
 	tokenField, expiresField, attemptsField, lockField, lastRequestField := s.resetFields()
 	now := time.Now().UTC()

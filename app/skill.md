@@ -145,7 +145,10 @@ Key options set here:
   generic 401 on a store outage instead of failing open. Cleanup is bounded by
   `AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS` and
   `AUTH_RATE_LIMIT_CLEANUP_BATCH`; decisions and reclaimed rows are exported as
-  OTLP metrics with bounded labels.
+  OTLP metrics with bounded labels. `AUTH_PRINCIPAL_RATE_LIMITS` opts
+  operations into per-account limits (`login`, `otp/login`,
+  `password-reset/reset`, `mfa/recover`); an empty list keeps only the
+  always-on recovery cap. Denials stay generic 401s.
 - `OTP`, `Onboarding`, `PasswordReset` — delivery callbacks log or capture codes
   in dev; wire real email/SMS in production. `Verification` is opt-in via
   `VERIFICATION_ENABLED`; the demo leaves it off so registration signs in

@@ -144,6 +144,7 @@ func TestGenerateFull(t *testing.T) {
 	for _, want := range []string{
 		"RateLimitStore", "RateLimitOnStoreError",
 		"RateLimitCleanupInterval", "RateLimitCleanupBatch",
+		"PrincipalRateLimits",
 	} {
 		if !strings.Contains(string(configGo), want) {
 			t.Errorf("generated config.go is missing %s", want)
@@ -152,7 +153,7 @@ func TestGenerateFull(t *testing.T) {
 	if !strings.Contains(string(databaseGo), "MigrateRateLimit") {
 		t.Error("generated database.go does not gate the rate-limit migration")
 	}
-	for _, want := range []string{"GORMRateLimitStore", "StoreErrorClosed"} {
+	for _, want := range []string{"GORMRateLimitStore", "StoreErrorClosed", "PrincipalLimits"} {
 		if !strings.Contains(string(authConfig), want) {
 			t.Errorf("generated config_auth.go is missing %s", want)
 		}
@@ -176,7 +177,8 @@ func TestGenerateFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(envExample), "AUTH_RATE_LIMIT_STORE") ||
-		!strings.Contains(string(envExample), "AUTH_RATE_LIMIT_ON_STORE_ERROR") {
+		!strings.Contains(string(envExample), "AUTH_RATE_LIMIT_ON_STORE_ERROR") ||
+		!strings.Contains(string(envExample), "AUTH_PRINCIPAL_RATE_LIMITS") {
 		t.Error("generated .env.example is missing rate-limit settings")
 	}
 

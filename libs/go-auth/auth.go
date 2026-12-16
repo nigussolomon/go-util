@@ -88,6 +88,13 @@ func New(opts Options) (*Service, error) {
 				}
 			}
 		}
+		for operation := range opts.RateLimit.PrincipalLimits {
+			switch operation {
+			case PrincipalLogin, PrincipalOTPLogin, PrincipalPasswordReset, PrincipalMFARecover:
+			default:
+				return nil, fmt.Errorf("goauth: unknown PrincipalLimits operation %q", operation)
+			}
+		}
 	}
 	if err := applyDefaults(&opts); err != nil {
 		return nil, err
@@ -300,6 +307,9 @@ func (s *Service) Login(c *gin.Context) (Tokens, error) {
 	identifier := dtoString(dto, "Email", "Identifier", "Username")
 	password := dtoString(dto, "Password", "Passkey")
 	if identifier == "" || password == "" {
+		return Tokens{}, invalidCredentials()
+	}
+	if !s.allowPrincipal(c, PrincipalLogin, identifier) {
 		return Tokens{}, invalidCredentials()
 	}
 

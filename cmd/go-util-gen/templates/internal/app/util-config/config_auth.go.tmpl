@@ -1,6 +1,8 @@
 package utilconfig
 
 import (
+	"strings"
+
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	"gorm.io/gorm"
@@ -32,7 +34,10 @@ func NewAuthService(
 	var rateLimit *goauth.RateLimitOptions
 	var loginAttempts *goauth.LoginAttemptOptions
 	if !cfg.DisableRateLimit {
-		rateLimit = &goauth.RateLimitOptions{Observer: observer}
+		rateLimit = &goauth.RateLimitOptions{
+			Observer:        observer,
+			PrincipalLimits: principalLimits(cfg.PrincipalRateLimits),
+		}
 		if cfg.RateLimitStore == "gorm" {
 			rateLimit.Store = &goauth.GORMRateLimitStore{DB: db}
 		}
@@ -107,6 +112,26 @@ func NewAuthService(
 		return nil, err
 	}
 	return svc, nil
+}
+
+const (
+	defaultPrincipalLimit      = 5
+	defaultPrincipalTTLSeconds = 900
+)
+
+// principalLimits builds the opt-in per-principal budgets. Config validation
+// guarantees every entry is a known operation; mfa/recover is always capped by
+// go-auth even when the list is empty.
+func principalLimits(value string) map[string]goauth.RateLimit {
+	limits := map[string]goauth.RateLimit{}
+	for _, operation := range strings.Split(value, ",") {
+		operation = strings.TrimSpace(operation)
+		if operation == "" {
+			continue
+		}
+		limits[operation] = goauth.RateLimit{Limit: defaultPrincipalLimit, TTLSeconds: defaultPrincipalTTLSeconds}
+	}
+	return limits
 }
 
 func googleOptions(cfg config.Config) *goauth.OAuthOptions {

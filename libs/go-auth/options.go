@@ -226,6 +226,9 @@ type RateLimitOptions struct {
 	// Observer receives bounded allow/deny/error decisions. Keys, IPs, and
 	// identifiers are never passed to it.
 	Observer RateLimitObserver
+	// PrincipalLimits enables per-principal limits by operation. Operations not
+	// present are not checked; mfa/recover is always capped with its defaults.
+	PrincipalLimits map[string]RateLimit
 }
 
 type LoginAttemptOptions struct {

@@ -12,6 +12,7 @@ func TestRateLimitConfigDefaultsAndValidation(t *testing.T) {
 	for _, key := range []string{
 		"AUTH_RATE_LIMIT_STORE", "AUTH_RATE_LIMIT_ON_STORE_ERROR",
 		"AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS", "AUTH_RATE_LIMIT_CLEANUP_BATCH",
+		"AUTH_PRINCIPAL_RATE_LIMITS",
 	} {
 		t.Setenv(key, "")
 	}
@@ -27,6 +28,9 @@ func TestRateLimitConfigDefaultsAndValidation(t *testing.T) {
 	if cfg.RateLimitCleanupInterval.Seconds() != 300 || cfg.RateLimitCleanupBatch != 500 {
 		t.Fatalf("cleanup defaults = %v/%d", cfg.RateLimitCleanupInterval, cfg.RateLimitCleanupBatch)
 	}
+	if cfg.PrincipalRateLimits != "" {
+		t.Fatalf("principal limits default = %q, want empty", cfg.PrincipalRateLimits)
+	}
 
 	for _, tc := range []struct {
 		key   string
@@ -36,6 +40,7 @@ func TestRateLimitConfigDefaultsAndValidation(t *testing.T) {
 		{key: "AUTH_RATE_LIMIT_ON_STORE_ERROR", value: "strict"},
 		{key: "AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS", value: "abc"},
 		{key: "AUTH_RATE_LIMIT_CLEANUP_BATCH", value: "0"},
+		{key: "AUTH_PRINCIPAL_RATE_LIMITS", value: "redis"},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			t.Setenv(tc.key, tc.value)

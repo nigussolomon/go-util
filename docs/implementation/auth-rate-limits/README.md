@@ -1,8 +1,8 @@
 # Distributed auth rate-limit implementation plan
 
-**Status: in progress.** Phases 0 (durable shared store and failure policy) and
-2 (demo/generator wiring, cleanup, metrics, verification) are implemented.
-Phase 1 (per-principal limits) remains planned.
+**Status: complete.** Phases 0–2 are implemented: durable shared store, failure
+policy, per-principal limits, demo/generator wiring, cleanup, metrics, and
+verification.
 
 ## Why
 

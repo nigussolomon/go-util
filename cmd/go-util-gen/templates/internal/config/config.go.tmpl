@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,10 @@ type Config struct {
 	RateLimitStore string
 	// RateLimitOnStoreError is "open" (default) or "closed".
 	RateLimitOnStoreError string
+	// PrincipalRateLimits is a comma-separated allowlist of operations that
+	// get per-principal limiting: login, otp/login, password-reset/reset,
+	// mfa/recover. Empty means only the always-on recovery cap applies.
+	PrincipalRateLimits string
 	// RateLimitCleanupInterval and RateLimitCleanupBatch bound the cleanup job
 	// that reclaims expired counters when RateLimitStore is "gorm".
 	RateLimitCleanupInterval time.Duration
@@ -125,6 +130,7 @@ func Load() (Config, error) {
 		RequireCreateIdempotency: os.Getenv("REQUIRE_CREATE_IDEMPOTENCY") == "true",
 		RateLimitStore:           env("AUTH_RATE_LIMIT_STORE", "memory"),
 		RateLimitOnStoreError:    env("AUTH_RATE_LIMIT_ON_STORE_ERROR", "open"),
+		PrincipalRateLimits:      env("AUTH_PRINCIPAL_RATE_LIMITS", ""),
 		RateLimitCleanupInterval: time.Duration(cleanupSeconds) * time.Second,
 		RateLimitCleanupBatch:    cleanupBatch,
 		PipeNamespaceDir:   os.Getenv("PIPE_NAMESPACE_DIR"),
@@ -173,6 +179,17 @@ func Load() (Config, error) {
 	case "open", "closed":
 	default:
 		return Config{}, fmt.Errorf("config: AUTH_RATE_LIMIT_ON_STORE_ERROR must be open or closed, got %q", cfg.RateLimitOnStoreError)
+	}
+	for _, operation := range strings.Split(cfg.PrincipalRateLimits, ",") {
+		operation = strings.TrimSpace(operation)
+		if operation == "" {
+			continue
+		}
+		switch operation {
+		case "login", "otp/login", "password-reset/reset", "mfa/recover":
+		default:
+			return Config{}, fmt.Errorf("config: AUTH_PRINCIPAL_RATE_LIMITS contains unknown operation %q", operation)
+		}
 	}
 	if cfg.RateLimitCleanupInterval <= 0 {
 		return Config{}, errors.New("config: AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS must be positive")
