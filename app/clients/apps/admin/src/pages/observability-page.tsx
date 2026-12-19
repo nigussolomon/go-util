@@ -12,6 +12,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   GlobeIcon,
   HistoryIcon,
+  PauseIcon,
+  PlayIcon,
   Time04Icon,
 } from "@hugeicons/core-free-icons"
 import { Button } from "@workspace/ui/components/button"
@@ -220,39 +222,44 @@ export function ObservabilityPage() {
     <div className="w-full space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <h2 className="text-lg font-semibold">Observability</h2>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium">
               <span className={`size-2 rounded-full ${liveBadge.dot}`} />
               {liveBadge.label}
             </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6 rounded-full"
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? "Resume live stream" : "Pause live stream"}
+              title={paused ? "Resume live stream" : "Pause live stream"}
+            >
+              <HugeiconsIcon
+                icon={paused ? PlayIcon : PauseIcon}
+                strokeWidth={2}
+                className="size-3.5"
+              />
+            </Button>
           </div>
           <p className="text-sm text-muted-foreground">
             Live request stream and Prometheus-backed latency percentiles.
           </p>
         </div>
-        <div className="flex items-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setPaused((p) => !p)}
-          >
-            {paused ? "Resume" : "Pause"}
-          </Button>
-          <ContainedSelect
-            className="w-44"
-            label="Window"
-            options={[
-              { value: "15m", label: "Last 15 minutes" },
-              { value: "1h", label: "Last hour" },
-              { value: "6h", label: "Last 6 hours" },
-              { value: "24h", label: "Last 24 hours" },
-            ]}
-            value={window}
-            onValueChange={(value) => setWindow((value ?? "1h") as Window)}
-          />
-        </div>
+        <ContainedSelect
+          className="w-44"
+          label="Window"
+          options={[
+            { value: "15m", label: "Last 15 minutes" },
+            { value: "1h", label: "Last hour" },
+            { value: "6h", label: "Last 6 hours" },
+            { value: "24h", label: "Last 24 hours" },
+          ]}
+          value={window}
+          onValueChange={(value) => setWindow((value ?? "1h") as Window)}
+        />
       </div>
 
       {isError || !backendAvailable ? (
