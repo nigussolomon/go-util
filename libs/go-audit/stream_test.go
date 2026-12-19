@@ -149,3 +149,30 @@ func TestObservabilityStreamSubscriberCapAndShutdown(t *testing.T) {
 		t.Fatal("Subscribe should fail after Shutdown")
 	}
 }
+
+func TestTelemetryObserveSkipsStreamingRoutes(t *testing.T) {
+	telemetry, err := NewTelemetry(context.Background(), TelemetryOptions{ServiceName: "skip-stream-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = telemetry.Shutdown(context.Background()) }()
+
+	ch, unsub, ok := telemetry.Subscribe()
+	if !ok {
+		t.Fatal("Subscribe failed")
+	}
+	defer unsub()
+
+	telemetry.Observe("GET", "/api/observability/stream", 200, 30*time.Second)
+	telemetry.Observe("GET", "/api/notify/ws", 101, 60*time.Second)
+	telemetry.Observe("GET", "/api/health", 200, 2*time.Millisecond)
+
+	select {
+	case ev := <-ch:
+		if ev.Route != "/api/health" {
+			t.Fatalf("expected /api/health, got %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for /api/health event")
+	}
+}

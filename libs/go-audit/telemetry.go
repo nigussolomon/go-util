@@ -107,6 +107,9 @@ func NewTelemetry(ctx context.Context, options TelemetryOptions) (*Telemetry, er
 		"http.server.request.duration",
 		otelmetric.WithDescription("Completed HTTP request duration"),
 		otelmetric.WithUnit("s"),
+		otelmetric.WithExplicitBucketBoundaries(
+			0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
+		),
 	)
 	if err != nil {
 		_ = provider.Shutdown(ctx)
@@ -141,8 +144,13 @@ func NewTelemetry(ctx context.Context, options TelemetryOptions) (*Telemetry, er
 }
 
 // Observe records one request with bounded-cardinality attributes.
+// Long-lived streaming routes (SSE/WebSocket) are skipped so connection
+// lifetimes do not skew HTTP latency percentiles.
 func (t *Telemetry) Observe(method, route string, status int, duration time.Duration) {
 	if t == nil {
+		return
+	}
+	if strings.HasSuffix(route, "/observability/stream") || strings.HasSuffix(route, "/notify/ws") {
 		return
 	}
 	attrs := otelmetric.WithAttributes(
@@ -154,9 +162,6 @@ func (t *Telemetry) Observe(method, route string, status int, duration time.Dura
 	t.requests.Add(ctx, 1, attrs)
 	t.duration.Record(ctx, duration.Seconds(), attrs)
 
-	if strings.HasSuffix(route, "/observability/stream") {
-		return
-	}
 	ev := RequestEvent{
 		Method:      strings.ToUpper(method),
 		Route:       route,
