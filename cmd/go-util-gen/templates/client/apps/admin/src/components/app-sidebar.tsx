@@ -2,6 +2,7 @@
 
 import * as React from "react"
 
+import { useGetHealthQuery } from "@workspace/api"
 import {
   NavUser,
   useRouteAccess,
@@ -19,6 +20,7 @@ import {
 } from "@workspace/ui/components/sidebar"
 import { Separator } from "@workspace/ui/components/separator"
 import type { SidebarConfig } from "@/config/sidebar-types"
+import { clientConfig } from "@/config/client-config"
 import { sidebarConfig as defaultConfig } from "@/config/sidebar"
 
 export function AppSidebar({
@@ -33,10 +35,15 @@ export function AppSidebar({
 }) {
   const { workspaceId } = useWorkspace()
   const { canRoute } = useRouteAccess()
+  const { data: health } = useGetHealthQuery(undefined, {
+    skip: clientConfig.features.pipes === false,
+  })
+  const pipesDisabledAtRuntime = health?.features?.pipes === false
   const sections = config.sections
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => {
+        if (item.url === "/api/pipes/ui/" && pipesDisabledAtRuntime) return false
         const scope = (item as { workspaces?: string[] }).workspaces
         if (!canRoute(item.url)) return false
         return !scope || scope.length === 0 || scope.includes(workspaceId)

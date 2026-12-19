@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 export type SidebarSubItem = {
   title: string
   url: string
+  external?: boolean
 }
 
 // Icons are required so every entry stays identifiable when the sidebar is
@@ -11,6 +12,7 @@ export type SidebarNavItem = {
   title: string
   url: string
   icon: ReactNode
+  external?: boolean
   isActive?: boolean
   items?: SidebarSubItem[]
 }

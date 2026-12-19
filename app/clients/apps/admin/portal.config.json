@@ -83,6 +83,16 @@
             "go-util-demo-admin"
           ],
           "permission": "admin.access"
+        },
+        {
+          "title": "Pipelines",
+          "url": "/api/pipes/ui/",
+          "icon": "DatabaseSyncIcon",
+          "external": true,
+          "workspaces": [
+            "go-util-demo-admin"
+          ],
+          "permission": "admin.access"
         }
       ]
     },

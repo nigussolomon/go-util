@@ -23,9 +23,18 @@ export type UserSession = {
 
 export type SessionListResponse = { data?: UserSession[] }
 export type UserResponse = { data?: AdminUser }
+export type HealthResponse = {
+  status: string
+  features?: {
+    pipes?: boolean
+  }
+}
 
 export const settingsEndpoints = api.injectEndpoints({
   endpoints: (builder) => ({
+    getHealth: builder.query<HealthResponse, void>({
+      query: () => "/health",
+    }),
     getUser: builder.query<UserResponse, number | string>({
       query: (id) => `/auth/users/${id}`,
       providesTags: ["User"],
@@ -64,6 +73,7 @@ export const settingsEndpoints = api.injectEndpoints({
 })
 
 export const {
+  useGetHealthQuery,
   useGetUserQuery,
   useDeleteUserMutation,
   useUpdateProfileMutation,

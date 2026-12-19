@@ -79,6 +79,7 @@ export type PortalConfig = {
       title: string
       url: string
       icon: string
+      external?: boolean
       workspaces?: string[]
       permission?: string
     }>
@@ -95,6 +96,7 @@ const ROUTE_FEATURES: Record<string, keyof ClientConfig["features"]> = {
   "/audit-logs": "auditLog",
   "/observability": "observability",
   "/files": "fileUpload",
+  "/api/pipes/ui/": "pipes",
 }
 
 /** Feature flags can hide an admin area without touching routes or pages. */

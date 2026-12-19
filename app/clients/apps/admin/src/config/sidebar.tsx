@@ -11,6 +11,7 @@ import {
   Key01Icon,
   Settings01Icon,
   Time04Icon,
+  DatabaseSyncIcon,
 } from "@hugeicons/core-free-icons"
 
 import { isRouteEnabled, portalConfig } from "./client-config"
@@ -30,6 +31,7 @@ const ICONS: Record<string, typeof LayoutBottomIcon> = {
   Key01Icon,
   Settings01Icon,
   Time04Icon,
+  DatabaseSyncIcon,
 }
 
 function icon(name: string) {
@@ -56,6 +58,7 @@ export const sidebarConfig: SidebarConfig = {
           title: item.title,
           url: item.url,
           icon: icon(item.icon),
+          ...(item.external ? { external: true } : {}),
           ...(item.workspaces ? { workspaces: item.workspaces } : {}),
         })),
     }))

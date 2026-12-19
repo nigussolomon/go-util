@@ -18,7 +18,7 @@ import {
   useSidebar,
 } from "@workspace/ui/components/sidebar"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, ArrowUpRight01Icon } from "@hugeicons/core-free-icons"
 import type { SidebarNavItem } from "@/config/sidebar-types"
 
 function linkHandler(
@@ -135,12 +135,23 @@ export function NavMain({
                 >
                   <a
                     href={item.url}
-                    onClick={linkHandler(onNavigate, item.url)}
+                    target={item.external ? "_blank" : undefined}
+                    rel={item.external ? "noopener noreferrer" : undefined}
+                    onClick={
+                      item.external ? undefined : linkHandler(onNavigate, item.url)
+                    }
                   >
                     {item.icon}
                     <span className="group-data-[collapsible=icon]:hidden">
                       {item.title}
                     </span>
+                    {item.external ? (
+                      <HugeiconsIcon
+                        icon={ArrowUpRight01Icon}
+                        strokeWidth={2}
+                        className="!size-3.5 ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden"
+                      />
+                    ) : null}
                   </a>
                 </SidebarMenuButton>
               </SidebarMenuItem>

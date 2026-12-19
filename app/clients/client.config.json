@@ -61,6 +61,7 @@
     "accessControl": true,
     "userManagement": true,
     "fileUpload": true,
+    "pipes": true,
     "mfa": true,
     "securityQuestions": true,
     "socialLogin": true,

@@ -1001,3 +1001,69 @@ func TestTitleWithQuotesRendersValidClientJSON(t *testing.T) {
 		t.Errorf("unexpected workspace name: %+v", portalCfg.Workspaces)
 	}
 }
+
+func TestAdminSidebarPipelinesLinkFeatureFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		withPipes bool
+	}{
+		{name: "with_pipes", withPipes: true},
+		{name: "without_pipes", withPipes: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := fullProject()
+			p.Feature.Pipes = tc.withPipes
+			p.Client.Enabled = true
+			if _, err := Generate(p, dir, false, false); err != nil {
+				t.Fatal(err)
+			}
+
+			clientCfgRaw, err := os.ReadFile(filepath.Join(dir, "clients", "client.config.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var clientCfg struct {
+				Features map[string]bool `json:"features"`
+			}
+			if err := json.Unmarshal(clientCfgRaw, &clientCfg); err != nil {
+				t.Fatalf("client.config.json invalid JSON: %v", err)
+			}
+			if got := clientCfg.Features["pipes"]; got != tc.withPipes {
+				t.Errorf("features.pipes = %v, want %v", got, tc.withPipes)
+			}
+
+			portalCfgRaw, err := os.ReadFile(filepath.Join(dir, "clients", "apps", "admin", "portal.config.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var portalCfg struct {
+				Navigation []struct {
+					Items []struct {
+						Title      string `json:"title"`
+						URL        string `json:"url"`
+						External   bool   `json:"external"`
+						Permission string `json:"permission"`
+					} `json:"items"`
+				} `json:"navigation"`
+			}
+			if err := json.Unmarshal(portalCfgRaw, &portalCfg); err != nil {
+				t.Fatalf("portal.config.json invalid JSON: %v", err)
+			}
+			var found bool
+			for _, section := range portalCfg.Navigation {
+				for _, item := range section.Items {
+					if item.URL == "/api/pipes/ui/" {
+						found = true
+						if !item.External || item.Permission != "admin.access" {
+							t.Errorf("unexpected pipelines item: %+v", item)
+						}
+					}
+				}
+			}
+			if !found {
+				t.Error("portal.config.json missing /api/pipes/ui/ navigation item")
+			}
+		})
+	}
+}
