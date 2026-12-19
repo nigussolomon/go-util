@@ -166,16 +166,27 @@ func Middleware(sink Sink, opts ...Options) gin.HandlerFunc {
 		}
 		c.Header(cfg.RequestIDHeader, requestID)
 
-		rawReq, reqExceeded := bufferRequestBody(c, cfg.MaxReadBytes)
+		var rawReq []byte
+		var reqExceeded bool
+		var writer *responseCapture
+		if c.Request != nil {
+			switch c.Request.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				// Safe methods skip request/response body buffering.
+			default:
+				rawReq, reqExceeded = bufferRequestBody(c, cfg.MaxReadBytes)
+				writer = &responseCapture{ResponseWriter: c.Writer, max: cfg.MaxBodyBytes}
+				c.Writer = writer
+			}
+		}
 		cap := &capture{
 			id:          requestID,
 			rawReq:      rawReq,
 			reqExceeded: reqExceeded,
-			writer:      &responseCapture{ResponseWriter: c.Writer, max: cfg.MaxBodyBytes},
+			writer:      writer,
 			startedAt:   time.Now().UTC(),
 		}
 		c.Set(ContextKey, cap)
-		c.Writer = cap.writer
 
 		c.Next()
 
@@ -185,12 +196,16 @@ func Middleware(sink Sink, opts ...Options) gin.HandlerFunc {
 
 		reqInfo := buildRequestInfo(c, cap.rawReq, cap.reqExceeded, cfg.MaxBodyBytes, redactor)
 		status := c.Writer.Status()
-		if status == 0 {
-			status = cap.writer.status
+		var respBody any
+		if cap.writer != nil {
+			if status == 0 {
+				status = cap.writer.status
+			}
+			respBody = parseBody(cap.writer.buf.Bytes(), cap.writer.totalBytes, cfg.MaxBodyBytes, redactor)
 		}
 		response := ResponseInfo{
 			Status: status,
-			Body:   parseBody(cap.writer.buf.Bytes(), cap.writer.totalBytes, cfg.MaxBodyBytes, redactor),
+			Body:   respBody,
 		}
 
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), cfg.WriteTimeout)
@@ -308,6 +323,9 @@ var defaultRedactedKeys = map[string]bool{
 	"privatekey": true, "jwt": true, "sessionid": true, "csrftoken": true,
 	"key": true, "rawkey": true, "apikeyraw": true,
 	"code": true, "otpcode": true, "otpcodehash": true,
+	"totpsecret": true, "backupcode": true, "backupcodes": true,
+	"recoverycode": true, "recoverycodes": true, "verificationcode": true,
+	"resettoken": true, "idtoken": true, "passcode": true,
 	"authorization": true, "cookie": true, "setcookie": true,
 }
 

@@ -129,8 +129,8 @@ func (s GORMIdempotencyStore) Begin(db *gorm.DB, request IdempotencyRequest) (Id
 		RequestHash:    request.RequestHash,
 		Status:         idempotencyPending,
 		CreatedAt:      now,
-		ExpiresAt:      request.ExpiresAt,
-		LeaseExpiresAt: &request.LeaseExpiresAt,
+		ExpiresAt:      request.ExpiresAt.UTC(),
+		LeaseExpiresAt: ptrTime(request.LeaseExpiresAt.UTC()),
 	}
 	result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&record)
 	if result.Error != nil {
@@ -147,19 +147,27 @@ func (s GORMIdempotencyStore) Begin(db *gorm.DB, request IdempotencyRequest) (Id
 	if err := db.Where("scope = ? AND key = ?", request.Scope, request.Key).First(&existing).Error; err != nil {
 		return IdempotencyDecision{}, err
 	}
+	reclaimUpdates := map[string]any{
+		"request_hash":     request.RequestHash,
+		"status":           idempotencyPending,
+		"response_status":  0,
+		"response_body":    nil,
+		"created_at":       now,
+		"expires_at":       request.ExpiresAt.UTC(),
+		"lease_expires_at": request.LeaseExpiresAt.UTC(),
+		"completed_at":     nil,
+	}
+	reclaimQuery := (*gorm.DB)(nil)
 	if existing.ExpiresAt.Before(now) {
-		updated := db.Model(&IdempotencyRecord{}).
-			Where("scope = ? AND key = ? AND expires_at < ?", request.Scope, request.Key, now).
-			Updates(map[string]any{
-				"request_hash":     request.RequestHash,
-				"status":           idempotencyPending,
-				"response_status":  0,
-				"response_body":    nil,
-				"created_at":       now,
-				"expires_at":       request.ExpiresAt,
-				"lease_expires_at": request.LeaseExpiresAt,
-				"completed_at":     nil,
-			})
+		reclaimQuery = db.Model(&IdempotencyRecord{}).
+			Where("scope = ? AND key = ? AND expires_at < ?", request.Scope, request.Key, now)
+	} else if existing.Status == idempotencyPending && existing.LeaseExpiresAt != nil && existing.LeaseExpiresAt.Before(now) {
+		reclaimQuery = db.Model(&IdempotencyRecord{}).
+			Where("scope = ? AND key = ? AND status = ? AND lease_expires_at IS NOT NULL AND lease_expires_at < ?",
+				request.Scope, request.Key, idempotencyPending, now)
+	}
+	if reclaimQuery != nil {
+		updated := reclaimQuery.Updates(reclaimUpdates)
 		if updated.Error != nil {
 			return IdempotencyDecision{}, updated.Error
 		}
@@ -168,6 +176,10 @@ func (s GORMIdempotencyStore) Begin(db *gorm.DB, request IdempotencyRequest) (Id
 				Kind:        IdempotencyNew,
 				Reservation: IdempotencyReservation{Scope: request.Scope, Key: request.Key, Hash: request.RequestHash},
 			}, nil
+		}
+		// Lost CAS race: re-read the winning row instead of deciding on stale state.
+		if err := db.Where("scope = ? AND key = ?", request.Scope, request.Key).First(&existing).Error; err != nil {
+			return IdempotencyDecision{}, err
 		}
 	}
 	if existing.RequestHash != request.RequestHash {
@@ -181,6 +193,23 @@ func (s GORMIdempotencyStore) Begin(db *gorm.DB, request IdempotencyRequest) (Id
 		}, nil
 	}
 	return IdempotencyDecision{Kind: IdempotencyInProgress}, nil
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }
+
+// encodeIdempotencyScope builds an unambiguous, NUL-free, PostgreSQL-safe string
+// from arbitrary component strings using backslash escaping and length prefixing.
+func encodeIdempotencyScope(parts ...string) string {
+	var b strings.Builder
+	for i, part := range parts {
+		if i > 0 {
+			b.WriteByte(';')
+		}
+		escaped := strings.ReplaceAll(part, `\`, `\\`)
+		escaped = strings.ReplaceAll(escaped, "\x00", `\0`)
+		fmt.Fprintf(&b, "%d:%s", len(escaped), escaped)
+	}
+	return b.String()
 }
 
 func (s GORMIdempotencyStore) Complete(db *gorm.DB, reservation IdempotencyReservation, status int, response []byte) error {
@@ -236,14 +265,17 @@ func (s *Service[E, C, U]) idempotencyRequest(c *gin.Context, body []byte) (Idem
 		return IdempotencyRequest{}, false, goerror.Keyed(http.StatusServiceUnavailable, goerror.IdempotencyStoreUnavailable, nil)
 	}
 
-	scope := "anonymous"
+	var scopeParts []string
 	if c != nil {
 		if user := s.currentUser(c); user != nil {
-			scope = fmt.Sprint(user.ID)
 			if user.TenantID != nil {
-				scope = fmt.Sprint(user.TenantID) + ":" + scope
+				scopeParts = append(scopeParts, "t:"+fmt.Sprint(user.TenantID))
 			}
+			scopeParts = append(scopeParts, "u:"+fmt.Sprint(user.ID))
 		}
+	}
+	if len(scopeParts) == 0 {
+		scopeParts = []string{"anonymous"}
 	}
 	route := "unknown"
 	method := http.MethodPost
@@ -256,10 +288,11 @@ func (s *Service[E, C, U]) idempotencyRequest(c *gin.Context, body []byte) (Idem
 		method = c.Request.Method
 	}
 	body = canonicalIdempotencyJSON(body)
-	digest := sha256.Sum256([]byte(method + "\x00" + route + "\x00" + scope + "\x00" + string(body)))
+	encodedScope := encodeIdempotencyScope(append(scopeParts, method, route)...)
+	digest := sha256.Sum256([]byte(encodeIdempotencyScope(method, route, encodedScope, string(body))))
 	now := time.Now().UTC()
 	return IdempotencyRequest{
-		Scope:          scope + "\x00" + method + "\x00" + route,
+		Scope:          encodedScope,
 		Key:            key,
 		RequestHash:    hex.EncodeToString(digest[:]),
 		CreatedAt:      now,

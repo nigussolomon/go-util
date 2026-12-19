@@ -130,7 +130,7 @@ func (s *Service) rateLimitMiddleware(route string, rate RateLimit) gin.HandlerF
 			c.Next()
 			return
 		}
-		key := clientIP(c)
+		key := s.securityClientIP(c)
 		if opts.KeyGenerator != nil {
 			key = opts.KeyGenerator(c)
 		}

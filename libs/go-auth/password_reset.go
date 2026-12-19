@@ -29,13 +29,20 @@ func (s *Service) resetFields() (token, expires, attempts, lock, lastRequest str
 		s.schema.mustResolve(opts.LastRequestAtField, "password_reset_last_requested_at")
 }
 
+func (s *Service) resetTokenSecret() string {
+	if s.opts.ResetTokenSecret != "" {
+		return s.opts.ResetTokenSecret
+	}
+	return "goauth:reset:" + s.opts.JWTSecret
+}
+
 func (s *Service) userByResetToken(token string) (any, error) {
 	tokenField, _, _, _, _ := s.resetFields()
 	column := s.schema.column(tokenField)
 	// High-entropy reset tokens are stored as a keyed HMAC-SHA256 digest, so we can
 	// look the user up in O(1) by the indexed token column instead of scanning every
 	// pending-reset user and running a bcrypt compare per row.
-	hash := hashHighEntropyToken(s.opts.JWTSecret, token)
+	hash := hashHighEntropyToken(s.resetTokenSecret(), token)
 	user := s.schema.newUser()
 	if err := s.db.Where(column+" = ?", hash).First(user).Error; err != nil {
 		return nil, err
@@ -104,7 +111,7 @@ func (s *Service) RequestPasswordReset(c *gin.Context) error {
 	}
 	expiresAt := now.Add(time.Duration(opts.TokenTTLSeconds) * time.Second)
 	// Store the high-entropy token as a keyed HMAC-SHA256 digest (see userByResetToken).
-	_ = s.schema.setString(user, tokenField, hashHighEntropyToken(s.opts.JWTSecret, token))
+	_ = s.schema.setString(user, tokenField, hashHighEntropyToken(s.resetTokenSecret(), token))
 	_ = s.schema.setTime(user, expiresField, &expiresAt)
 	_ = s.schema.setTime(user, lastRequestField, &now)
 	if err := s.db.Save(user).Error; err != nil {
@@ -183,7 +190,7 @@ func (s *Service) ResetPassword(c *gin.Context) error {
 		updates[s.schema.column(s.schema.mustResolve(s.opts.LoginAttempts.AttemptsField, "login_attempts"))] = 0
 		updates[s.schema.column(s.schema.mustResolve(s.opts.LoginAttempts.LockUntilField, "login_locked_until"))] = nil
 	}
-	tokenHash := hashHighEntropyToken(s.opts.JWTSecret, token)
+	tokenHash := hashHighEntropyToken(s.resetTokenSecret(), token)
 	result := s.db.Model(user).
 		Where(s.schema.pkDBName+" = ?", s.schema.primaryKey(user)).
 		Where(s.schema.column(tokenField)+" = ?", tokenHash).

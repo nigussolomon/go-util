@@ -20,6 +20,7 @@ const (
 	RequestIDContextKey = "goaudit.request_id"
 
 	eventHTTPCompleted = "http.request.completed"
+	unmatchedRoute     = "unmatched"
 )
 
 // LoggerOptions configures the platform logger. Applications should normally
@@ -86,19 +87,23 @@ func LoggingMiddleware(logger *slog.Logger, options ...LoggingOptions) gin.Handl
 		c.Set(LoggerContextKey, requestLogger)
 
 		c.Next()
+		route := routeName(c)
 		if cfg.Telemetry != nil {
-			cfg.Telemetry.Observe(c.Request.Method, routeName(c), c.Writer.Status(), time.Since(start))
+			cfg.Telemetry.Observe(c.Request.Method, route, c.Writer.Status(), time.Since(start))
 		}
 
 		attrs := []any{
 			"method", c.Request.Method,
-			"route", routeName(c),
+			"route", route,
 			"status", c.Writer.Status(),
 			"status_class", StatusClass(c.Writer.Status()),
 			"duration_ms", time.Since(start).Milliseconds(),
 			"response_bytes", c.Writer.Size(),
 			"client_ip", c.ClientIP(),
 			"user_agent", c.GetHeader("User-Agent"),
+		}
+		if route == unmatchedRoute && c.Request != nil && c.Request.URL != nil {
+			attrs = append(attrs, "path", c.Request.URL.Path)
 		}
 		if cfg.UserID != nil {
 			if userID := cfg.UserID(c); userID != "" {
@@ -168,7 +173,7 @@ func routeName(c *gin.Context) string {
 	if route := c.FullPath(); route != "" {
 		return route
 	}
-	return c.Request.URL.Path
+	return unmatchedRoute
 }
 
 // LogError records an operational error with a stable event and optional

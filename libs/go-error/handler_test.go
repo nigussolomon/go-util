@@ -266,3 +266,63 @@ func TestHandlerDoesNotMisclassifySmallNumberStructAsDBError(t *testing.T) {
 		t.Fatalf("expected INTERNAL_ERROR, got %q", body.Code)
 	}
 }
+
+type pqErrorCode string
+
+type pqLikeError struct{ Code pqErrorCode }
+
+func (*pqLikeError) Error() string { return "pq: constraint violation" }
+
+type nonDBCodeError struct{ Code string }
+
+func (nonDBCodeError) Error() string { return "application error" }
+
+func TestHandlerClassifiesStringCodeSQLState(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   ErrorKey
+	}{
+		{
+			name:       "lib/pq duplicate key",
+			err:        &pqLikeError{Code: "23505"},
+			wantStatus: http.StatusUnprocessableEntity,
+			wantCode:   DBDuplicateEntry,
+		},
+		{
+			name:       "lib/pq foreign key violation",
+			err:        &pqLikeError{Code: "23503"},
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   DBQueryFailed,
+		},
+		{
+			name:       "lib/pq undefined table",
+			err:        fmt.Errorf("wrapped: %w", &pqLikeError{Code: "42P01"}),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   DBQueryFailed,
+		},
+		{
+			name:       "non-SQLSTATE 5-letter word stays internal",
+			err:        nonDBCodeError{Code: "ERROR"},
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   InternalError,
+		},
+		{
+			name:       "non-SQLSTATE arbitrary code stays internal",
+			err:        nonDBCodeError{Code: "NOT_FOUND"},
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   InternalError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := perform(t, Options{}, nil, func(c *gin.Context) { c.Error(tt.err) })
+			body := decodeBody(t, recorder)
+			if recorder.Code != tt.wantStatus || body.Code != string(tt.wantCode) {
+				t.Fatalf("status=%d code=%q, want status=%d code=%q", recorder.Code, body.Code, tt.wantStatus, tt.wantCode)
+			}
+		})
+	}
+}

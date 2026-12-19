@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func TestLoggingMiddlewareEmitsStructuredCompletion(t *testing.T) {
@@ -214,5 +217,129 @@ func TestRequestIDSanitized(t *testing.T) {
 	got := rec.Header().Get(RequestIDHeader)
 	if !requestIDRE.MatchString(got) || got == "bad\nid with spaces" {
 		t.Fatalf("malicious request id not replaced: %q", got)
+	}
+}
+
+func TestLoggingMiddlewareUsesBoundedRouteForUnmatchedTelemetry(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	reader := metric.NewManualReader()
+	provider := metric.NewMeterProvider(metric.WithReader(reader))
+	meter := provider.Meter("test")
+	requests, err := meter.Int64Counter("http.server.requests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	duration, err := meter.Float64Histogram("http.server.request.duration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tel := &Telemetry{provider: provider, requests: requests, duration: duration}
+	defer func() { _ = tel.Shutdown(context.Background()) }()
+
+	var output bytes.Buffer
+	logger := NewLogger(LoggerOptions{Format: "json", Output: &output})
+	router := gin.New()
+	router.Use(LoggingMiddleware(logger, LoggingOptions{Telemetry: tel}))
+
+	req := httptest.NewRequest(http.MethodGet, "/missing/random-id-12345", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+
+	var event map[string]any
+	if err := json.Unmarshal(output.Bytes(), &event); err != nil {
+		t.Fatalf("invalid structured log: %v", err)
+	}
+	if event["route"] != unmatchedRoute {
+		t.Fatalf("log route = %v, want %q", event["route"], unmatchedRoute)
+	}
+	if event["path"] != "/missing/random-id-12345" {
+		t.Fatalf("log path = %v, want raw path for debugging", event["path"])
+	}
+
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatalf("collect metrics: %v", err)
+	}
+	foundRoute := ""
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != "http.server.requests" {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			if !ok || len(sum.DataPoints) == 0 {
+				continue
+			}
+			if val, exists := sum.DataPoints[0].Attributes.Value("http.route"); exists {
+				foundRoute = val.AsString()
+			}
+		}
+	}
+	if foundRoute != unmatchedRoute {
+		t.Fatalf("http.route metric label = %q, want %q", foundRoute, unmatchedRoute)
+	}
+}
+
+func TestDefaultRedactionIncludesAuthRecoveryKeys(t *testing.T) {
+	r := newRedactor(nil)
+	samples := []string{
+		"totpSecret", "totp_secret",
+		"backupCode", "backup_codes", "backup-code",
+		"recoveryCode", "recovery_codes",
+		"verificationCode", "verification_code",
+		"resetToken", "reset_token",
+		"idToken", "id_token",
+		"passcode",
+	}
+	for _, key := range samples {
+		if !r.isRedacted(key) {
+			t.Errorf("expected key %q to be redacted", key)
+		}
+	}
+}
+
+func TestMiddlewareSkipsBodyBufferingForSafeMethods(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions} {
+		t.Run(method, func(t *testing.T) {
+			sink := &memorySink{}
+			router := gin.New()
+			router.Use(Middleware(sink))
+			var wrapped bool
+			router.Handle(method, "/safe", func(c *gin.Context) {
+				_, wrapped = c.Writer.(*responseCapture)
+				Observe(c, Mutation{Action: "read", Entity: "Safe", EntityID: "1"})
+				c.JSON(http.StatusOK, gin.H{"secret": "should-not-be-buffered"})
+			})
+
+			bodyText := `{"ignored":true}`
+			req := httptest.NewRequest(method, "/safe", strings.NewReader(bodyText))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if wrapped {
+				t.Fatalf("%s wrapped ResponseWriter with responseCapture", method)
+			}
+			// Request body must remain unread by middleware.
+			remaining, _ := io.ReadAll(req.Body)
+			if string(remaining) != bodyText {
+				t.Fatalf("%s request body was consumed by middleware: remaining=%q", method, string(remaining))
+			}
+			records := sink.all()
+			if len(records) != 1 {
+				t.Fatalf("%s records = %d, want 1", method, len(records))
+			}
+			if records[0].Details.Request.Body != nil {
+				t.Fatalf("%s request body captured: %#v", method, records[0].Details.Request.Body)
+			}
+			if records[0].Details.Response.Body != nil {
+				t.Fatalf("%s response body captured: %#v", method, records[0].Details.Response.Body)
+			}
+		})
 	}
 }

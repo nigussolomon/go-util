@@ -31,11 +31,11 @@ func (s *Service) sensitiveFields() map[string]bool {
 	// Always protect default security columns even when optional sub-configs are
 	// nil or leave custom column names empty.
 	defaultSensitive := []string{
-		"otp_code_hash", "otp_expires_at", "otp_attempts", "otp_last_sent_at", "otp_lock_until",
-		"password_reset_token_hash", "password_reset_expires_at", "password_reset_attempts",
-		"password_reset_lock_until", "password_reset_last_request_at",
-		"is_verified", "verified_at", "verification_code_hash", "verification_expires_at",
-		"verification_attempts", "verification_last_sent_at", "verification_lock_until",
+		"otp_code_hash", "otp_code_expires_at", "otp_request_attempts", "otp_last_sent_at", "otp_locked_until",
+		"password_reset_token_hash", "password_reset_token_expires_at", "password_reset_attempts",
+		"password_reset_locked_until", "password_reset_last_requested_at",
+		"is_verified", "verified_at", "verification_code_hash", "verification_code_expires_at",
+		"verification_attempts", "verification_last_sent_at", "verification_locked_until",
 		"login_attempts", "login_locked_until", "mfa_enabled",
 	}
 	for _, f := range defaultSensitive {
@@ -170,6 +170,10 @@ func (s *Service) userToMap(user any, fields []string) map[string]any {
 	return result
 }
 
+func escapeLikePattern(value string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
+}
+
 func (s *Service) ListUsers(c *gin.Context) (userListResult, error) {
 	opts := s.opts.UserManagement
 	page, limit := 1, 20
@@ -185,11 +189,12 @@ func (s *Service) ListUsers(c *gin.Context) (userListResult, error) {
 
 	query := s.db.Model(s.schema.newUser())
 	if search := c.Query("q"); search != "" {
+		escaped := escapeLikePattern(search)
 		conditions := []string{}
 		args := []any{}
 		for _, field := range s.identifierGoNames {
-			conditions = append(conditions, s.schema.column(field)+" LIKE ?")
-			args = append(args, "%"+search+"%")
+			conditions = append(conditions, s.schema.column(field)+` LIKE ? ESCAPE '\'`)
+			args = append(args, "%"+escaped+"%")
 		}
 		query = query.Where(strings.Join(conditions, " OR "), args...)
 	}
@@ -417,7 +422,7 @@ func (s *Service) UpdateMe(c *gin.Context) (map[string]any, error) {
 	if len(whitelist) == 0 {
 		return nil, goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil)
 	}
-	if err := s.applyFields(user, payload, whitelist, true); err != nil {
+	if err := s.applyFields(user, payload, whitelist, false); err != nil {
 		return nil, err
 	}
 	if err := s.dbWithContext(c).Save(user).Error; err != nil {

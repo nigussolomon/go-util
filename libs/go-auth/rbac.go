@@ -24,6 +24,17 @@ func (s *Service) ResolvePermissions(user *AuthUser) []string {
 	if user == nil {
 		return nil
 	}
+	links, err := s.loadUserRoleLinks(s.db, user.ID)
+	if err != nil {
+		links = nil
+	}
+	return s.resolvePermissionsWithLinks(user, links)
+}
+
+func (s *Service) resolvePermissionsWithLinks(user *AuthUser, links []UserRole) []string {
+	if user == nil {
+		return nil
+	}
 	seen := map[string]bool{}
 	result := []string{}
 	add := func(permissions []string) {
@@ -46,25 +57,25 @@ func (s *Service) ResolvePermissions(user *AuthUser) []string {
 		}
 	}
 
-	var links []UserRole
-	query := s.db.Model(&UserRole{}).Where("user_id = ?", fmt.Sprint(user.ID))
-	// UserRole is a library-owned struct whose relation field is unconditionally
-	// named "Role", so we always preload it. This avoids a 1+N SELECT where each link
-	// would otherwise issue a separate `SELECT * FROM roles` on every request.
-	query = query.Preload("Role")
-	if err := query.Find(&links).Error; err == nil {
-		for _, link := range links {
-			if link.Role != nil {
-				add(link.Role.Permissions)
-			} else {
-				var role Role
-				if err := s.db.First(&role, link.RoleID).Error; err == nil {
-					add(role.Permissions)
-				}
+	for _, link := range links {
+		if link.Role != nil {
+			add(link.Role.Permissions)
+		} else {
+			var role Role
+			if err := s.db.First(&role, link.RoleID).Error; err == nil {
+				add(role.Permissions)
 			}
 		}
 	}
 	return result
+}
+
+func (s *Service) loadUserRoleLinks(db *gorm.DB, userID any) ([]UserRole, error) {
+	var links []UserRole
+	if err := db.Preload("Role").Where("user_id = ?", fmt.Sprint(userID)).Find(&links).Error; err != nil {
+		return nil, err
+	}
+	return links, nil
 }
 
 func (s *Service) CreateRole(name string, permissions []string) (*Role, error) {
@@ -342,11 +353,14 @@ func hasAll(required, resolved []string, requireAll bool) bool {
 
 // userRoleTypes returns the normalized role types assigned to a user.
 func (s *Service) userRoleTypes(db *gorm.DB, user any) []RoleType {
-	id := fmt.Sprint(s.schema.primaryKey(user))
-	var links []UserRole
-	if err := db.Preload("Role").Where("user_id = ?", id).Find(&links).Error; err != nil {
+	links, err := s.loadUserRoleLinks(db, s.schema.primaryKey(user))
+	if err != nil {
 		return nil
 	}
+	return roleTypesFromLinks(links)
+}
+
+func roleTypesFromLinks(links []UserRole) []RoleType {
 	types := []RoleType{}
 	for _, link := range links {
 		if link.Role != nil {
@@ -358,6 +372,19 @@ func (s *Service) userRoleTypes(db *gorm.DB, user any) []RoleType {
 
 // portalAllowed checks the portal header against the configured role rules.
 func (s *Service) portalAllowed(c *gin.Context, user any) bool {
+	opts := s.opts.PortalAccess
+	if opts == nil || !opts.Enabled {
+		return true
+	}
+	links, err := s.loadUserRoleLinks(s.dbWithContext(c), s.schema.primaryKey(user))
+	if err != nil {
+		links = nil
+	}
+	return s.portalAllowedWithLinks(c, links)
+}
+
+// portalAllowedWithLinks checks the portal header against already-loaded role links.
+func (s *Service) portalAllowedWithLinks(c *gin.Context, links []UserRole) bool {
 	opts := s.opts.PortalAccess
 	if opts == nil || !opts.Enabled {
 		return true
@@ -377,7 +404,7 @@ func (s *Service) portalAllowed(c *gin.Context, user any) bool {
 	if !ok || len(allowed) == 0 {
 		return true
 	}
-	for _, actual := range s.userRoleTypes(s.dbWithContext(c), user) {
+	for _, actual := range roleTypesFromLinks(links) {
 		for _, expected := range allowed {
 			if actual == expected {
 				return true

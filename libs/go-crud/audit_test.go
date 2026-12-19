@@ -158,3 +158,51 @@ func TestAuditServicePruneAuditLogs(t *testing.T) {
 		t.Fatalf("no-op prune = %d, %v", n, err)
 	}
 }
+
+func TestMigrationIndexes(t *testing.T) {
+	db := testDB(t)
+	type indexListRow struct {
+		Name string `gorm:"column:name"`
+	}
+	type indexInfoRow struct {
+		Seqno int    `gorm:"column:seqno"`
+		Name  string `gorm:"column:name"`
+	}
+	indexColumns := func(table string) map[string][]string {
+		var indexes []indexListRow
+		if err := db.Raw("PRAGMA index_list('" + table + "')").Scan(&indexes).Error; err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]string{}
+		for _, idx := range indexes {
+			var cols []indexInfoRow
+			if err := db.Raw("PRAGMA index_info('" + idx.Name + "')").Scan(&cols).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, col := range cols {
+				out[idx.Name] = append(out[idx.Name], col.Name)
+			}
+		}
+		return out
+	}
+
+	auditIndexes := indexColumns("audit_logs")
+	hasEntity, hasAction := false, false
+	for _, cols := range auditIndexes {
+		if len(cols) == 1 && cols[0] == "entity" {
+			hasEntity = true
+		}
+		if len(cols) == 1 && cols[0] == "action" {
+			hasAction = true
+		}
+	}
+	if !hasEntity || !hasAction {
+		t.Fatalf("audit_logs missing entity/action indexes: %#v", auditIndexes)
+	}
+
+	approvalIndexes := indexColumns("approval_statuses")
+	cols, ok := approvalIndexes["idx_approval_entity_status"]
+	if !ok || len(cols) != 3 || cols[0] != "entity" || cols[1] != "entity_id" || cols[2] != "status" {
+		t.Fatalf("idx_approval_entity_status = %#v (all: %#v)", cols, approvalIndexes)
+	}
+}

@@ -44,14 +44,17 @@ func (s *Service) targetIsImpersonatable(user any, id, actorID any, portal strin
 	if err := s.db.Preload("Role").Where("user_id = ?", fmt.Sprint(id)).Find(&links).Error; err != nil {
 		return err
 	}
+	if len(links) == 0 {
+		return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+	}
 	for _, link := range links {
-		roleType := NormalizeRoleType(link.Role.Type)
-		if roleType == RoleTypeSystem {
+		if link.Role == nil {
 			return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 		}
-	}
-	if len(links) > 0 && !portalAllowsRoleType(portal, NormalizeRoleType(links[0].Role.Type)) {
-		return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+		roleType := NormalizeRoleType(link.Role.Type)
+		if roleType == RoleTypeSystem || !portalAllowsRoleType(portal, roleType) {
+			return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+		}
 	}
 	if _, err := s.activeImpersonation(fmt.Sprint(id)); err == nil {
 		return goerror.Keyed(http.StatusConflict, goerror.ValidationFailed, nil)
@@ -82,7 +85,7 @@ func (s *Service) handleStartImpersonation(c *gin.Context) {
 		input.Portal = "admin"
 	}
 	id := c.Param("userId")
-	target, err := s.userByID(id)
+	target, err := s.userByID(convertID(s.schema, id))
 	if err != nil {
 		abortError(c, err)
 		return
@@ -170,14 +173,25 @@ func (s *Service) handleStopImpersonation(c *gin.Context) {
 		abortError(c, err)
 		return
 	}
+	if record.RevokedAt != nil {
+		s.emitAudit(c, "impersonation.stop", false)
+		abortError(c, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
+		return
+	}
 	tokens, err := s.decryptTokens(record.EncryptedTokens)
 	if err != nil {
 		abortError(c, err)
 		return
 	}
 	now := time.Now().UTC()
-	if err := s.db.Model(&Impersonation{}).Where("id = ?", record.ID).Update("revoked_at", now).Error; err != nil {
-		abortError(c, err)
+	res := s.db.Model(&Impersonation{}).Where("id = ? AND revoked_at IS NULL", record.ID).Update("revoked_at", now)
+	if res.Error != nil {
+		abortError(c, res.Error)
+		return
+	}
+	if res.RowsAffected != 1 {
+		s.emitAudit(c, "impersonation.stop", false)
+		abortError(c, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil))
 		return
 	}
 	s.setSessionCookies(c, tokens)

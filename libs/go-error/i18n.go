@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -133,10 +132,17 @@ func NewI18n(opts Options) *I18n {
 		fallback = *opts.FallbackToDefault
 	}
 
+	supportedLangs := make([]string, 0, len(opts.SupportedLangs))
+	for _, lang := range opts.SupportedLangs {
+		if norm := strings.ToLower(strings.TrimSpace(lang)); norm != "" {
+			supportedLangs = append(supportedLangs, norm)
+		}
+	}
+
 	return &I18n{
 		messages:            messages,
 		defaultLang:         defaultLang,
-		supportedLangs:      slices.Clone(opts.SupportedLangs),
+		supportedLangs:      supportedLangs,
 		allowHeaderOverride: opts.AllowHeaderOverride,
 		fallbackToDefault:   fallback,
 	}
@@ -153,8 +159,14 @@ func copyStrings(src map[string]string) map[string]string {
 // Translate renders key for lang. Missing keys fall back to DefaultLang (when
 // enabled), then to the key string itself. Params replace {placeholders}.
 func (i *I18n) Translate(key ErrorKey, params map[string]any, lang string) string {
-	msg, ok := i.messages[lang][string(key)]
-	if !ok && i.fallbackToDefault && lang != i.defaultLang {
+	normLang := strings.ToLower(strings.TrimSpace(lang))
+	msg, ok := i.messages[normLang][string(key)]
+	if !ok {
+		if base, _, hasRegion := strings.Cut(normLang, "-"); hasRegion {
+			msg, ok = i.messages[base][string(key)]
+		}
+	}
+	if !ok && i.fallbackToDefault && normLang != i.defaultLang {
 		msg, ok = i.messages[i.defaultLang][string(key)]
 	}
 	if !ok {
@@ -204,14 +216,15 @@ func (i *I18n) match(candidate string) (string, bool) {
 		return "", false
 	}
 	for _, supported := range i.supportedLangs {
-		if strings.EqualFold(supported, candidate) {
+		if supported == candidate {
 			return supported, true
 		}
 	}
-	base := strings.SplitN(candidate, "-", 2)[0]
-	for _, supported := range i.supportedLangs {
-		if strings.EqualFold(supported, base) {
-			return supported, true
+	if base, _, hasRegion := strings.Cut(candidate, "-"); hasRegion {
+		for _, supported := range i.supportedLangs {
+			if supported == base {
+				return supported, true
+			}
 		}
 	}
 	return "", false

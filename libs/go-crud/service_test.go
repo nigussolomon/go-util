@@ -1,10 +1,12 @@
 package gocrud
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -301,5 +303,137 @@ func TestNormalizeCursorIDReturnsInt64(t *testing.T) {
 	// uuid strategy still yields a string.
 	if s, ok := normalizeCursorID("abc", CursorStrategy{Type: "uuid"}).(string); !ok || s != "abc" {
 		t.Fatalf("uuid strategy should keep string form, got %v", normalizeCursorID("abc", CursorStrategy{Type: "uuid"}))
+	}
+}
+
+func TestCreatePreservesRawRelationField(t *testing.T) {
+	type createPostNoAuthorDTO struct {
+		Title string `json:"title"`
+	}
+	db := testDB(t, &Post{}, &Author{})
+	if err := db.Create(&Author{ID: 1, Name: "Ada"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	raw := json.RawMessage(`{"title":"raw rel","authorId":1}`)
+
+	cases := []struct {
+		name      string
+		hook      Hook[Post]
+		wantTitle string
+	}{
+		{name: "nil BeforeCreate", hook: Hook[Post]{}, wantTitle: "raw rel"},
+		{name: "no-op BeforeCreate", hook: Hook[Post]{Handler: func(ctx *HookContext[Post]) error {
+			return nil
+		}}, wantTitle: "raw rel"},
+		{name: "mutating BeforeCreate", hook: Hook[Post]{Handler: func(ctx *HookContext[Post]) error {
+			p := ctx.Payload.(createPostNoAuthorDTO)
+			p.Title = "mutated"
+			ctx.Payload = p
+			return nil
+		}}, wantTitle: "mutated"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			service := New[Post, createPostNoAuthorDTO, UpdatePostDTO](db, Options[Post]{
+				Relations: []RelationConfig{{Property: "Author", Repo: db.Model(&Author{})}},
+				Hooks:     Hooks[Post]{BeforeCreate: tc.hook},
+			})
+			created, err := service.Create(testContext(), createPostNoAuthorDTO{Title: "raw rel"}, raw)
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			if created.Title != tc.wantTitle {
+				t.Fatalf("title = %q, want %q", created.Title, tc.wantTitle)
+			}
+			if created.Author == nil || created.Author.ID != 1 {
+				t.Fatalf("author relation lost: %#v", created.Author)
+			}
+		})
+	}
+}
+
+func TestNewCachesDTOFieldsAndCursorStrategy(t *testing.T) {
+	db := testDB(t, &Post{})
+	service := New[Post, CreatePostDTO, UpdatePostDTO](db, Options[Post]{
+		Relations: []RelationConfig{{Property: "Author", Repo: db.Model(&Author{})}},
+	})
+	if service.updateAllowedFields == nil || !service.updateAllowedFields["title"] || !service.updateAllowedFields["authorid"] {
+		t.Fatalf("unexpected cached allowed fields: %#v", service.updateAllowedFields)
+	}
+	if service.cursorStrat.Type != "integer" {
+		t.Fatalf("cached cursorStrat = %#v, want integer", service.cursorStrat)
+	}
+
+	mapService := New[Post, CreatePostDTO, map[string]any](db, Options[Post]{
+		CursorStrategy: &CursorStrategy{Type: "uuid", TimestampColumn: "created_at"},
+	})
+	if mapService.updateAllowedFields != nil {
+		t.Fatalf("expected nil allowed fields for non-struct U, got %#v", mapService.updateAllowedFields)
+	}
+	if mapService.cursorStrat.Type != "uuid" {
+		t.Fatalf("cached cursorStrat override = %#v, want uuid", mapService.cursorStrat)
+	}
+}
+
+func TestFindOneUpdateRemovePropagateContext(t *testing.T) {
+	db := testDB(t, &Post{})
+	type ctxKey struct{}
+	var seen []string
+	if err := db.Callback().Query().Before("gorm:query").Register("test:ctx_q", func(tx *gorm.DB) {
+		if v, ok := tx.Statement.Context.Value(ctxKey{}).(string); ok {
+			seen = append(seen, "q:"+v)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Update().Before("gorm:update").Register("test:ctx_u", func(tx *gorm.DB) {
+		if v, ok := tx.Statement.Context.Value(ctxKey{}).(string); ok {
+			seen = append(seen, "u:"+v)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Delete().Before("gorm:delete").Register("test:ctx_d", func(tx *gorm.DB) {
+		if v, ok := tx.Statement.Context.Value(ctxKey{}).(string); ok {
+			seen = append(seen, "d:"+v)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	service := New[Post, CreatePostDTO, UpdatePostDTO](db, Options[Post]{})
+	created, err := service.Create(testContext(), CreatePostDTO{Title: "ctx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	makeCtx := func(val string) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Request = req.WithContext(context.WithValue(req.Context(), ctxKey{}, val))
+		return c
+	}
+
+	if _, err := service.FindOne(makeCtx("find"), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Update(makeCtx("upd"), created.ID, UpdatePostDTO{Title: "ctx2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Remove(makeCtx("rm"), created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]bool{"q:find": false, "u:upd": false, "d:rm": false}
+	for _, entry := range seen {
+		if _, ok := want[entry]; ok {
+			want[entry] = true
+		}
+	}
+	for k, ok := range want {
+		if !ok {
+			t.Fatalf("context value %s not propagated (seen=%v)", k, seen)
+		}
 	}
 }

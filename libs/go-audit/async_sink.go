@@ -110,6 +110,7 @@ func (a *AsyncSink) loop() {
 			if rec := recover(); rec != nil {
 				a.logger.Error("goaudit: panic in async sink flush", "panic", rec)
 			}
+			clear(batch)
 			batch = batch[:0]
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), a.opts.WriteTimeout)

@@ -89,17 +89,17 @@ type OnboardingAttempt struct {
 func (OnboardingAttempt) TableName() string { return "onboarding_attempts" }
 
 // Session is a library-owned auth session used only in multi-session mode. Each
-// session owns an access nonce and a refresh nonce (both stored bcrypt-hashed),
-// letting a user hold several concurrent sessions. Single-session mode keeps the
-// nonce hashes on the consumer user row (see tokens.go) and does not use this
-// table.
+// session owns an access nonce and a refresh nonce (stored as keyed HMAC-SHA256
+// digests; legacy bcrypt hashes remain accepted on verify), letting a user hold
+// several concurrent sessions. Single-session mode keeps the nonce hashes on the
+// consumer user row (see tokens.go) and does not use this table.
 type Session struct {
 	ID          uint       `gorm:"primaryKey" json:"id"`
 	UserID      string     `gorm:"index" json:"userId"`
 	AccessHash  string     `json:"-"`
 	RefreshHash string     `json:"-"`
-	ExpiresAt   time.Time  `json:"expiresAt"`
-	RevokedAt   *time.Time `json:"-"`
+	ExpiresAt   time.Time  `gorm:"index" json:"expiresAt"`
+	RevokedAt   *time.Time `gorm:"index" json:"-"`
 	LastUsedAt  *time.Time `json:"-"`
 	CreatedAt   time.Time  `json:"createdAt"`
 }

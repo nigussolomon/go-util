@@ -63,6 +63,24 @@ func TestMessagesDeepMerge(t *testing.T) {
 	}
 }
 
+func TestTranslateNormalizesCaseAndRegionFallback(t *testing.T) {
+	i18n := NewI18n(Options{
+		DefaultLang:       "fr",
+		SupportedLangs:    []string{"FR", "en-US"},
+		FallbackToDefault: BoolPtr(false),
+		Messages: map[string]map[string]string{
+			"fr": {string(NotFound): "Introuvable"},
+		},
+	})
+
+	if got := i18n.Translate(NotFound, nil, "FR"); got != "Introuvable" {
+		t.Fatalf("Translate(FR) = %q, want %q", got, "Introuvable")
+	}
+	if got := i18n.Translate(NotFound, nil, "en-us"); got != "The requested resource was not found" {
+		t.Fatalf("Translate(en-us) = %q, want English base fallback", got)
+	}
+}
+
 func TestResolveLang(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -120,6 +138,24 @@ func TestResolveLang(t *testing.T) {
 			opts:     Options{SupportedLangs: []string{"en", "am"}},
 			headers:  map[string]string{"Accept-Language": "fr;q=NaN, am;q=0.8, en;q=Inf"},
 			expected: "en",
+		},
+		{
+			name:     "mixed-case SupportedLangs normalized for exact match",
+			opts:     Options{SupportedLangs: []string{"FR", "en-US"}},
+			headers:  map[string]string{"Accept-Language": "en-US"},
+			expected: "en-us",
+		},
+		{
+			name:     "mixed-case SupportedLangs normalized for region fallback",
+			opts:     Options{SupportedLangs: []string{"FR", "en-US"}},
+			headers:  map[string]string{"Accept-Language": "fr-CA"},
+			expected: "fr",
+		},
+		{
+			name:     "mixed-case SupportedLangs with x-lang override",
+			opts:     Options{SupportedLangs: []string{"FR", "en-US"}, AllowHeaderOverride: true},
+			headers:  map[string]string{"x-lang": "FR"},
+			expected: "fr",
 		},
 	}
 

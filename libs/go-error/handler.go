@@ -183,6 +183,11 @@ func walkSQLDriverInfo(err error) (string, uint16, bool) {
 		value = value.Elem()
 	}
 	if value.Kind() == reflect.Struct {
+		if code := value.FieldByName("Code"); code.IsValid() && code.Kind() == reflect.String && code.CanInterface() {
+			if state := code.String(); isSQLState(state) {
+				return state, 0, true
+			}
+		}
 		if number := value.FieldByName("Number"); number.IsValid() {
 			switch number.Kind() {
 			case reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uint:
@@ -208,4 +213,24 @@ func walkSQLDriverInfo(err error) (string, uint16, bool) {
 		return "", 0, false
 	}
 	return walkSQLDriverInfo(errors.Unwrap(err))
+}
+
+// isSQLState reports whether code looks like a 5-character ISO/PostgreSQL
+// SQLSTATE code ([0-9A-Z]{5} containing at least one digit).
+func isSQLState(code string) bool {
+	if len(code) != 5 {
+		return false
+	}
+	hasDigit := false
+	for i := 0; i < len(code); i++ {
+		ch := code[i]
+		switch {
+		case ch >= '0' && ch <= '9':
+			hasDigit = true
+		case ch >= 'A' && ch <= 'Z':
+		default:
+			return false
+		}
+	}
+	return hasDigit
 }

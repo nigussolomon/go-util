@@ -321,3 +321,24 @@ func TestFindOneTransactionalHookRollsBack(t *testing.T) {
 		t.Fatalf("transaction did not roll back: title = %q", p.Title)
 	}
 }
+
+func TestFindMineScopesForBypassUserWhenEnforcementDisabled(t *testing.T) {
+	service, _ := seedPosts(t, Options[Post]{
+		UserOwnershipField:   "authorId",
+		EnforceOwnership:     false,
+		SuperAdminPermission: "admin.access",
+	})
+
+	result, err := service.FindMine(userContext(1, "admin.access"), "1", ListQuery{Page: 1, Limit: 10, IncludeTotal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Data) != 2 || result.Meta.Total != 2 {
+		t.Fatalf("bypass user on /mine got %d rows (total %d), want 2", len(result.Data), result.Meta.Total)
+	}
+	for _, post := range result.Data {
+		if post.AuthorID != 1 {
+			t.Fatalf("foreign record leaked on /mine for bypass user: %#v", post)
+		}
+	}
+}

@@ -2,11 +2,13 @@ package goauth
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -14,10 +16,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// TokenClaims is the JWT payload. Nonce is stored bcrypt-hashed either on the user
-// row (single-session) or on a Session row (multi-session), enabling token
-// rotation and logout invalidation. Sid is set only in multi-session mode and
-// identifies the owning Session row.
+// TokenClaims is the JWT payload. Nonce is stored as a keyed HMAC-SHA256 digest
+// (legacy bcrypt hashes remain accepted on verify) either on the user row
+// (single-session) or on a Session row (multi-session), enabling token rotation
+// and logout invalidation. Sid is set only in multi-session mode and identifies
+// the owning Session row.
 type TokenClaims struct {
 	UserID              string           `json:"uid"`
 	Type                string           `json:"typ"` // "access" | "refresh" | "onboarding"
@@ -58,14 +61,8 @@ func (s *Service) issueTokens(user any) (Tokens, error) {
 		return Tokens{}, err
 	}
 
-	accessHash, err := hashNonce(accessNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
-	refreshHash, err := hashNonce(refreshNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
+	accessHash := s.hashNonce(accessNonce)
+	refreshHash := s.hashNonce(refreshNonce)
 	if err := s.schema.setString(user, s.accessGoName, accessHash); err != nil {
 		return Tokens{}, err
 	}
@@ -133,14 +130,8 @@ func (s *Service) issueSessionTokens(user any) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, err
 	}
-	accessHash, err := hashNonce(accessNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
-	refreshHash, err := hashNonce(refreshNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
+	accessHash := s.hashNonce(accessNonce)
+	refreshHash := s.hashNonce(refreshNonce)
 
 	now := time.Now().UTC()
 	session := &Session{
@@ -195,16 +186,18 @@ func (s *Service) enforceSessionLimit(userID string) error {
 	if count <= int64(max) {
 		return nil
 	}
-	var excess []Session
-	if err := s.db.Where("user_id = ? AND revoked_at IS NULL", userID).
-		Order("id ASC").Limit(int(count - int64(max))).Find(&excess).Error; err != nil {
+	var excessIDs []uint
+	if err := s.db.Model(&Session{}).
+		Where("user_id = ? AND revoked_at IS NULL", userID).
+		Order("id ASC").Limit(int(count-int64(max))).
+		Pluck("id", &excessIDs).Error; err != nil {
 		return err
 	}
-	now := time.Now().UTC()
-	for _, session := range excess {
-		_ = s.db.Model(&Session{}).Where("id = ?", session.ID).Update("revoked_at", &now).Error
+	if len(excessIDs) == 0 {
+		return nil
 	}
-	return nil
+	now := time.Now().UTC()
+	return s.db.Model(&Session{}).Where("id IN ?", excessIDs).Update("revoked_at", &now).Error
 }
 
 // validateToken verifies the signature, type, expiry, and the nonce stored on
@@ -242,7 +235,7 @@ func (s *Service) validateToken(raw, expectedType string) (*TokenClaims, any, er
 	if storedHash == "" {
 		return nil, nil, errInvalidToken
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(claims.Nonce)); err != nil {
+	if !s.nonceMatches(storedHash, claims.Nonce) {
 		return nil, nil, errInvalidToken
 	}
 	return claims, user, nil
@@ -271,7 +264,7 @@ func (s *Service) validateSessionToken(claims *TokenClaims, expectedType string)
 	if hash == "" {
 		return nil, nil, errInvalidToken
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(claims.Nonce)); err != nil {
+	if !s.nonceMatches(hash, claims.Nonce) {
 		return nil, nil, errInvalidToken
 	}
 
@@ -310,7 +303,7 @@ func (s *Service) rotateSession(claims *TokenClaims) (Tokens, error) {
 	}
 	// Re-verify the presented nonce against the hash we are about to swap. This
 	// makes the operation safe even if the caller's validation happened earlier.
-	if err := bcrypt.CompareHashAndPassword([]byte(session.RefreshHash), []byte(claims.Nonce)); err != nil {
+	if !s.nonceMatches(session.RefreshHash, claims.Nonce) {
 		return Tokens{}, errInvalidToken
 	}
 
@@ -322,14 +315,8 @@ func (s *Service) rotateSession(claims *TokenClaims) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, err
 	}
-	accessHash, err := hashNonce(accessNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
-	refreshHash, err := hashNonce(refreshNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
+	accessHash := s.hashNonce(accessNonce)
+	refreshHash := s.hashNonce(refreshNonce)
 
 	now := time.Now().UTC()
 	result := s.db.Model(&Session{}).
@@ -369,14 +356,8 @@ func (s *Service) rotateSingleSession(claims *TokenClaims, user any) (Tokens, er
 	if err != nil {
 		return Tokens{}, err
 	}
-	accessHash, err := hashNonce(accessNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
-	refreshHash, err := hashNonce(refreshNonce)
-	if err != nil {
-		return Tokens{}, err
-	}
+	accessHash := s.hashNonce(accessNonce)
+	refreshHash := s.hashNonce(refreshNonce)
 	tokens, err := s.signTokens(claims.UserID, accessNonce, refreshNonce, "")
 	if err != nil {
 		return Tokens{}, err
@@ -480,12 +461,19 @@ func randomNonce() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(bytes), nil
 }
 
-func hashNonce(nonce string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(nonce), bcrypt.MinCost)
-	if err != nil {
-		return "", err
+func (s *Service) hashNonce(nonce string) string {
+	return hashHighEntropyToken("goauth:nonce:"+s.opts.JWTSecret, nonce)
+}
+
+func (s *Service) nonceMatches(storedHash, nonce string) bool {
+	if storedHash == "" {
+		return false
 	}
-	return string(hash), nil
+	if strings.HasPrefix(storedHash, "$2a$") || strings.HasPrefix(storedHash, "$2b$") || strings.HasPrefix(storedHash, "$2y$") {
+		return bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(nonce)) == nil
+	}
+	expected := s.hashNonce(nonce)
+	return subtle.ConstantTimeCompare([]byte(storedHash), []byte(expected)) == 1
 }
 
 func hashPassword(password string) (string, error) {

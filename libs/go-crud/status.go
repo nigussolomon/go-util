@@ -162,6 +162,40 @@ func (s *Service[E, C, U]) checkTransition(from, to string, user *OwnershipUser)
 	return nil
 }
 
+func (s *Service[E, C, U]) hasStatusTransitionCallbacks() bool {
+	if s.opts.StatusPipeline == nil {
+		return false
+	}
+	if s.opts.StatusPipeline.OnTransition != nil {
+		return true
+	}
+	for _, edge := range s.opts.StatusPipeline.Transitions {
+		if edge.Action != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service[E, C, U]) runStatusTransitionCallbacks(id any, entity *E, from, to string, user *OwnershipUser) error {
+	if s.opts.StatusPipeline == nil || from == to || to == "" {
+		return nil
+	}
+	edge, _ := s.edgeFor(from, to)
+	tctx := &TransitionContext{ID: id, Entity: entity, From: from, To: to, User: user}
+	if edge.Action != nil {
+		if err := edge.Action(tctx); err != nil {
+			return err
+		}
+	}
+	if s.opts.StatusPipeline.OnTransition != nil {
+		if err := s.opts.StatusPipeline.OnTransition(tctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ChangeStatus applies a declared transition and runs its side effects.
 func (s *Service[E, C, U]) ChangeStatus(c *gin.Context, id any, status string) (E, error) {
 	var zero E
@@ -188,19 +222,7 @@ func (s *Service[E, C, U]) ChangeStatus(c *gin.Context, id any, status string) (
 			return err
 		}
 
-		edge, _ := s.edgeFor(from, status)
-		tctx := &TransitionContext{ID: id, Entity: &entity, From: from, To: status, User: user}
-		if edge.Action != nil {
-			if err := edge.Action(tctx); err != nil {
-				return err
-			}
-		}
-		if s.opts.StatusPipeline.OnTransition != nil {
-			if err := s.opts.StatusPipeline.OnTransition(tctx); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.runStatusTransitionCallbacks(id, &entity, from, status, user)
 	})
 	if err != nil {
 		return zero, err

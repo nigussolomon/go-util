@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +20,9 @@ import (
 const (
 	prometheusRequests = "http_server_requests_total"
 	prometheusDuration = "http_server_request_duration_seconds"
+
+	maxPrometheusResponseBytes = 4 << 20 // 4 MiB
+	maxPrometheusConcurrency   = 6
 )
 
 type MetricsSnapshot struct {
@@ -88,14 +93,117 @@ func (p *PrometheusClient) Snapshot(ctx context.Context, window time.Duration) (
 	if err != nil {
 		return MetricsSnapshot{}, err
 	}
-	total, err := p.scalar(ctx, fmt.Sprintf("sum(increase(%s[%s]))", prometheusRequests, windowText))
+	var (
+		total        float64
+		statusValues []prometheusSample
+		latency      LatencySnapshot
+		routeTotals  []prometheusSample
+		routeErrors  []prometheusSample
+		routeP50     map[string]float64
+		routeP95     map[string]float64
+		routeP99     map[string]float64
+		series       []MetricsPoint
+	)
+
+	err = runParallel(ctx, maxPrometheusConcurrency,
+		func(qCtx context.Context) error {
+			val, qErr := p.scalar(qCtx, fmt.Sprintf("sum(increase(%s[%s]))", prometheusRequests, windowText))
+			if qErr == nil {
+				total = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.vector(qCtx, fmt.Sprintf("sum by (http_response_status_class)(increase(%s[%s]))", prometheusRequests, windowText))
+			if qErr == nil {
+				statusValues = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.scalar(qCtx, fmt.Sprintf(
+				"histogram_quantile(0.5, sum by (le)(rate(%s_bucket[%s]))) * 1000",
+				prometheusDuration, windowText,
+			))
+			if qErr == nil {
+				latency.P50Ms = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.scalar(qCtx, fmt.Sprintf(
+				"histogram_quantile(0.95, sum by (le)(rate(%s_bucket[%s]))) * 1000",
+				prometheusDuration, windowText,
+			))
+			if qErr == nil {
+				latency.P95Ms = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.scalar(qCtx, fmt.Sprintf(
+				"histogram_quantile(0.99, sum by (le)(rate(%s_bucket[%s]))) * 1000",
+				prometheusDuration, windowText,
+			))
+			if qErr == nil {
+				latency.P99Ms = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			// Best-effort optional gauge; missing _max metric does not fail the snapshot.
+			if maxVal, qErr := p.scalar(qCtx, fmt.Sprintf("max(%s_max)", prometheusDuration)); qErr == nil {
+				latency.MaxMs = maxVal * 1000
+			}
+			return nil
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.vector(qCtx, fmt.Sprintf("topk(20, sum by (http_request_method, http_route)(increase(%s[%s])))", prometheusRequests, windowText))
+			if qErr == nil {
+				routeTotals = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.vector(qCtx, fmt.Sprintf("sum by (http_request_method, http_route)(increase(%s{http_response_status_class=~\"4xx|5xx\"}[%s]))", prometheusRequests, windowText))
+			if qErr == nil {
+				routeErrors = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.routeQuantiles(qCtx, "0.5", windowText)
+			if qErr == nil {
+				routeP50 = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.routeQuantiles(qCtx, "0.95", windowText)
+			if qErr == nil {
+				routeP95 = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.routeQuantiles(qCtx, "0.99", windowText)
+			if qErr == nil {
+				routeP99 = val
+			}
+			return qErr
+		},
+		func(qCtx context.Context) error {
+			val, qErr := p.series(qCtx, window)
+			if qErr == nil {
+				series = val
+			}
+			return qErr
+		},
+	)
 	if err != nil {
 		return MetricsSnapshot{}, err
 	}
-	statusValues, err := p.vector(ctx, fmt.Sprintf("sum by (http_response_status_class)(increase(%s[%s]))", prometheusRequests, windowText))
-	if err != nil {
-		return MetricsSnapshot{}, err
-	}
+
 	status := StatusSnapshot{}
 	for _, sample := range statusValues {
 		switch sample.metric["http_response_status_class"] {
@@ -111,37 +219,8 @@ func (p *PrometheusClient) Snapshot(ctx context.Context, window time.Duration) (
 			status.Informational += int64(sample.value)
 		}
 	}
-	latency := LatencySnapshot{}
-	for _, quantile := range []struct {
-		name string
-		dst  *float64
-	}{
-		{"0.5", &latency.P50Ms},
-		{"0.95", &latency.P95Ms},
-		{"0.99", &latency.P99Ms},
-	} {
-		value, queryErr := p.scalar(ctx, fmt.Sprintf(
-			"histogram_quantile(%s, sum by (le)(rate(%s_bucket[%s]))) * 1000",
-			quantile.name, prometheusDuration, windowText,
-		))
-		if queryErr != nil {
-			return MetricsSnapshot{}, queryErr
-		}
-		*quantile.dst = value
-	}
-	max, err := p.scalar(ctx, fmt.Sprintf("max(%s_max)", prometheusDuration))
-	if err == nil {
-		latency.MaxMs = max * 1000
-	}
 
-	routes, err := p.routes(ctx, windowText)
-	if err != nil {
-		return MetricsSnapshot{}, err
-	}
-	series, err := p.series(ctx, window)
-	if err != nil {
-		return MetricsSnapshot{}, err
-	}
+	routes := buildRouteSnapshots(routeTotals, routeErrors, routeP50, routeP95, routeP99)
 	return MetricsSnapshot{
 		WindowMinutes: int(window / time.Minute),
 		GeneratedAt:   time.Now().UTC(),
@@ -153,32 +232,53 @@ func (p *PrometheusClient) Snapshot(ctx context.Context, window time.Duration) (
 	}, nil
 }
 
+func runParallel(ctx context.Context, limit int, tasks ...func(context.Context) error) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	if limit <= 0 || limit > len(tasks) {
+		limit = len(tasks)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	sem := make(chan struct{}, limit)
+	var (
+		wg       sync.WaitGroup
+		errOnce  sync.Once
+		firstErr error
+	)
+	for _, task := range tasks {
+		wg.Add(1)
+		go func(fn func(context.Context) error) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-runCtx.Done():
+				errOnce.Do(func() {
+					firstErr = runCtx.Err()
+				})
+				return
+			}
+			if err := fn(runCtx); err != nil {
+				errOnce.Do(func() {
+					firstErr = err
+					cancel()
+				})
+			}
+		}(task)
+	}
+	wg.Wait()
+	return firstErr
+}
+
 type prometheusSample struct {
 	metric map[string]string
 	value  float64
 }
 
-func (p *PrometheusClient) routes(ctx context.Context, window string) ([]RouteSnapshot, error) {
-	totals, err := p.vector(ctx, fmt.Sprintf("topk(20, sum by (http_request_method, http_route)(increase(%s[%s])))", prometheusRequests, window))
-	if err != nil {
-		return nil, err
-	}
-	errors, err := p.vector(ctx, fmt.Sprintf("sum by (http_request_method, http_route)(increase(%s{http_response_status_class=~\"4xx|5xx\"}[%s]))", prometheusRequests, window))
-	if err != nil {
-		return nil, err
-	}
-	p50, err := p.routeQuantiles(ctx, "0.5", window)
-	if err != nil {
-		return nil, err
-	}
-	p95, err := p.routeQuantiles(ctx, "0.95", window)
-	if err != nil {
-		return nil, err
-	}
-	p99, err := p.routeQuantiles(ctx, "0.99", window)
-	if err != nil {
-		return nil, err
-	}
+func buildRouteSnapshots(totals, errors []prometheusSample, p50, p95, p99 map[string]float64) []RouteSnapshot {
 	errorMap := sampleMap(errors)
 	result := make([]RouteSnapshot, 0, len(totals))
 	for _, sample := range totals {
@@ -192,7 +292,7 @@ func (p *PrometheusClient) routes(ctx context.Context, window string) ([]RouteSn
 			P99Ms:     p99[key] * 1000,
 		})
 	}
-	return result, nil
+	return result
 }
 
 func (p *PrometheusClient) routeQuantiles(ctx context.Context, quantile, window string) (map[string]float64, error) {
@@ -307,7 +407,7 @@ type prometheusResult struct {
 	Values [][]any           `json:"values"`
 }
 
-func (p *PrometheusClient) do(ctx context.Context, path string, params url.Values, target any) error {
+func (p *PrometheusClient) do(ctx context.Context, path string, params url.Values, target *prometheusResponse) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+path+"?"+params.Encode(), nil)
 	if err != nil {
 		return err
@@ -320,14 +420,18 @@ func (p *PrometheusClient) do(ctx context.Context, path string, params url.Value
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("prometheus: HTTP %s", response.Status)
 	}
-	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxPrometheusResponseBytes+1))
+	if err != nil {
 		return err
 	}
-	var parsed prometheusResponse
-	data, _ := json.Marshal(target)
-	_ = json.Unmarshal(data, &parsed)
-	if parsed.Status == "error" {
-		return fmt.Errorf("prometheus: %s", parsed.Error)
+	if len(body) > maxPrometheusResponseBytes {
+		return fmt.Errorf("prometheus: response exceeds %d bytes", maxPrometheusResponseBytes)
+	}
+	if err := json.Unmarshal(body, target); err != nil {
+		return err
+	}
+	if target.Status == "error" {
+		return fmt.Errorf("prometheus: %s", target.Error)
 	}
 	return nil
 }

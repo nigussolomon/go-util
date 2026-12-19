@@ -314,6 +314,14 @@ func (s *Service) handleMe(c *gin.Context) {
 // @Router       /auth/me/permissions [get]
 func (s *Service) handleMePermissions(c *gin.Context) {
 	user := CurrentUser(c)
+	if user == nil {
+		abortError(c, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
+		return
+	}
+	if user.Permissions != nil {
+		respond(c, http.StatusOK, "Permissions fetched successfully", user.Permissions)
+		return
+	}
 	respond(c, http.StatusOK, "Permissions fetched successfully", s.ResolvePermissions(user))
 }
 

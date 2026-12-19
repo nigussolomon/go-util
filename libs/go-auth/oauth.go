@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,9 +12,12 @@ import (
 )
 
 const (
-	oauthStateCookie = "gopipe_oauth_state"
-	oauthStateTTL    = 600
+	oauthStateCookie      = "gopipe_oauth_state"
+	oauthStateTTL         = 600
+	maxOAuthResponseBytes = 1 << 20
 )
+
+var oauthHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
 // GoogleOptions configures Google OIDC sign-in. Empty credentials disable the
 // provider, so generated projects can ship with placeholders.
@@ -100,7 +104,7 @@ func (s *Service) exchangeGoogleCode(ctx context.Context, code string) (string, 
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response, err := http.DefaultClient.Do(req)
+	response, err := oauthHTTPClient.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +113,7 @@ func (s *Service) exchangeGoogleCode(ctx context.Context, code string) (string, 
 		return "", fmt.Errorf("goauth: google token exchange returned %d", response.StatusCode)
 	}
 	var result googleTokenResponse
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxOAuthResponseBytes)).Decode(&result); err != nil {
 		return "", err
 	}
 	if result.AccessToken == "" {
@@ -125,7 +129,7 @@ func (s *Service) googleUser(ctx context.Context, accessToken string) (googleUse
 		return googleUserInfo{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
-	response, err := http.DefaultClient.Do(req)
+	response, err := oauthHTTPClient.Do(req)
 	if err != nil {
 		return googleUserInfo{}, err
 	}
@@ -134,7 +138,7 @@ func (s *Service) googleUser(ctx context.Context, accessToken string) (googleUse
 		return googleUserInfo{}, fmt.Errorf("goauth: google userinfo returned %d", response.StatusCode)
 	}
 	var info googleUserInfo
-	if err := json.NewDecoder(response.Body).Decode(&info); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxOAuthResponseBytes)).Decode(&info); err != nil {
 		return googleUserInfo{}, err
 	}
 	return info, nil
@@ -163,8 +167,20 @@ func (s *Service) linkOAuthUser(info googleUserInfo) (any, error) {
 		if name, ok := s.schema.resolve("Name"); ok {
 			_ = s.schema.setString(user, name, info.Name)
 		}
-		_ = s.schema.setBool(user, "is_verified", true)
-		_ = s.schema.setBool(user, "is_active", true)
+		verifiedField := "is_verified"
+		if s.opts.Verification != nil && s.opts.Verification.VerifiedField != "" {
+			verifiedField = s.opts.Verification.VerifiedField
+		}
+		if resolved, ok := s.schema.resolve(verifiedField); ok {
+			_ = s.schema.setBool(user, resolved, true)
+		}
+		activeField := "is_active"
+		if s.opts.UserManagement != nil && s.opts.UserManagement.ActiveField != "" {
+			activeField = s.opts.UserManagement.ActiveField
+		}
+		if resolved, ok := s.schema.resolve(activeField); ok {
+			_ = s.schema.setBool(user, resolved, true)
+		}
 		if err := s.db.Create(user).Error; err != nil {
 			return nil, err
 		}

@@ -76,6 +76,9 @@ func DetectCursorStrategy(db *gorm.DB, model any) CursorStrategy {
 }
 
 func (s *Service[E, C, U]) cursorStrategy() CursorStrategy {
+	if s.cursorStrat.Type != "" {
+		return s.cursorStrat
+	}
 	if s.opts.CursorStrategy != nil {
 		return *s.opts.CursorStrategy
 	}

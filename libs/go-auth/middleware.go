@@ -71,13 +71,15 @@ func (s *Service) JWTMiddleware() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		if impersonated, ok := s.impersonationAuth(raw); ok {
-			if !s.allowImpersonated(c, impersonated) {
+		if s.impersonationEnabled() {
+			if impersonated, ok := s.impersonationAuth(raw); ok {
+				if !s.allowImpersonated(c, impersonated) {
+					return
+				}
+				SetCurrentUser(c, impersonated)
+				c.Next()
 				return
 			}
-			SetCurrentUser(c, impersonated)
-			c.Next()
-			return
 		}
 		claims, user, err := s.validateToken(raw, "access")
 		if err != nil {
@@ -91,12 +93,13 @@ func (s *Service) JWTMiddleware() gin.HandlerFunc {
 			SessionID:  claims.Sid,
 			Raw:        user,
 		}
-		if !s.portalAllowed(c, user) {
+		links, _ := s.loadUserRoleLinks(s.dbWithContext(c), authUser.ID)
+		if !s.portalAllowedWithLinks(c, links) {
 			c.Error(goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil))
 			c.Abort()
 			return
 		}
-		authUser.Permissions = s.ResolvePermissions(authUser)
+		authUser.Permissions = s.resolvePermissionsWithLinks(authUser, links)
 		SetCurrentUser(c, authUser)
 		c.Next()
 	}

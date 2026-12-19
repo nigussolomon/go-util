@@ -154,6 +154,9 @@ func (s *Service) signImpersonationTokens(target any, actorID, portal, recordID 
 
 // impersonationAuth resolves an impersonation token into a read-only AuthUser.
 func (s *Service) impersonationAuth(raw string) (*AuthUser, bool) {
+	if !s.impersonationEnabled() {
+		return nil, false
+	}
 	claims, err := s.parseToken(raw, "access")
 	if err != nil || claims.Act == "" || claims.Portal == "" {
 		return nil, false
@@ -164,11 +167,15 @@ func (s *Service) impersonationAuth(raw string) (*AuthUser, bool) {
 	var record Impersonation
 	if err := s.db.First(&record, claims.Sid).Error; err != nil ||
 		record.RevokedAt != nil || record.ActorID != claims.Act ||
+		record.TargetID != claims.UserID ||
 		record.Portal != claims.Portal || time.Now().After(record.ExpiresAt) {
 		return nil, false
 	}
 	user := s.schema.newUser()
-	if err := s.db.First(user, s.schema.pkDBName+" = ?", claims.UserID).Error; err != nil {
+	if err := s.db.First(user, s.schema.pkDBName+" = ?", convertID(s.schema, claims.UserID)).Error; err != nil {
+		return nil, false
+	}
+	if !s.isActive(user) {
 		return nil, false
 	}
 	auth := &AuthUser{

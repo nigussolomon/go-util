@@ -21,8 +21,8 @@ import (
 type AuditLog struct {
 	ID        string          `gorm:"primaryKey;size:36" json:"id"`
 	TenantID  string          `json:"tenantId,omitempty"`
-	Action    string          `json:"action"`
-	Entity    string          `json:"entity"`
+	Action    string          `gorm:"index" json:"action"`
+	Entity    string          `gorm:"index" json:"entity"`
 	EntityID  string          `json:"entityId,omitempty"`
 	UserID    string          `gorm:"index" json:"userId,omitempty"`
 	Metadata  map[string]any  `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`

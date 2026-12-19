@@ -1,6 +1,7 @@
 package gocrud
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,11 +48,13 @@ func normalizeListQuery(q *ListQuery) {
 
 // Service is a typed CRUD engine for one GORM entity.
 type Service[E any, C any, U any] struct {
-	db       *gorm.DB
-	opts     Options[E]
-	pkDBName string
-	pkGoName string
-	events   *EventBus
+	db                  *gorm.DB
+	opts                Options[E]
+	pkDBName            string
+	pkGoName            string
+	events              *EventBus
+	updateAllowedFields map[string]bool
+	cursorStrat         CursorStrategy
 
 	// display names, populated from RouteOptions (see SetDisplayNames). They
 	// drive success messages and audit labels and the standalone handlers.
@@ -68,6 +71,12 @@ func New[E any, C any, U any](db *gorm.DB, opts Options[E]) *Service[E, C, U] {
 	}
 	service := &Service[E, C, U]{db: db, opts: opts, events: NewEventBus()}
 	service.detectPrimaryKey()
+	service.updateAllowedFields = buildAllowedDTOFields[U](opts.Relations)
+	if opts.CursorStrategy != nil {
+		service.cursorStrat = *opts.CursorStrategy
+	} else {
+		service.cursorStrat = DetectCursorStrategy(db, newModel[E]())
+	}
 	service.entitySingular = entityName[E]()
 	service.entityPlural = pluralize(service.entitySingular)
 	return service
@@ -213,11 +222,11 @@ func (s *Service[E, C, U]) FindOne(c *gin.Context, id any) (E, error) {
 		return s.runHook(s.opts.Hooks.AfterFindOne, hookContext, tx)
 	}
 	if s.hasTransactionalHooks() {
-		if err := s.transaction(operation); err != nil {
+		if err := s.transactionWithContext(requestContext(c), operation); err != nil {
 			return zero, err
 		}
 	} else {
-		if err := operation(s.db); err != nil {
+		if err := operation(s.dbWithContext(c)); err != nil {
 			return zero, err
 		}
 	}
@@ -278,9 +287,6 @@ func (s *Service[E, C, U]) FindMine(c *gin.Context, userID any, query ListQuery)
 	if user == nil {
 		return ListResult[E]{}, unauthorized()
 	}
-	if s.isOwnershipBypass(user) && !s.opts.EnforceOwnership {
-		return s.FindAll(c, query)
-	}
 
 	db := s.dbWithContext(c)
 	base, err := s.findMineQuery(db.Model(newModel[E]()), userID)
@@ -336,7 +342,8 @@ func (s *Service[E, C, U]) FindMine(c *gin.Context, userID any, query ListQuery)
 // PATCH-style partial updates and relation fields are preserved exactly.
 func (s *Service[E, C, U]) Create(c *gin.Context, payload C, raw ...json.RawMessage) (E, error) {
 	var zero E
-	payloadMap, _, err := rawPayload(payload, firstRaw(raw))
+	rawBytes := firstRaw(raw)
+	payloadMap, _, err := rawPayload(payload, rawBytes)
 	if err != nil {
 		return zero, err
 	}
@@ -344,16 +351,33 @@ func (s *Service[E, C, U]) Create(c *gin.Context, payload C, raw ...json.RawMess
 	hookContext := &HookContext[E]{Payload: payload}
 	var entity E
 	operation := func(tx *gorm.DB) error {
+		var beforeHook []byte
+		if s.opts.Hooks.BeforeCreate.Handler != nil {
+			beforeHook, _ = json.Marshal(hookContext.Payload)
+		}
 		if err := s.runHook(s.opts.Hooks.BeforeCreate, hookContext, tx); err != nil {
 			return err
 		}
 		if mutated, ok := hookContext.Payload.(C); ok {
-			entity, err = decodeEntity[E, C](mutated)
+			var afterHook []byte
+			afterHook, err = json.Marshal(mutated)
 			if err != nil {
 				return err
 			}
-			if newMap, _, mapErr := rawPayload(mutated, nil); mapErr == nil {
-				payloadMap = newMap
+			if err := json.Unmarshal(afterHook, &entity); err != nil {
+				return err
+			}
+			if s.opts.Hooks.BeforeCreate.Handler != nil && !bytes.Equal(beforeHook, afterHook) {
+				var newMap map[string]any
+				if mapErr := json.Unmarshal(afterHook, &newMap); mapErr == nil {
+					if len(rawBytes) == 0 {
+						payloadMap = newMap
+					} else {
+						for k, v := range newMap {
+							payloadMap[k] = v
+						}
+					}
+				}
 			}
 		}
 		if err := s.resolveRelations(requestContext(c), &entity, payloadMap); err != nil {
@@ -478,7 +502,7 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 	}
 	// Prevent mass assignment: restrict raw JSON unmarshaling to fields declared
 	// on UpdateDTO (U) when U is a struct (allowing relation ID fields too).
-	filteredBytes, err := filterBytesForDTO[U](rawBytes, payloadMap, s.opts.Relations)
+	filteredBytes, err := filterBytesWithAllowed(rawBytes, payloadMap, s.updateAllowedFields)
 	if err != nil {
 		return zero, err
 	}
@@ -511,14 +535,18 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 		if err := tx.Save(&entity).Error; err != nil {
 			return err
 		}
+		statusAfter := statusOf(entity, s.statusFieldName())
+		if err := s.runStatusTransitionCallbacks(id, &entity, statusBefore, statusAfter, s.currentUser(c)); err != nil {
+			return err
+		}
 		hookContext.Entity = &entity
 		return s.runHook(s.opts.Hooks.AfterUpdate, hookContext, tx)
 	}
 
-	if s.hasTransactionalHooks() {
-		err = s.transaction(operation)
+	if s.hasTransactionalHooks() || s.hasStatusTransitionCallbacks() {
+		err = s.transactionWithContext(requestContext(c), operation)
 	} else {
-		err = operation(s.db)
+		err = operation(s.dbWithContext(c))
 	}
 	if err != nil {
 		return zero, err
@@ -549,9 +577,9 @@ func (s *Service[E, C, U]) Remove(c *gin.Context, id any) (bool, error) {
 	}
 
 	if s.hasTransactionalHooks() {
-		err = s.transaction(operation)
+		err = s.transactionWithContext(requestContext(c), operation)
 	} else {
-		err = operation(s.db)
+		err = operation(s.dbWithContext(c))
 	}
 	if err != nil {
 		return false, err
@@ -590,20 +618,17 @@ func snapshot(entity any) any {
 	return copy
 }
 
-// filterBytesForDTO restricts raw JSON update bytes to keys declared on the
-// UpdateDTO struct type U (plus any configured relation ID fields) so callers
-// cannot mass-assign entity-only fields omitted from UpdateDTO.
-func filterBytesForDTO[U any](raw []byte, payloadMap map[string]any, relations []RelationConfig) ([]byte, error) {
+func buildAllowedDTOFields[U any](relations []RelationConfig) map[string]bool {
 	var zero U
 	t := reflect.TypeOf(zero)
 	if t == nil {
-		return raw, nil
+		return nil
 	}
 	for t.Kind() == reflect.Ptr {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
-		return raw, nil
+		return nil
 	}
 	allowed := map[string]bool{}
 	collectJSONFields(t, allowed)
@@ -615,6 +640,13 @@ func filterBytesForDTO[U any](raw []byte, payloadMap map[string]any, relations [
 		allowed[strings.ToLower(idField)] = true
 		allowed[strings.ToLower(toSnakeCase(idField))] = true
 	}
+	return allowed
+}
+
+func filterBytesWithAllowed(raw []byte, payloadMap map[string]any, allowed map[string]bool) ([]byte, error) {
+	if allowed == nil {
+		return raw, nil
+	}
 	filtered := make(map[string]any, len(payloadMap))
 	for k, v := range payloadMap {
 		if allowed[strings.ToLower(k)] || allowed[strings.ToLower(toSnakeCase(k))] {
@@ -622,6 +654,13 @@ func filterBytesForDTO[U any](raw []byte, payloadMap map[string]any, relations [
 		}
 	}
 	return json.Marshal(filtered)
+}
+
+// filterBytesForDTO restricts raw JSON update bytes to keys declared on the
+// UpdateDTO struct type U (plus any configured relation ID fields) so callers
+// cannot mass-assign entity-only fields omitted from UpdateDTO.
+func filterBytesForDTO[U any](raw []byte, payloadMap map[string]any, relations []RelationConfig) ([]byte, error) {
+	return filterBytesWithAllowed(raw, payloadMap, buildAllowedDTOFields[U](relations))
 }
 
 func collectJSONFields(t reflect.Type, out map[string]bool) {

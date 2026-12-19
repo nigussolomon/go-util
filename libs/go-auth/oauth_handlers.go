@@ -1,6 +1,7 @@
 package goauth
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"net/http"
 	"strings"
@@ -67,7 +68,7 @@ func (s *Service) handleGoogleCallback(c *gin.Context) {
 		return
 	}
 	state, err := c.Cookie(oauthStateCookie)
-	if err != nil || state == "" || c.Query("state") != state {
+	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(c.Query("state")), []byte(state)) != 1 {
 		s.clearOAuthStateCookie(c)
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=invalid_state"))
 		return
@@ -92,11 +93,32 @@ func (s *Service) handleGoogleCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=link_failed"))
 		return
 	}
+	if !s.isActive(user) {
+		s.emitAudit(c, "oauth.connect", false)
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=inactive"))
+		return
+	}
 	if !s.portalAllowed(c, user) {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=portal_denied"))
 		return
 	}
 	s.setAuditUser(c, user)
+	if s.mfaEnabled(user) {
+		if s.opts.OTP == nil || !s.opts.OTP.Enabled {
+			s.emitAudit(c, "oauth.connect", false)
+			c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=mfa_required"))
+			return
+		}
+		identifier := s.schema.stringField(user, s.identifierGoName)
+		if err := s.sendOTP(user, identifier); err != nil {
+			s.emitAudit(c, "oauth.connect", false)
+			c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=mfa_failed"))
+			return
+		}
+		s.emitAudit(c, "oauth.mfa", true)
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=mfa_required"))
+		return
+	}
 	tokens, err := s.issueTokens(user)
 	if err != nil {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=session_failed"))

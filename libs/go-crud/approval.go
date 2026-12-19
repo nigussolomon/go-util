@@ -1,6 +1,7 @@
 package gocrud
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,9 +26,9 @@ type ApprovalModification struct {
 // ApprovalStatus is the current review state of a record.
 type ApprovalStatus struct {
 	ID                   uint                   `gorm:"primaryKey" json:"id"`
-	Entity               string                 `gorm:"index" json:"entity"`
-	EntityID             string                 `gorm:"index" json:"entityId"`
-	Status               string                 `json:"status"`
+	Entity               string                 `gorm:"index:idx_approval_entity_status,priority:1" json:"entity"`
+	EntityID             string                 `gorm:"index:idx_approval_entity_status,priority:2" json:"entityId"`
+	Status               string                 `gorm:"index:idx_approval_entity_status,priority:3" json:"status"`
 	RequestedBy          string                 `json:"requestedBy,omitempty"`
 	DecidedBy            string                 `json:"decidedBy,omitempty"`
 	DecidedAt            *time.Time             `json:"decidedAt,omitempty"`
@@ -149,9 +150,9 @@ func (s *Service[E, C, U]) createApproval(tx *gorm.DB, entity *E, user *Ownershi
 	return tx.Create(row).Error
 }
 
-func (s *Service[E, C, U]) approvalFor(entityID any) (*ApprovalStatus, error) {
+func (s *Service[E, C, U]) approvalFor(ctx context.Context, entityID any) (*ApprovalStatus, error) {
 	var approval ApprovalStatus
-	if err := s.db.Where("entity = ? AND entity_id = ?", s.approvalEntityName(),
+	if err := s.db.WithContext(ctx).Where("entity = ? AND entity_id = ?", s.approvalEntityName(),
 		fmt.Sprint(entityID)).Order("id DESC").First(&approval).Error; err != nil {
 		return nil, err
 	}
@@ -180,6 +181,18 @@ func (s *Service[E, C, U]) runApprovalHook(hook func(*ApprovalHookContext) error
 }
 
 func (s *Service[E, C, U]) transitionApproval(c *gin.Context, id any, allowed []string, to string, action string, mutator func(*ApprovalStatus)) (*ApprovalStatus, error) {
+	return s.transitionApprovalWithCheck(c, id, allowed, to, action, nil, mutator)
+}
+
+func (s *Service[E, C, U]) transitionApprovalWithCheck(
+	c *gin.Context,
+	id any,
+	allowed []string,
+	to string,
+	action string,
+	preCheck func(*gorm.DB, *E, *ApprovalStatus) error,
+	mutator func(*ApprovalStatus),
+) (*ApprovalStatus, error) {
 	pipeline := s.opts.ApprovalPipeline
 	if pipeline == nil {
 		return nil, goerror.Keyed(http.StatusNotFound, goerror.NotFound, nil)
@@ -192,7 +205,8 @@ func (s *Service[E, C, U]) transitionApproval(c *gin.Context, id any, allowed []
 	err := s.transactionWithContext(requestContext(c), func(tx *gorm.DB) error {
 		// Respect EnforceOwnership: non-owner, non-bypass callers get 404 (no
 		// existence leak); bypass users (admin) pass through unscoped.
-		if _, err := s.findForMutationWithDB(c, id, tx); err != nil {
+		entity, err := s.findForMutationWithDB(c, id, tx)
+		if err != nil {
 			return err
 		}
 		var approval ApprovalStatus
@@ -209,6 +223,11 @@ func (s *Service[E, C, U]) transitionApproval(c *gin.Context, id any, allowed []
 			}
 			if !permitted {
 				return goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
+			}
+		}
+		if preCheck != nil {
+			if err := preCheck(tx, &entity, &approval); err != nil {
+				return err
 			}
 		}
 		hctx := &ApprovalHookContext{ID: id, User: user, Approval: &approval, PreviousStatus: approval.Status}
@@ -303,7 +322,7 @@ func (s *Service[E, C, U]) GetApproval(c *gin.Context, id any) (ApprovalView, er
 	if _, err := s.findForMutation(c, id); err != nil {
 		return ApprovalView{}, err
 	}
-	approval, err := s.approvalFor(id)
+	approval, err := s.approvalFor(requestContext(c), id)
 	if err != nil {
 		return ApprovalView{}, goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
 	}
@@ -394,8 +413,15 @@ func (s *Service[E, C, U]) RequestModification(c *gin.Context, id any, payload R
 		approval.Status = "modification_requested"
 		approval.CurrentModifications = payload.Modifications
 		approval.UpdatedAt = time.Now().UTC()
-		if err := tx.Save(&approval).Error; err != nil {
-			return err
+		res := tx.Model(&ApprovalStatus{}).
+			Where("id = ? AND status = ?", approval.ID, previous).
+			Select("status", "current_modifications", "updated_at").
+			Updates(&approval)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalIllegalTransition, nil)
 		}
 		for _, item := range payload.Modifications {
 			history := ApprovalModificationHistory{
@@ -421,25 +447,28 @@ func (s *Service[E, C, U]) RequestModification(c *gin.Context, id any, payload R
 }
 
 func (s *Service[E, C, U]) ResubmitApproval(c *gin.Context, id any) (*ApprovalStatus, error) {
-	if s.opts.ApprovalPipeline == nil {
+	pipeline := s.opts.ApprovalPipeline
+	if pipeline == nil {
 		return nil, goerror.Keyed(http.StatusNotFound, goerror.NotFound, nil)
 	}
-	entity, err := s.findForMutation(c, id)
-	if err != nil {
-		return nil, err
-	}
-	approval, err := s.approvalFor(id)
-	if err != nil {
-		return nil, goerror.Keyed(http.StatusNotFound, goerror.CRUDApprovalNotFound, nil)
-	}
-	if check := s.opts.ApprovalPipeline.ResubmitCheck; check != nil {
-		if !s.resubmitSatisfied(check, approval, &entity) {
-			return nil, goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalResubmitNotSatisfied, nil)
-		}
-	}
-	return s.transitionApproval(c, id, []string{"modification_requested"}, "resubmitted", "resubmit", func(row *ApprovalStatus) {
-		row.CurrentModifications = nil
-	})
+	return s.transitionApprovalWithCheck(
+		c,
+		id,
+		[]string{"modification_requested"},
+		"resubmitted",
+		"resubmit",
+		func(_ *gorm.DB, entity *E, approval *ApprovalStatus) error {
+			if check := pipeline.ResubmitCheck; check != nil {
+				if !s.resubmitSatisfied(check, approval, entity) {
+					return goerror.Keyed(http.StatusBadRequest, goerror.CRUDApprovalResubmitNotSatisfied, nil)
+				}
+			}
+			return nil
+		},
+		func(row *ApprovalStatus) {
+			row.CurrentModifications = nil
+		},
+	)
 }
 
 func (s *Service[E, C, U]) resubmitSatisfied(check *ResubmitCheck, approval *ApprovalStatus, entity *E) bool {
