@@ -36,6 +36,9 @@ dashboard backed by OpenTelemetry, an OTLP Collector, and Prometheus.
 
 ## Documentation
 
+- **[`cmd/go-util-gen/README.md`](./cmd/go-util-gen/README.md)** — beginner-friendly
+  guide to generating apps, presets, CLI flags, adding CRUD modules (`@gen:*`),
+  and production configuration.
 - **[`AGENTS.md`](./AGENTS.md)** — canonical engineering guide for repository
   structure, library boundaries, scaling capabilities, and verification.
 - **[`docs/requirements/README.md`](./docs/requirements/README.md)** — requirements
