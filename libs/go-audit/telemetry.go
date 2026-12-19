@@ -3,8 +3,10 @@ package goaudit
 import (
 	"context"
 	"errors"
+	"math"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -15,20 +17,41 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.34.0"
 )
 
-// Telemetry records request metrics through OpenTelemetry. Export and storage
-// are delegated to the configured OTLP collector.
+const (
+	defaultExportInterval = 5 * time.Second
+	maxStreamSubscribers  = 64
+	streamSubscriberBuf   = 64
+)
+
+// RequestEvent is one completed HTTP request published to live SSE subscribers.
+type RequestEvent struct {
+	Method      string  `json:"method"`
+	Route       string  `json:"route"`
+	Status      int     `json:"status"`
+	StatusClass string  `json:"statusClass"`
+	DurationMs  float64 `json:"durationMs"`
+	Timestamp   string  `json:"timestamp"`
+}
+
+// Telemetry records request metrics through OpenTelemetry and fans out live
+// request events to bounded in-process SSE subscribers.
 type Telemetry struct {
 	provider           *metric_sdk.MeterProvider
 	requests           otelmetric.Int64Counter
 	duration           otelmetric.Float64Histogram
 	rateLimitDecisions otelmetric.Int64Counter
 	cleanupRows        otelmetric.Int64Counter
+
+	mu     sync.RWMutex
+	subs   map[chan RequestEvent]struct{}
+	closed bool
 }
 
 // TelemetryOptions configures OpenTelemetry metrics export.
 type TelemetryOptions struct {
-	ServiceName string
-	Endpoint    string
+	ServiceName    string
+	Endpoint       string
+	ExportInterval time.Duration
 }
 
 // NewTelemetry creates an OTLP/HTTP metric provider. An empty endpoint creates
@@ -61,9 +84,13 @@ func NewTelemetry(ctx context.Context, options TelemetryOptions) (*Telemetry, er
 		if exportErr != nil {
 			return nil, exportErr
 		}
+		interval := options.ExportInterval
+		if interval <= 0 {
+			interval = defaultExportInterval
+		}
 		provider = metric_sdk.NewMeterProvider(
 			metric_sdk.WithResource(res),
-			metric_sdk.WithReader(metric_sdk.NewPeriodicReader(exporter)),
+			metric_sdk.WithReader(metric_sdk.NewPeriodicReader(exporter, metric_sdk.WithInterval(interval))),
 		)
 	}
 	meter := provider.Meter("github.com/nigussolomon/go-util/libs/go-audit")
@@ -109,6 +136,7 @@ func NewTelemetry(ctx context.Context, options TelemetryOptions) (*Telemetry, er
 		duration:           duration,
 		rateLimitDecisions: rateLimitDecisions,
 		cleanupRows:        cleanupRows,
+		subs:               make(map[chan RequestEvent]struct{}),
 	}, nil
 }
 
@@ -125,6 +153,58 @@ func (t *Telemetry) Observe(method, route string, status int, duration time.Dura
 	ctx := context.Background()
 	t.requests.Add(ctx, 1, attrs)
 	t.duration.Record(ctx, duration.Seconds(), attrs)
+
+	if strings.HasSuffix(route, "/observability/stream") {
+		return
+	}
+	ev := RequestEvent{
+		Method:      strings.ToUpper(method),
+		Route:       route,
+		Status:      status,
+		StatusClass: StatusClass(status),
+		DurationMs:  math.Round(duration.Seconds()*100000) / 100,
+		Timestamp:   time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	t.mu.RLock()
+	if !t.closed {
+		for ch := range t.subs {
+			select {
+			case ch <- ev:
+			default:
+			}
+		}
+	}
+	t.mu.RUnlock()
+}
+
+// Subscribe registers a bounded non-blocking subscriber for live request events.
+// Returns (nil, noop, false) if telemetry is nil, shut down, or at capacity.
+func (t *Telemetry) Subscribe() (<-chan RequestEvent, func(), bool) {
+	if t == nil {
+		return nil, func() {}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed || len(t.subs) >= maxStreamSubscribers {
+		return nil, func() {}, false
+	}
+	if t.subs == nil {
+		t.subs = make(map[chan RequestEvent]struct{})
+	}
+	ch := make(chan RequestEvent, streamSubscriberBuf)
+	t.subs[ch] = struct{}{}
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			t.mu.Lock()
+			if _, ok := t.subs[ch]; ok {
+				delete(t.subs, ch)
+				close(ch)
+			}
+			t.mu.Unlock()
+		})
+	}
+	return ch, unsubscribe, true
 }
 
 // ObserveRateLimit records one bounded decision. Callers supply operation,
@@ -150,9 +230,21 @@ func (t *Telemetry) ObserveRateLimitCleanup(rows int64) {
 	t.cleanupRows.Add(context.Background(), rows)
 }
 
-// Shutdown flushes pending OTLP metrics.
+// Shutdown closes live SSE subscribers and flushes pending OTLP metrics.
 func (t *Telemetry) Shutdown(ctx context.Context) error {
-	if t == nil || t.provider == nil {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	if !t.closed {
+		t.closed = true
+		for ch := range t.subs {
+			delete(t.subs, ch)
+			close(ch)
+		}
+	}
+	t.mu.Unlock()
+	if t.provider == nil {
 		return nil
 	}
 	return t.provider.Shutdown(ctx)

@@ -194,5 +194,6 @@ var IgnoredRoutes = []IgnoredRoute{
 	{Route: "PUT /api/projects", Reason: "go-pipe project console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
 	{Route: "DELETE /api/projects", Reason: "go-pipe project console has a dedicated e2e suite; this app suite does not duplicate its UI/control-plane coverage"},
 	{Route: "GET /api/observability/metrics", Reason: "observability adapter endpoint, not a library behavior claim in this suite"},
+	{Route: "GET /api/observability/stream", Reason: "observability SSE stream endpoint, covered by go-audit unit tests"},
 	{Route: "GET /api/auditlogs/filters", Reason: "audit UI filter metadata, not a library behavior claim in this suite"},
 }

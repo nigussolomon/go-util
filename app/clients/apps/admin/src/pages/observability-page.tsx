@@ -1,12 +1,20 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
-import { useGetObservabilityMetricsQuery } from "@workspace/api"
+import {
+  adminEndpoints,
+  subscribeObservabilityStream,
+  useAppDispatch,
+  useGetObservabilityMetricsQuery,
+  type LiveRequestEvent,
+  type ObservabilityStreamState,
+} from "@workspace/api"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   GlobeIcon,
   HistoryIcon,
   Time04Icon,
 } from "@hugeicons/core-free-icons"
+import { Button } from "@workspace/ui/components/button"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { StatusBadge } from "@workspace/ui/components/status-badge"
 import { ContainedSelect } from "@workspace/ui/components/contained-select"
@@ -17,6 +25,9 @@ import {
 import { formatNumber, formatPercent } from "@workspace/ui/lib/format"
 
 type Window = "15m" | "1h" | "6h" | "24h"
+type LiveFeedRow = LiveRequestEvent & { id: string }
+
+const MAX_LIVE_EVENTS = 50
 
 function MetricCard({
   label,
@@ -45,10 +56,61 @@ function MetricCard({
   )
 }
 
+function statusTone(status: number): "success" | "warning" | "danger" | "neutral" {
+  if (status >= 500) return "danger"
+  if (status >= 400) return "warning"
+  if (status >= 200 && status < 300) return "success"
+  return "neutral"
+}
+
+function formatTime(iso: string) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleTimeString([], {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  })
+}
+
 export function ObservabilityPage() {
+  const dispatch = useAppDispatch()
   const [window, setWindow] = useState<Window>("1h")
+  const [paused, setPaused] = useState(false)
+  const [streamState, setStreamState] = useState<ObservabilityStreamState>("connecting")
+  const [backendAvailable, setBackendAvailable] = useState(true)
+  const [liveEvents, setLiveEvents] = useState<LiveFeedRow[]>([])
+
   const { data, isLoading, isError } = useGetObservabilityMetricsQuery({ window })
   const metrics = data?.data
+
+  useEffect(() => {
+    if (paused) {
+      setStreamState("paused")
+      return
+    }
+    let seq = 0
+    return subscribeObservabilityStream(window, {
+      onStateChange: (next) => setStreamState(next),
+      onBackendStatus: (available) => setBackendAvailable(available),
+      onSnapshot: (snapshot) => {
+        dispatch(
+          adminEndpoints.util.upsertQueryData(
+            "getObservabilityMetrics",
+            { window },
+            { data: snapshot },
+          ),
+        )
+      },
+      onRequest: (event) => {
+        seq += 1
+        const row: LiveFeedRow = { ...event, id: `${event.timestamp}-${seq}` }
+        setLiveEvents((prev) => [row, ...prev].slice(0, MAX_LIVE_EVENTS))
+      },
+    })
+  }, [dispatch, paused, window])
+
   const statusTotal = metrics
     ? metrics.status.informational +
       metrics.status.success +
@@ -100,32 +162,102 @@ export function ObservabilityPage() {
     },
   ]
 
+  const liveColumns: DataTableColumn<LiveFeedRow>[] = [
+    {
+      key: "timestamp",
+      header: "Time",
+      value: (row) => row.timestamp,
+      render: (row) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {formatTime(row.timestamp)}
+        </span>
+      ),
+    },
+    {
+      key: "method",
+      header: "Method",
+      value: (row) => row.method,
+      render: (row) => (
+        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium">
+          {row.method}
+        </span>
+      ),
+    },
+    {
+      key: "route",
+      header: "Route",
+      value: (row) => row.route,
+      render: (row) => <span className="font-mono text-xs">{row.route}</span>,
+    },
+    {
+      key: "status",
+      header: "Status",
+      value: (row) => row.status,
+      render: (row) => (
+        <StatusBadge label={String(row.status)} tone={statusTone(row.status)} />
+      ),
+    },
+    {
+      key: "durationMs",
+      header: "Latency",
+      value: (row) => row.durationMs,
+      render: (row) => (
+        <span className="font-mono text-xs">{formatNumber(row.durationMs)} ms</span>
+      ),
+    },
+  ]
+
+  const liveBadge =
+    streamState === "live"
+      ? { label: "Live", dot: "bg-emerald-500 animate-pulse" }
+      : streamState === "paused"
+        ? { label: "Paused", dot: "bg-muted-foreground" }
+        : streamState === "reconnecting"
+          ? { label: "Reconnecting…", dot: "bg-amber-500 animate-pulse" }
+          : { label: "Connecting…", dot: "bg-amber-500 animate-pulse" }
+
   return (
     <div className="w-full space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Observability</h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-lg font-semibold">Observability</h2>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium">
+              <span className={`size-2 rounded-full ${liveBadge.dot}`} />
+              {liveBadge.label}
+            </span>
+          </div>
           <p className="text-sm text-muted-foreground">
-            Request health, latency percentiles, and status analytics.
+            Live request stream and Prometheus-backed latency percentiles.
           </p>
         </div>
-        <ContainedSelect
-          className="w-44"
-          label="Window"
-          options={[
-            { value: "15m", label: "Last 15 minutes" },
-            { value: "1h", label: "Last hour" },
-            { value: "6h", label: "Last 6 hours" },
-            { value: "24h", label: "Last 24 hours" },
-          ]}
-          value={window}
-          onValueChange={(value) => setWindow((value ?? "1h") as Window)}
-        />
+        <div className="flex items-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setPaused((p) => !p)}
+          >
+            {paused ? "Resume" : "Pause"}
+          </Button>
+          <ContainedSelect
+            className="w-44"
+            label="Window"
+            options={[
+              { value: "15m", label: "Last 15 minutes" },
+              { value: "1h", label: "Last hour" },
+              { value: "6h", label: "Last 6 hours" },
+              { value: "24h", label: "Last 24 hours" },
+            ]}
+            value={window}
+            onValueChange={(value) => setWindow((value ?? "1h") as Window)}
+          />
+        </div>
       </div>
 
-      {isError ? (
+      {isError || !backendAvailable ? (
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
-          Observability metrics are unavailable for this account or service.
+          Prometheus aggregate metrics are unavailable for this service (the live request stream below remains active).
         </div>
       ) : null}
 
@@ -194,6 +326,37 @@ export function ObservabilityPage() {
             {!metrics?.series.length && <p className="w-full text-center text-sm text-muted-foreground">No request data yet.</p>}
           </div>
         </section>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold">Live request stream</h2>
+            <p className="text-sm text-muted-foreground">
+              Real-time requests observed by this instance (latest {MAX_LIVE_EVENTS}).
+            </p>
+          </div>
+          {liveEvents.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setLiveEvents([])}
+            >
+              Clear
+            </Button>
+          ) : null}
+        </div>
+        <DataTable
+          data={liveEvents}
+          config={{
+            columns: liveColumns,
+            getRowId: (row) => row.id,
+            searchable: false,
+            pageSize: 10,
+            emptyMessage: "Waiting for incoming API requests…",
+          }}
+        />
       </div>
 
       <div>

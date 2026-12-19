@@ -14,6 +14,7 @@ import (
 // entity's events — including auth — from one endpoint.
 func registerAudit(api *gin.RouterGroup, d Deps) {
 	api.GET("/observability/metrics", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), goaudit.PrometheusMetricsHandler(d.Prometheus))
+	api.GET("/observability/stream", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), goaudit.ObservabilityStreamHandler(d.Prometheus, d.Telemetry))
 	api.GET("/auditlogs", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), func(c *gin.Context) {
 		var query gocrud.AuditLogQuery
 		if err := c.ShouldBindQuery(&query); err != nil {

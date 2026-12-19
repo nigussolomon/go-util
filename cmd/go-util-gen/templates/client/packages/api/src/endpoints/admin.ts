@@ -119,6 +119,77 @@ export type ObservabilityMetrics = {
 
 export type ObservabilityMetricsResponse = { data?: ObservabilityMetrics }
 
+export type LiveRequestEvent = {
+  method: string
+  route: string
+  status: number
+  statusClass: string
+  durationMs: number
+  timestamp: string
+}
+
+export type ObservabilityStreamState = "connecting" | "live" | "reconnecting" | "paused"
+
+export type ObservabilityStreamHandlers = {
+  onSnapshot?: (snapshot: ObservabilityMetrics) => void
+  onRequest?: (event: LiveRequestEvent) => void
+  onBackendStatus?: (available: boolean) => void
+  onStateChange?: (state: Exclude<ObservabilityStreamState, "paused">) => void
+}
+
+/**
+ * Opens a Server-Sent Events subscription to /api/observability/stream using
+ * the session's httpOnly cookie. Returns an unsubscribe cleanup function.
+ */
+export function subscribeObservabilityStream(
+  window: "15m" | "1h" | "6h" | "24h",
+  handlers: ObservabilityStreamHandlers,
+): () => void {
+  const url = `/api/observability/stream?window=${encodeURIComponent(window)}`
+  handlers.onStateChange?.("connecting")
+  const source = new EventSource(url, { withCredentials: true })
+
+  source.onopen = () => {
+    handlers.onStateChange?.("live")
+  }
+  source.onerror = () => {
+    handlers.onStateChange?.("reconnecting")
+  }
+  source.addEventListener("snapshot", (msg) => {
+    try {
+      const parsed = JSON.parse((msg as MessageEvent<string>).data) as ObservabilityMetrics
+      handlers.onStateChange?.("live")
+      handlers.onBackendStatus?.(true)
+      handlers.onSnapshot?.(parsed)
+    } catch {
+      // Ignore malformed frames.
+    }
+  })
+  source.addEventListener("request", (msg) => {
+    try {
+      const parsed = JSON.parse((msg as MessageEvent<string>).data) as LiveRequestEvent
+      handlers.onStateChange?.("live")
+      handlers.onRequest?.(parsed)
+    } catch {
+      // Ignore malformed frames.
+    }
+  })
+  source.addEventListener("status", (msg) => {
+    try {
+      const parsed = JSON.parse((msg as MessageEvent<string>).data) as {
+        backendAvailable?: boolean
+      }
+      handlers.onBackendStatus?.(Boolean(parsed.backendAvailable))
+    } catch {
+      // Ignore malformed frames.
+    }
+  })
+
+  return () => {
+    source.close()
+  }
+}
+
 export type GetAuditLogsArgs = {
   page?: number
   limit?: number

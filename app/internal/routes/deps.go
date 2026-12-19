@@ -23,6 +23,7 @@ type Deps struct {
 	Auth        *goauth.Service
 	Audit       *gocrud.AuditService
 	Prometheus  *goaudit.PrometheusClient
+	Telemetry   *goaudit.Telemetry
 	Posts       *posts.Controller
 	Files       *gofile.Service
 	Notify      *gonotify.Service

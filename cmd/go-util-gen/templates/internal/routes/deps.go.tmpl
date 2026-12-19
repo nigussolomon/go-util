@@ -31,6 +31,7 @@ type Deps struct {
 	Auth        *goauth.Service
 	Audit       *gocrud.AuditService
 	Prometheus  *goaudit.PrometheusClient
+	Telemetry   *goaudit.Telemetry
 [[- if .Feature.CRUD ]]
 	Posts       *posts.Controller
 [[- end ]]
