@@ -238,6 +238,47 @@ func TestOAuthSecurityAndFieldResolution(t *testing.T) {
 				t.Fatalf("unexpected access cookie issued for inactive user: %q", ck.Value)
 			}
 		}
+		var oauthCount int64
+		if err := db.Model(&OAuthAccount{}).Count(&oauthCount).Error; err != nil {
+			t.Fatal(err)
+		}
+		if oauthCount != 0 {
+			t.Fatalf("oauth_accounts count = %d, want 0 for deactivated user", oauthCount)
+		}
+	})
+
+	t.Run("rejects portal-denied user without persisting oauth link", func(t *testing.T) {
+		db := authTestDB(t)
+		service := newTestService(t, db, func(o *Options) {
+			o.PortalAccess = &PortalAccessOptions{
+				Enabled: true,
+				Roles:   map[string][]RoleType{"admin": {RoleTypeSystem}},
+			}
+			o.Cookies = &CookieOptions{AccessName: "gopipe_access", RefreshName: "gopipe_refresh"}
+			o.OAuth = &OAuthOptions{Google: &GoogleOptions{
+				ClientID: "cid", ClientSecret: "csecret", RedirectURL: "http://localhost/cb", ClientURL: "http://localhost/app",
+			}}
+		})
+		registerTestUser(t, service)
+		mockGoogle("user@example.com")
+
+		router := authRouter(t, service, func(r *gin.Engine) { RegisterRoutes(r.Group("/auth"), service) })
+		u := "/auth/oauth/google/callback?code=ok&state=s-portal"
+		req := httptest.NewRequest(http.MethodGet, u, nil)
+		req.Header.Set("X-Portal-Id", "admin")
+		req.AddCookie(&http.Cookie{Name: oauthStateCookie, Value: "s-portal"})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "oauth=portal_denied") {
+			t.Fatalf("status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+		}
+		var oauthCount int64
+		if err := db.Model(&OAuthAccount{}).Count(&oauthCount).Error; err != nil {
+			t.Fatal(err)
+		}
+		if oauthCount != 0 {
+			t.Fatalf("oauth_accounts count = %d, want 0 for portal-denied user", oauthCount)
+		}
 	})
 
 	t.Run("enforces MFA with OTP enabled", func(t *testing.T) {
@@ -286,7 +327,7 @@ func TestOAuthSecurityAndFieldResolution(t *testing.T) {
 
 		router := authRouter(t, service, func(r *gin.Engine) { RegisterRoutes(r.Group("/auth"), service) })
 		rec := callback(router, "s3", "s3")
-		if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "oauth=mfa_required") {
+		if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "oauth=mfa_unavailable") {
 			t.Fatalf("status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 		}
 	})
@@ -451,6 +492,92 @@ func TestImpersonationHardening(t *testing.T) {
 		if ck.Name == service.opts.Cookies.AccessName && ck.Value != "" {
 			t.Fatalf("replayed stop re-issued access cookie: %q", ck.Value)
 		}
+	}
+}
+
+func TestImpersonationCanonicalizesTargetID(t *testing.T) {
+	db := authTestDB(t)
+	service := newTestService(t, db, func(o *Options) {
+		o.UserManagement = &UserManagementOptions{}
+		o.Cookies = &CookieOptions{AccessName: "gopipe_access", RefreshName: "gopipe_refresh"}
+		o.Impersonation = &ImpersonationOptions{Enabled: true, Key: "impersonation-secret-key-123456"}
+	})
+	adminTokens, err := service.Register(bodyContext(http.MethodPost, "/auth/register",
+		`{"email":"admin@example.com","password":"password123"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetTokens, err := service.Register(bodyContext(http.MethodPost, "/auth/register",
+		`{"email":"target@example.com","password":"password123"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminClaims, _, _ := service.validateToken(adminTokens.AccessToken, "access")
+	targetClaims, _, _ := service.validateToken(targetTokens.AccessToken, "access")
+
+	sysRole, err := service.CreateRoleWithType("sys", []string{"admin.access", "admin.impersonate"}, string(RoleTypeSystem), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	userRole, err := service.CreateRoleWithType("member", []string{"posts.read"}, string(RoleTypeUser), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = service.AssignRoleToUser(adminClaims.UserID, sysRole.ID)
+	_ = service.AssignRoleToUser(targetClaims.UserID, userRole.ID)
+
+	router := authRouter(t, service, func(r *gin.Engine) { RegisterRoutes(r.Group("/auth"), service) })
+
+	// Non-canonical self-impersonation ("01" vs "1") must be rejected.
+	selfReq := httptest.NewRequest(http.MethodPost, "/auth/impersonate/0"+adminClaims.UserID, strings.NewReader(`{"portal":"web"}`))
+	selfReq.Header.Set("Content-Type", "application/json")
+	selfReq.AddCookie(&http.Cookie{Name: service.opts.Cookies.AccessName, Value: adminTokens.AccessToken})
+	selfReq.AddCookie(&http.Cookie{Name: service.opts.Cookies.RefreshName, Value: adminTokens.RefreshToken})
+	selfRec := httptest.NewRecorder()
+	router.ServeHTTP(selfRec, selfReq)
+	if selfRec.Code != http.StatusBadRequest {
+		t.Fatalf("non-canonical self impersonation = %d, want 400", selfRec.Code)
+	}
+
+	// Non-canonical target ID ("02" vs "2") resolves to canonical targetID everywhere.
+	startReq := httptest.NewRequest(http.MethodPost, "/auth/impersonate/0"+targetClaims.UserID, strings.NewReader(`{"portal":"web"}`))
+	startReq.Header.Set("Content-Type", "application/json")
+	startReq.AddCookie(&http.Cookie{Name: service.opts.Cookies.AccessName, Value: adminTokens.AccessToken})
+	startReq.AddCookie(&http.Cookie{Name: service.opts.Cookies.RefreshName, Value: adminTokens.RefreshToken})
+	startRec := httptest.NewRecorder()
+	router.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("start impersonation with non-canonical id = %d, body = %s", startRec.Code, startRec.Body.String())
+	}
+
+	var record Impersonation
+	if err := db.First(&record).Error; err != nil {
+		t.Fatal(err)
+	}
+	if record.TargetID != targetClaims.UserID {
+		t.Fatalf("record.TargetID = %q, want canonical %q", record.TargetID, targetClaims.UserID)
+	}
+
+	var body struct {
+		Data struct {
+			Status ImpersonationStatus `json:"status"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(startRec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Data.Status.TargetID != targetClaims.UserID {
+		t.Fatalf("status.TargetID = %q, want canonical %q", body.Data.Status.TargetID, targetClaims.UserID)
+	}
+
+	var impCookie string
+	for _, ck := range startRec.Result().Cookies() {
+		if ck.Name == service.opts.Cookies.AccessName {
+			impCookie = ck.Value
+		}
+	}
+	if _, ok := service.impersonationAuth(impCookie); !ok {
+		t.Fatal("impersonation token issued for non-canonical param failed impersonationAuth")
 	}
 }
 

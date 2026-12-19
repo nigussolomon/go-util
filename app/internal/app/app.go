@@ -38,7 +38,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	deliver := utilconfig.NewCodeCapturer(cfg.CodeCaptureFile, isDev)
 	var notifyRef *gonotify.Service
 	deliverViaNotifyOrCapture := func(kind, subject string, d goauth.OTPDelivery) error {
-		if notifyRef != nil && cfg.SMTPHost != "" && cfg.SMTPFromAddress != "" &&
+		if notifyRef != nil && cfg.SMTPHost != "" && cfg.SMTPPort > 0 && cfg.SMTPFromAddress != "" &&
 			d.Channel != "phone" && d.Channel != "sms" && strings.Contains(d.Identifier, "@") {
 			body := fmt.Sprintf("Your code is: %s", d.Code)
 			if err := notifyRef.Email(gonotify.EmailPayload{
@@ -46,6 +46,9 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 				Subject: subject,
 				Text:    body,
 			}, ""); err == nil {
+				if cfg.CodeCaptureFile != "" {
+					return deliver(kind, d)
+				}
 				return nil
 			} else if !isDev {
 				return err

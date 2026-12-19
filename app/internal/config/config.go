@@ -149,6 +149,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	seedDemo := isDev
+	if v := os.Getenv("SEED_DEMO_DATA"); v != "" {
+		seedDemo = v == "true"
+	}
+
 	cfg := Config{
 		AppEnv:                   appEnv,
 		Port:                     env("PORT", "3000"),
@@ -160,7 +165,7 @@ func Load() (Config, error) {
 		OTELExporterEndpoint:     env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
 		PrometheusURL:            env("PROMETHEUS_URL", "http://localhost:9090"),
 		EnableSwagger:            os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
-		SeedDemoData:             os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
+		SeedDemoData:             seedDemo,
 		SeedAdminEmail:           os.Getenv("SEED_ADMIN_EMAIL"),
 		SeedAdminPassword:        os.Getenv("SEED_ADMIN_PASSWORD"),
 		EnablePipe:               os.Getenv("ENABLE_PIPE") != "false",

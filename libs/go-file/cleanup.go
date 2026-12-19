@@ -66,7 +66,9 @@ func CleanupAbandonedUploads(ctx context.Context, db *gorm.DB, store ObjectStore
 			continue
 		}
 		restore := func() {
-			_ = db.WithContext(ctx).Model(&File{}).
+			restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = db.WithContext(restoreCtx).Model(&File{}).
 				Where("id = ? AND status = ?", session.ID, StatusDeleting).
 				Updates(map[string]any{"status": session.Status, "updated_at": session.UpdatedAt}).Error
 		}

@@ -10,7 +10,11 @@ import { applyClientConfig, clientConfig, portalConfig } from "@/config/client-c
 
 applyClientConfig()
 setPortalId(portalConfig.id)
-applyTheme(currentTheme(clientConfig.theme.storageKey), clientConfig.theme.storageKey)
+applyTheme(
+  currentTheme(clientConfig.theme.storageKey, clientConfig.theme.defaultTheme),
+  clientConfig.theme.storageKey,
+  { persist: false },
+)
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

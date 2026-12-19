@@ -252,10 +252,22 @@ func runParallel(ctx context.Context, limit int, tasks ...func(context.Context) 
 		wg.Add(1)
 		go func(fn func(context.Context) error) {
 			defer wg.Done()
+			if runCtx.Err() != nil {
+				errOnce.Do(func() {
+					firstErr = runCtx.Err()
+				})
+				return
+			}
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-runCtx.Done():
+				errOnce.Do(func() {
+					firstErr = runCtx.Err()
+				})
+				return
+			}
+			if runCtx.Err() != nil {
 				errOnce.Do(func() {
 					firstErr = runCtx.Err()
 				})

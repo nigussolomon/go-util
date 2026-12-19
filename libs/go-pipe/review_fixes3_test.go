@@ -3,6 +3,7 @@ package gopipe
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
+	"gorm.io/gorm"
 )
 
 func TestGetRunRouteScoping(t *testing.T) {
@@ -189,4 +191,139 @@ func TestUploadCapRejected(t *testing.T) {
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 for oversized upload, got %d", w.Code)
 	}
+}
+
+func TestRESTConnectorRejectsResourceHostBypass(t *testing.T) {
+	baseDef := PipeDefinition{
+		Source: Source{
+			Type: SourceREST,
+			Connection: ConnectionConfig{
+				BaseURL:      "https://good.example.com",
+				AllowedHosts: []string{"good.example.com"},
+			},
+		},
+	}
+
+	for _, resource := range []string{"@evil.com/data", ".evil.com/data"} {
+		def := baseDef
+		def.Source.Pull.Resource = resource
+		_, err := newRESTConnector(def, fakeSecrets{})
+		if err == nil {
+			t.Fatalf("expected resource %q to be rejected by host allowlist", resource)
+		}
+		if app, ok := goerror.As(err); !ok || app.Key != PipeSourceUnreachable {
+			t.Fatalf("resource %q err = %v, want PipeSourceUnreachable", resource, err)
+		}
+	}
+
+	validDef := baseDef
+	validDef.Source.Pull.Resource = "/valid/path"
+	if _, err := newRESTConnector(validDef, fakeSecrets{}); err != nil {
+		t.Fatalf("expected valid resource to succeed, got %v", err)
+	}
+}
+
+func TestSinkUpsertBatchCancelAndSeparateNamespaceLinksFallback(t *testing.T) {
+	def := PipeDefinition{
+		Mapping: Mapping{
+			Target:   SinkTarget{Table: "items"},
+			Identity: IdentityConfig{Remote: FieldRef{"id"}, Local: FieldRef{"id"}},
+			Fields: []FieldMap{
+				{Remote: FieldRef{"id"}, Local: "id", Type: "string"},
+				{Remote: FieldRef{"name"}, Local: "name", Type: "string"},
+			},
+		},
+	}
+	items := []upsertItem{
+		{row: map[string]any{"id": "1", "name": "one"}, idVal: "1", extID: "1"},
+		{row: map[string]any{"id": "2", "name": "two"}, idVal: "2", extID: "2"},
+	}
+
+	t.Run("cancel after landing commits does not quarantine landed rows", func(t *testing.T) {
+		rootDB := newDB(t, "sink-cancel-root")
+		nsDB := newDB(t, "sink-cancel-ns")
+		ns := &namespace{db: nsDB, dialect: "sqlite"}
+		sk := newSink(rootDB, def, fakeSecrets{}, "pipe-1", ns)
+		if err := sk.EnsureTable(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cbName := "test:cancel_on_links"
+		if err := rootDB.Callback().Create().Before("gorm:create").Register(cbName, func(tx *gorm.DB) {
+			if tx.Statement.Table == "pipe_identity_map" {
+				cancel()
+				tx.AddError(context.Canceled)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			_ = rootDB.Callback().Create().Remove(cbName)
+		}()
+
+		written, failures := sk.UpsertBatch(ctx, items)
+		if len(written) != 0 || len(failures) != 0 {
+			t.Fatalf("expected short-circuit with no failures on cancel, got written=%v failures=%v", written, failures)
+		}
+		var count int64
+		if err := nsDB.Table("items").Count(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		if count != 2 {
+			t.Fatalf("landed row count = %d, want 2", count)
+		}
+	})
+
+	t.Run("separate namespace retries only writeLinks without re-upserting landing", func(t *testing.T) {
+		rootDB := newDB(t, "sink-retry-root")
+		nsDB := newDB(t, "sink-retry-ns")
+		ns := &namespace{db: nsDB, dialect: "sqlite"}
+		sk := newSink(rootDB, def, fakeSecrets{}, "pipe-2", ns)
+		if err := sk.EnsureTable(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		landingWrites := 0
+		nsCB := "test:count_landing_writes"
+		if err := nsDB.Callback().Create().Before("gorm:create").Register(nsCB, func(tx *gorm.DB) {
+			if tx.Statement.Table == "items" {
+				landingWrites++
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			_ = nsDB.Callback().Create().Remove(nsCB)
+		}()
+
+		failedOnce := false
+		rootCB := "test:fail_batch_links_once"
+		if err := rootDB.Callback().Create().Before("gorm:create").Register(rootCB, func(tx *gorm.DB) {
+			if tx.Statement.Table == "pipe_identity_map" && !failedOnce {
+				failedOnce = true
+				tx.AddError(errors.New("transient link batch failure"))
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			_ = rootDB.Callback().Create().Remove(rootCB)
+		}()
+
+		written, failures := sk.UpsertBatch(context.Background(), items)
+		if len(written) != 2 || len(failures) != 0 {
+			t.Fatalf("written=%v failures=%v, want 2 written and 0 failures", written, failures)
+		}
+		if landingWrites != 1 {
+			t.Fatalf("landingWrites = %d, want 1 (must not re-upsert landed rows)", landingWrites)
+		}
+		var linkCount int64
+		if err := rootDB.Model(&identityMapRow{}).Where("pipe_id = ?", "pipe-2").Count(&linkCount).Error; err != nil {
+			t.Fatal(err)
+		}
+		if linkCount != 2 {
+			t.Fatalf("linkCount = %d, want 2", linkCount)
+		}
+	})
 }

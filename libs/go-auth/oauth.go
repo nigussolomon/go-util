@@ -3,12 +3,15 @@ package goauth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 const (
@@ -144,45 +147,57 @@ func (s *Service) googleUser(ctx context.Context, accessToken string) (googleUse
 	return info, nil
 }
 
-// linkOAuthUser finds a user by the verified provider email, or creates a
-// plain unprivileged user when none exists. It never assigns admin roles.
-func (s *Service) linkOAuthUser(info googleUserInfo) (any, error) {
+// prepareOAuthUser finds an existing user by the verified provider email or
+// prepares a new unprivileged user in memory without persisting it yet.
+func (s *Service) prepareOAuthUser(info googleUserInfo) (any, bool, error) {
 	user, err := s.findByIdentifier(info.Email)
+	if err == nil {
+		return user, false, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, err
+	}
+	user = s.schema.newUser()
+	if err := s.schema.setString(user, s.identifierGoName, info.Email); err != nil {
+		return nil, false, err
+	}
+	password, err := randomToken(48)
 	if err != nil {
-		user = s.schema.newUser()
-		if err := s.schema.setString(user, s.identifierGoName, info.Email); err != nil {
-			return nil, err
-		}
-		password, err := randomToken(48)
-		if err != nil {
-			return nil, err
-		}
-		hash, err := hashPassword(password)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.schema.setString(user, s.passkeyGoName, hash); err != nil {
-			return nil, err
-		}
-		if name, ok := s.schema.resolve("Name"); ok {
-			_ = s.schema.setString(user, name, info.Name)
-		}
-		verifiedField := "is_verified"
-		if s.opts.Verification != nil && s.opts.Verification.VerifiedField != "" {
-			verifiedField = s.opts.Verification.VerifiedField
-		}
-		if resolved, ok := s.schema.resolve(verifiedField); ok {
-			_ = s.schema.setBool(user, resolved, true)
-		}
-		activeField := "is_active"
-		if s.opts.UserManagement != nil && s.opts.UserManagement.ActiveField != "" {
-			activeField = s.opts.UserManagement.ActiveField
-		}
-		if resolved, ok := s.schema.resolve(activeField); ok {
-			_ = s.schema.setBool(user, resolved, true)
-		}
+		return nil, false, err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := s.schema.setString(user, s.passkeyGoName, hash); err != nil {
+		return nil, false, err
+	}
+	if name, ok := s.schema.resolve("Name"); ok {
+		_ = s.schema.setString(user, name, info.Name)
+	}
+	verifiedField := "is_verified"
+	if s.opts.Verification != nil && s.opts.Verification.VerifiedField != "" {
+		verifiedField = s.opts.Verification.VerifiedField
+	}
+	if resolved, ok := s.schema.resolve(verifiedField); ok {
+		_ = s.schema.setBool(user, resolved, true)
+	}
+	activeField := "is_active"
+	if s.opts.UserManagement != nil && s.opts.UserManagement.ActiveField != "" {
+		activeField = s.opts.UserManagement.ActiveField
+	}
+	if resolved, ok := s.schema.resolve(activeField); ok {
+		_ = s.schema.setBool(user, resolved, true)
+	}
+	return user, true, nil
+}
+
+// persistOAuthUser saves a newly prepared user (when isNew is true) and links
+// the provider identity in oauth_accounts.
+func (s *Service) persistOAuthUser(user any, isNew bool, info googleUserInfo) error {
+	if isNew {
 		if err := s.db.Create(user).Error; err != nil {
-			return nil, err
+			return err
 		}
 	}
 	userID := fmt.Sprint(s.schema.primaryKey(user))
@@ -190,12 +205,28 @@ func (s *Service) linkOAuthUser(info googleUserInfo) (any, error) {
 		UserID: userID, Provider: "google", ProviderUserID: info.ID, Email: info.Email,
 	}
 	var existing OAuthAccount
-	err = s.db.Where("provider = ? AND provider_user_id = ?", "google", info.ID).First(&existing).Error
+	err := s.db.Where("provider = ? AND provider_user_id = ?", "google", info.ID).First(&existing).Error
 	if err == nil {
 		account.ID = existing.ID
-		return user, s.db.Save(&account).Error
+		return s.db.Save(&account).Error
 	}
-	return user, s.db.Create(&account).Error
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	return s.db.Create(&account).Error
+}
+
+// linkOAuthUser finds a user by the verified provider email, or creates a
+// plain unprivileged user when none exists. It never assigns admin roles.
+func (s *Service) linkOAuthUser(info googleUserInfo) (any, error) {
+	user, isNew, err := s.prepareOAuthUser(info)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.persistOAuthUser(user, isNew, info); err != nil {
+		return nil, err
+	}
+	return user, nil
 }
 
 func (s *Service) OAuthConnections(userID string) []OAuthConnection {

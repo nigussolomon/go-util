@@ -81,7 +81,7 @@ func NewAuthService(
 			Domain:      cfg.CookieDomain,
 			Secure:      cfg.AppEnv != "dev" && cfg.AppEnv != "development",
 		},
-		MeFields: []string{"name", "email"},
+		MeFields: []string{"name", "email", "phone"},
 		RegisterHooks: goauth.RegisterHooks{
 			AfterRegister: func(ctx *goauth.RegisterHookContext) error {
 				if userRoleID == 0 {

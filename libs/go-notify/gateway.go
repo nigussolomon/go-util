@@ -73,9 +73,6 @@ func (s *Service) RegisterSocketWithContext(ctx context.Context, rg *gin.RouterG
 }
 
 func (g *socketGateway) close() {
-	if g.cancel != nil {
-		g.cancel()
-	}
 	g.mu.Lock()
 	var conns []*socketConn
 	for _, room := range g.rooms {
@@ -94,6 +91,9 @@ func (g *socketGateway) close() {
 		_ = client.conn.SetWriteDeadline(time.Time{})
 		_ = client.conn.Close()
 		client.mu.Unlock()
+	}
+	if g.cancel != nil {
+		g.cancel()
 	}
 }
 

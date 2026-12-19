@@ -162,9 +162,12 @@ func (s GORMIdempotencyStore) Begin(db *gorm.DB, request IdempotencyRequest) (Id
 		reclaimQuery = db.Model(&IdempotencyRecord{}).
 			Where("scope = ? AND key = ? AND expires_at < ?", request.Scope, request.Key, now)
 	} else if existing.Status == idempotencyPending && existing.LeaseExpiresAt != nil && existing.LeaseExpiresAt.Before(now) {
+		if existing.RequestHash != request.RequestHash {
+			return IdempotencyDecision{Kind: IdempotencyConflict}, nil
+		}
 		reclaimQuery = db.Model(&IdempotencyRecord{}).
-			Where("scope = ? AND key = ? AND status = ? AND lease_expires_at IS NOT NULL AND lease_expires_at < ?",
-				request.Scope, request.Key, idempotencyPending, now)
+			Where("scope = ? AND key = ? AND request_hash = ? AND status = ? AND lease_expires_at IS NOT NULL AND lease_expires_at < ?",
+				request.Scope, request.Key, request.RequestHash, idempotencyPending, now)
 	}
 	if reclaimQuery != nil {
 		updated := reclaimQuery.Updates(reclaimUpdates)

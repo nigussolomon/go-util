@@ -158,7 +158,7 @@ func TestIdempotencyReclaimsExpiredPendingLease(t *testing.T) {
 	if err := db.Create(&IdempotencyRecord{
 		Scope:          encodeIdempotencyScope("anonymous", "POST", "/posts"),
 		Key:            "lease-1",
-		RequestHash:    "old-hash",
+		RequestHash:    "same-hash",
 		Status:         idempotencyPending,
 		CreatedAt:      now.Add(-10 * time.Minute),
 		ExpiresAt:      futureExpiry,
@@ -167,10 +167,35 @@ func TestIdempotencyReclaimsExpiredPendingLease(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Reclaiming an expired pending lease with a different payload hash while
+	// the key itself has not expired must fail with conflict and preserve hash.
+	conflict, err := store.Begin(db, IdempotencyRequest{
+		Scope:          encodeIdempotencyScope("anonymous", "POST", "/posts"),
+		Key:            "lease-1",
+		RequestHash:    "different-hash",
+		CreatedAt:      now,
+		ExpiresAt:      now.Add(24 * time.Hour),
+		LeaseExpiresAt: now.Add(5 * time.Minute),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conflict.Kind != IdempotencyConflict {
+		t.Fatalf("conflict.Kind = %q, want %q", conflict.Kind, IdempotencyConflict)
+	}
+	var preserved IdempotencyRecord
+	if err := db.Where("scope = ? AND key = ?", encodeIdempotencyScope("anonymous", "POST", "/posts"), "lease-1").First(&preserved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if preserved.RequestHash != "same-hash" {
+		t.Fatalf("request_hash overwritten to %q, want %q", preserved.RequestHash, "same-hash")
+	}
+
+	// Same hash reclaims the expired pending lease.
 	decision, err := store.Begin(db, IdempotencyRequest{
 		Scope:          encodeIdempotencyScope("anonymous", "POST", "/posts"),
 		Key:            "lease-1",
-		RequestHash:    "new-hash",
+		RequestHash:    "same-hash",
 		CreatedAt:      now,
 		ExpiresAt:      now.Add(24 * time.Hour),
 		LeaseExpiresAt: now.Add(5 * time.Minute),
@@ -186,7 +211,7 @@ func TestIdempotencyReclaimsExpiredPendingLease(t *testing.T) {
 	active, err := store.Begin(db, IdempotencyRequest{
 		Scope:          encodeIdempotencyScope("anonymous", "POST", "/posts"),
 		Key:            "lease-1",
-		RequestHash:    "new-hash",
+		RequestHash:    "same-hash",
 		CreatedAt:      now,
 		ExpiresAt:      now.Add(24 * time.Hour),
 		LeaseExpiresAt: now.Add(5 * time.Minute),

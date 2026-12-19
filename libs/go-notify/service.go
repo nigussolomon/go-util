@@ -421,8 +421,9 @@ func (s *Service) email(payload EmailPayload, userID string) error {
 }
 
 func (s *Service) emitNotification(record *Notification) {
-	if record.UserID != nil {
-		s.hub.EmitToUser(*record.UserID, NotificationCreatedEvent, record)
+	if record != nil && record.UserID != nil {
+		sanitized := sanitizeNotification(*record)
+		s.hub.EmitToUser(*record.UserID, NotificationCreatedEvent, &sanitized)
 	}
 }
 
@@ -451,6 +452,9 @@ func (s *Service) GetNotifications(query NotifyHistoryQuery) (ListResult, error)
 	var data []Notification
 	if err := db.Order("created_at DESC").Offset((page - 1) * limit).Limit(limit).Find(&data).Error; err != nil {
 		return ListResult{}, err
+	}
+	for i := range data {
+		data[i] = sanitizeNotification(data[i])
 	}
 	return ListResult{Data: data, Meta: map[string]any{
 		"page": page, "limit": limit, "total": total,
@@ -493,13 +497,36 @@ func (s *Service) recordNotification(input notificationInput) (*Notification, er
 	if err := s.db.Create(record).Error; err != nil {
 		return nil, err
 	}
-	if record.UserID != nil {
-		s.hub.EmitToUser(*record.UserID, NotificationCreatedEvent, record)
-	}
+	s.emitNotification(record)
 	return record, nil
 }
 
 const pushEnvelopeKey = "_push"
+
+// sanitizeMetadata strips internal delivery-only fields (such as BCC recipients
+// and push transport envelopes) before returning or emitting notifications to
+// clients. The database row retains the full metadata for worker delivery.
+func sanitizeMetadata(meta map[string]any) map[string]any {
+	if len(meta) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(meta))
+	for k, v := range meta {
+		if k == "bcc" || k == pushEnvelopeKey {
+			continue
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func sanitizeNotification(n Notification) Notification {
+	n.Metadata = sanitizeMetadata(n.Metadata)
+	return n
+}
 
 func cloneMetadata(src map[string]any) map[string]any {
 	if len(src) == 0 {

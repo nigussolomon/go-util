@@ -84,6 +84,7 @@ func (s *Service) reserveNotification(eventID, userID, channel, recipient, paylo
 	}
 	updates := map[string]any{
 		"status":           status,
+		"lease_owner":      nil,
 		"lease_expires_at": nil,
 		"next_attempt_at":  now,
 	}
@@ -92,15 +93,22 @@ func (s *Service) reserveNotification(eventID, userID, channel, recipient, paylo
 		updates["lease_expires_at"] = lease
 	}
 	updated := s.db.Model(&Notification{}).
-		Where("id = ? AND (status <> ? OR lease_expires_at IS NULL OR lease_expires_at < ?)", existing.ID, "sending", now).
+		Where("id = ? AND status NOT IN ? AND (status <> ? OR lease_expires_at IS NULL OR lease_expires_at <= ?)",
+			existing.ID, []string{"delivered", "sent"}, "sending", now).
 		Updates(updates)
 	if updated.Error != nil {
 		return notificationReservation{}, updated.Error
 	}
 	if updated.RowsAffected != 1 {
+		var current Notification
+		if err := s.db.Where("id = ?", existing.ID).First(&current).Error; err == nil &&
+			(current.Status == "delivered" || current.Status == "sent") {
+			return notificationReservation{record: &current, replay: true}, nil
+		}
 		return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
 	}
 	existing.Status = status
+	existing.LeaseOwner = nil
 	existing.LeaseExpiresAt = nil
 	if status == "sending" {
 		existing.AttemptCount++

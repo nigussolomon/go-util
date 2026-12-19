@@ -194,7 +194,7 @@ export function SecuritySettings({
       </div>
       ) : null}
 
-      {showQuestions && showSocial && authConfig?.data?.googleEnabled ? <Separator /> : null}
+      {(showMfa || showQuestions) && showSocial && authConfig?.data?.googleEnabled ? <Separator /> : null}
 
       {showSocial && authConfig?.data?.googleEnabled ? (
         <div className="space-y-4">

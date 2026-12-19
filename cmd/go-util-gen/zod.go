@@ -27,6 +27,13 @@ func runZod(args []string) error {
 		return fmt.Errorf("usage: go-util-gen zod [--dir DIR] [--out DIR]")
 	}
 
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		fmt.Printf("no *.dto.go files found under %s\n", dir)
+		return nil
+	} else if err != nil {
+		return err
+	}
+
 	var files []string
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {

@@ -1,11 +1,11 @@
 {
   "id": "admin",
-  "name": "[[ .Title ]] Admin",
+  "name": [[ quote (printf "%s Admin" .Title) ]],
   "url": "http://localhost:5199",
   "workspaces": [
     {
       "id": "[[ .Name ]]-admin",
-      "name": "[[ .Title ]] Admin",
+      "name": [[ quote (printf "%s Admin" .Title) ]],
       "description": "Primary administration workspace",
       "plan": "Enterprise",
       "logo": "LayoutBottomIcon",

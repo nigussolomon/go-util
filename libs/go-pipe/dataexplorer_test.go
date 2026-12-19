@@ -51,6 +51,40 @@ func TestCheckReadOnlySQL(t *testing.T) {
 	}
 }
 
+func TestCheckReadOnlySQLPostgresLiteralsAndQuotedIdents(t *testing.T) {
+	good := []string{
+		`SELECT "it's" FROM t`,
+		`SELECT "a""b'c" FROM t`,
+		`SELECT E'it\'s ok' FROM t`,
+		`SELECT e'escaped \\ backslash' FROM t`,
+		`SELECT $$hello; DELETE$$ FROM t`,
+		`SELECT $tag$hello; DROP$tag$ FROM t`,
+	}
+	for _, q := range good {
+		if _, err := checkReadOnlySQL(q); err != nil {
+			t.Errorf("expected %q accepted: %v", q, err)
+		}
+	}
+
+	bad := []string{
+		`SELECT E'\''; DELETE FROM t`,
+		`SELECT E'\''; DELETE FROM t; -- '`,
+		`SELECT e'\\'; DELETE FROM t; -- '`,
+		`SELECT $$'...$$; DELETE FROM t`,
+		`SELECT $q$'...$q$; DELETE FROM t`,
+		`SELECT $$unterminated FROM t`,
+		`SELECT E'unterminated\' FROM t`,
+		`SELECT "unterminated FROM t`,
+	}
+	for _, q := range bad {
+		if _, err := checkReadOnlySQL(q); err == nil {
+			t.Errorf("expected %q rejected", q)
+		} else if app, ok := goerror.As(err); !ok || app.Key != PipeQueryRejected {
+			t.Errorf("expected PipeQueryRejected for %q, got %v", q, err)
+		}
+	}
+}
+
 func TestDataExplorerReads(t *testing.T) {
 	db := newDB(t, "data-explorer")
 	db.Exec(`CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, cents BIGINT)`)

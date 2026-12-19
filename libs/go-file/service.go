@@ -338,7 +338,11 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	}
 	if claim.RowsAffected != 1 {
 		var current File
-		if err := db.First(&current, "id = ?", file.ID).Error; err == nil && current.Status == StatusConfirmed {
+		err := db.First(&current, "id = ?", file.ID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+		}
+		if err == nil && current.Status == StatusConfirmed {
 			return &current, nil
 		}
 		return nil, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
@@ -433,7 +437,11 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 	}
 	if confirmUpdate.RowsAffected != 1 {
 		var current File
-		if err := db.First(&current, "id = ?", file.ID).Error; err == nil && current.Status == StatusConfirmed {
+		err := db.First(&current, "id = ?", file.ID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, goerror.Keyed(http.StatusNotFound, goerror.FileNotFound, nil)
+		}
+		if err == nil && current.Status == StatusConfirmed {
 			return &current, nil
 		}
 		return nil, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
@@ -798,8 +806,12 @@ func (s *Service) ListAttachments(c *gin.Context, entityType, entityID string) (
 	}
 	db := s.dbWithContext(c)
 	var rows []Attachment
-	if err := db.Where("entity_type = ? AND entity_id = ?", entityType, entityID).
-		Order("created_at ASC").Limit(maxFileListLimit).Find(&rows).Error; err != nil {
+	attQuery := db.Model(&Attachment{}).Select("attachments.*").
+		Where("attachments.entity_type = ? AND attachments.entity_id = ?", entityType, entityID)
+	if s.opts.EnforceReadOwnership && !bypass {
+		attQuery = attQuery.Joins("JOIN files ON files.id = attachments.file_id AND files.user_id = ?", fmt.Sprint(user.ID))
+	}
+	if err := attQuery.Order("attachments.created_at ASC").Limit(maxFileListLimit).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {

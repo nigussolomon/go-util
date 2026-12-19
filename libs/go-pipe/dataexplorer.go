@@ -137,12 +137,93 @@ func checkReadOnlySQL(raw string) (string, error) {
 	return statement, nil
 }
 
+func isSQLIdentStart(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_'
+}
+
+func isSQLIdentPart(b byte) bool {
+	return isSQLIdentStart(b) || (b >= '0' && b <= '9')
+}
+
+func isEscapeStringStart(s string, pos int) bool {
+	if pos+1 >= len(s) {
+		return false
+	}
+	if (s[pos] != 'E' && s[pos] != 'e') || s[pos+1] != '\'' {
+		return false
+	}
+	return pos == 0 || !isSQLIdentPart(s[pos-1])
+}
+
+func matchDollarTag(s string, pos int) (string, bool) {
+	if pos >= len(s) || s[pos] != '$' {
+		return "", false
+	}
+	j := pos + 1
+	if j < len(s) && s[j] == '$' {
+		return "$$", true
+	}
+	if j >= len(s) || !isSQLIdentStart(s[j]) {
+		return "", false
+	}
+	j++
+	for j < len(s) && isSQLIdentPart(s[j]) {
+		j++
+	}
+	if j < len(s) && s[j] == '$' {
+		return s[pos : j+1], true
+	}
+	return "", false
+}
+
 // stripSQLComments removes -- and /* */ comments while preserving single-quoted
-// string literals and double-quoted identifiers verbatim.
+// string literals, PostgreSQL E'...' escape strings, dollar-quoted strings, and
+// double-quoted identifiers verbatim.
 func stripSQLComments(s string) string {
 	var out strings.Builder
 	out.Grow(len(s))
 	for i := 0; i < len(s); {
+		if isEscapeStringStart(s, i) {
+			out.WriteByte(s[i])
+			out.WriteByte(s[i+1])
+			i += 2
+			for i < len(s) {
+				if s[i] == '\\' {
+					out.WriteByte(s[i])
+					if i+1 < len(s) {
+						out.WriteByte(s[i+1])
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				out.WriteByte(s[i])
+				if s[i] == '\'' {
+					if i+1 < len(s) && s[i+1] == '\'' {
+						out.WriteByte(s[i+1])
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if tag, ok := matchDollarTag(s, i); ok {
+			out.WriteString(tag)
+			i += len(tag)
+			if end := strings.Index(s[i:], tag); end >= 0 {
+				out.WriteString(s[i : i+end+len(tag)])
+				i += end + len(tag)
+			} else {
+				out.WriteString(s[i:])
+				i = len(s)
+			}
+			continue
+		}
 		if s[i] == '\'' || s[i] == '"' {
 			quote := s[i]
 			out.WriteByte(quote)
@@ -189,13 +270,76 @@ func stripSQLComments(s string) string {
 	return out.String()
 }
 
-// maskSQLLiterals replaces the contents of single-quoted string literals with
-// empty quotes so keyword and semicolon checks ignore data values. It returns
-// false if a single-quoted literal is unterminated.
+// maskSQLLiterals replaces the contents of string literals (standard '...',
+// PostgreSQL E'...' escape strings, and $$...$$ / $tag$...$tag$ dollar-quoted
+// strings) with empty quotes so keyword and semicolon checks ignore data values,
+// while skipping double-quoted identifiers consistently. It returns false if any
+// quoted literal or identifier is unterminated.
 func maskSQLLiterals(s string) (string, bool) {
 	var out strings.Builder
 	out.Grow(len(s))
 	for i := 0; i < len(s); {
+		if isEscapeStringStart(s, i) {
+			out.WriteString("''")
+			i += 2
+			closed := false
+			for i < len(s) {
+				if s[i] == '\\' {
+					if i+1 >= len(s) {
+						return "", false
+					}
+					i += 2
+					continue
+				}
+				if s[i] == '\'' {
+					if i+1 < len(s) && s[i+1] == '\'' {
+						i += 2
+						continue
+					}
+					i++
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return "", false
+			}
+			continue
+		}
+		if tag, ok := matchDollarTag(s, i); ok {
+			i += len(tag)
+			end := strings.Index(s[i:], tag)
+			if end < 0 {
+				return "", false
+			}
+			out.WriteString("''")
+			i += end + len(tag)
+			continue
+		}
+		if s[i] == '"' {
+			out.WriteByte('"')
+			i++
+			closed := false
+			for i < len(s) {
+				out.WriteByte(s[i])
+				if s[i] == '"' {
+					if i+1 < len(s) && s[i+1] == '"' {
+						out.WriteByte(s[i+1])
+						i += 2
+						continue
+					}
+					i++
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return "", false
+			}
+			continue
+		}
 		if s[i] == '\'' {
 			out.WriteString("''")
 			i++

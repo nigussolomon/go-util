@@ -14,7 +14,11 @@ function resolveTheme(theme: ThemePreference): Theme {
   return "light"
 }
 
-export function applyTheme(theme: ThemePreference, storageKey = THEME_KEY) {
+export function applyTheme(
+  theme: ThemePreference,
+  storageKey = THEME_KEY,
+  options?: { persist?: boolean },
+) {
   const resolved = resolveTheme(theme)
   if (typeof document !== "undefined") {
     const root = document.documentElement
@@ -22,12 +26,15 @@ export function applyTheme(theme: ThemePreference, storageKey = THEME_KEY) {
     root.classList.add(resolved)
     root.dataset.theme = resolved
   }
-  if (typeof localStorage !== "undefined") {
+  if ((options?.persist ?? true) && typeof localStorage !== "undefined") {
     localStorage.setItem(storageKey, theme)
   }
 }
 
-export function currentTheme(storageKey = THEME_KEY): ThemePreference {
+export function currentTheme(
+  storageKey = THEME_KEY,
+  fallback: ThemePreference = "system",
+): ThemePreference {
   if (typeof localStorage !== "undefined") {
     const value = localStorage.getItem(storageKey)
     if (value === "light" || value === "dark" || value === "system") return value
@@ -38,5 +45,5 @@ export function currentTheme(storageKey = THEME_KEY): ThemePreference {
     if (document.documentElement.classList.contains("dark")) return "dark"
     if (document.documentElement.classList.contains("light")) return "light"
   }
-  return "system"
+  return fallback
 }

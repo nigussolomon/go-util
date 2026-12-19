@@ -90,7 +90,8 @@ func (s *Service) handleStartImpersonation(c *gin.Context) {
 		abortError(c, err)
 		return
 	}
-	if err := s.targetIsImpersonatable(target, id, actor.ID, input.Portal); err != nil {
+	targetID := fmt.Sprint(s.schema.primaryKey(target))
+	if err := s.targetIsImpersonatable(target, targetID, actor.ID, input.Portal); err != nil {
 		s.emitAudit(c, "impersonation.start", false)
 		abortError(c, err)
 		return
@@ -107,7 +108,7 @@ func (s *Service) handleStartImpersonation(c *gin.Context) {
 		return
 	}
 	record := Impersonation{
-		ActorID: fmt.Sprint(actor.ID), TargetID: fmt.Sprint(id), Portal: input.Portal,
+		ActorID: fmt.Sprint(actor.ID), TargetID: targetID, Portal: input.Portal,
 		EncryptedTokens: encrypted, ExpiresAt: time.Now().UTC().Add(s.impersonationTTL()),
 	}
 	if err := s.db.Create(&record).Error; err != nil {
@@ -122,7 +123,7 @@ func (s *Service) handleStartImpersonation(c *gin.Context) {
 	s.setImpersonationCookies(c, tokens.AccessToken)
 	s.emitAudit(c, "impersonation.start", true)
 	active := &AuthUser{
-		ID: convertID(s.schema, fmt.Sprint(id)), ImpersonatedBy: record.ActorID,
+		ID: convertID(s.schema, targetID), ImpersonatedBy: record.ActorID,
 		Portal: record.Portal, SessionID: fmt.Sprint(record.ID),
 	}
 	respond(c, http.StatusOK, "Impersonation started", map[string]any{

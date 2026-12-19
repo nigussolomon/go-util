@@ -141,3 +141,23 @@ func TestPrometheusDoHandlesErrorStatusAndBodyLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestRunParallelSkipsTasksWhenContextCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	var executed atomic.Int32
+	tasks := make([]func(context.Context) error, 16)
+	for i := range tasks {
+		tasks[i] = func(context.Context) error {
+			executed.Add(1)
+			return nil
+		}
+	}
+	if err := runParallel(ctx, 4, tasks...); err != context.Canceled {
+		t.Fatalf("runParallel() err = %v, want context.Canceled", err)
+	}
+	if got := executed.Load(); got != 0 {
+		t.Fatalf("executed %d tasks on cancelled context, want 0", got)
+	}
+}

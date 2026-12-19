@@ -216,6 +216,7 @@ func (s *sink) UpsertBatch(ctx context.Context, items []upsertItem) ([]string, [
 	}
 
 	var batchErr error
+	landingCommitted := false
 	if s.ns.db == s.db {
 		batchErr = s.ns.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := writeLanding(tx); err != nil {
@@ -226,6 +227,7 @@ func (s *sink) UpsertBatch(ctx context.Context, items []upsertItem) ([]string, [
 	} else {
 		batchErr = s.ns.db.WithContext(ctx).Transaction(writeLanding)
 		if batchErr == nil {
+			landingCommitted = true
 			batchErr = s.db.WithContext(ctx).Transaction(writeLinks)
 		}
 	}
@@ -238,9 +240,38 @@ func (s *sink) UpsertBatch(ctx context.Context, items []upsertItem) ([]string, [
 		return written, failures
 	}
 
+	// Do not fall back to per-row writes or quarantine already-landed rows when
+	// the caller context is canceled.
+	if ctx.Err() != nil {
+		return nil, failures
+	}
+
+	// When landing already committed on a separate namespace DB and only link
+	// persistence failed, retry link writes per row without re-upserting landed rows.
+	if landingCommitted {
+		var written []string
+		for i, it := range validItems {
+			if ctx.Err() != nil {
+				break
+			}
+			if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&links[i]).Error; err != nil {
+				failures = append(failures, upsertFailure{
+					row: it.row, extID: it.extID,
+					err: keyed(500, PipeSinkConflict, map[string]any{"reason": "operation failed"}),
+				})
+				continue
+			}
+			written = append(written, it.extID)
+		}
+		return written, failures
+	}
+
 	// Fallback to per-row upserts so a single bad row does not drop valid siblings.
 	var written []string
 	for _, it := range validItems {
+		if ctx.Err() != nil {
+			break
+		}
 		if err := s.Upsert(ctx, it.row, it.idVal); err != nil {
 			failures = append(failures, upsertFailure{row: it.row, extID: it.extID, err: err})
 			continue

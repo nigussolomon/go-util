@@ -353,6 +353,36 @@ func TestCreatePreservesRawRelationField(t *testing.T) {
 	}
 }
 
+func TestCreateNullRawWithMutatingBeforeCreate(t *testing.T) {
+	db := testDB(t, &Post{}, &Author{})
+	if err := db.Create(&Author{ID: 1, Name: "Ada"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	service := New[Post, CreatePostDTO, UpdatePostDTO](db, Options[Post]{
+		Relations: []RelationConfig{{Property: "Author", Repo: db.Model(&Author{})}},
+		Hooks: Hooks[Post]{
+			BeforeCreate: Hook[Post]{Handler: func(ctx *HookContext[Post]) error {
+				p := ctx.Payload.(CreatePostDTO)
+				p.Title = "from-hook"
+				p.AuthorID = 1
+				ctx.Payload = p
+				return nil
+			}},
+		},
+	})
+
+	created, err := service.Create(testContext(), CreatePostDTO{}, json.RawMessage(`null`))
+	if err != nil {
+		t.Fatalf("create with null raw: %v", err)
+	}
+	if created.Title != "from-hook" {
+		t.Fatalf("title = %q, want %q", created.Title, "from-hook")
+	}
+	if created.Author == nil || created.Author.ID != 1 {
+		t.Fatalf("author relation not resolved: %#v", created.Author)
+	}
+}
+
 func TestNewCachesDTOFieldsAndCursorStrategy(t *testing.T) {
 	db := testDB(t, &Post{})
 	service := New[Post, CreatePostDTO, UpdatePostDTO](db, Options[Post]{

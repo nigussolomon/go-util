@@ -63,8 +63,10 @@ func runClient(args []string) error {
 	}
 	schemasDir := filepath.Join(projectDir, "clients", "packages", "schemas", "src")
 	modulesDir := filepath.Join(projectDir, "internal", "app", "modules")
-	if err := runZod([]string{"--dir", modulesDir, "--out", schemasDir}); err != nil {
-		return err
+	if _, err := os.Stat(modulesDir); err == nil {
+		if err := runZod([]string{"--dir", modulesDir, "--out", schemasDir}); err != nil {
+			return err
+		}
 	}
 	fmt.Printf("added client workspace (%d files refreshed)\n", len(files))
 	return nil

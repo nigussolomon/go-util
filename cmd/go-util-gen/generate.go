@@ -207,22 +207,17 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 
 	// Render one module folder per generated module.
 	for _, mod := range p.Modules {
-		targets := map[string]string{
-			"module/dto.go.tmpl":        filepath.Join("internal/app/modules", mod.Package, mod.Package+".dto.go"),
-			"module/service.go.tmpl":    filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".service.go"),
-			"module/controller.go.tmpl": filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".controller.go"),
-			"module/routes.go.tmpl":     filepath.Join("internal/routes", mod.Package+".go"),
-		}
-		for rel, target := range targets {
-			files = append(files, target)
+		targets := moduleTemplateTargets(mod)
+		for _, item := range targets {
+			files = append(files, item.target)
 			if dryRun {
 				continue
 			}
-			content, err := renderWith(rel, moduleData{Project: p, Module: mod})
+			content, err := renderWith(item.rel, moduleData{Project: p, Module: mod})
 			if err != nil {
 				return nil, err
 			}
-			dest := filepath.Join(outDir, target)
+			dest := filepath.Join(outDir, item.target)
 			if !force {
 				if _, err := os.Stat(dest); err == nil {
 					return nil, fmt.Errorf("refusing to overwrite %s (use --force)", dest)
@@ -237,8 +232,44 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		}
 	}
 
+	// Re-emit module client endpoints, generated index, and Zod schemas so
+	// regenerating with --manifest --force never wipes client module wiring.
+	if p.Client.Enabled && !dryRun && len(p.Modules) > 0 {
+		for _, mod := range p.Modules {
+			rel, err := writeModuleClientEndpoint(mod, outDir, true)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, rel)
+		}
+		if err := writeGeneratedClientIndex(p, outDir); err != nil {
+			return nil, err
+		}
+		modulesDir := filepath.Join(outDir, "internal", "app", "modules")
+		schemasDir := filepath.Join(outDir, "clients", "packages", "schemas", "src")
+		if _, err := os.Stat(modulesDir); err == nil {
+			if err := runZod([]string{"--dir", modulesDir, "--out", schemasDir}); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	sort.Strings(files)
 	return files, nil
+}
+
+type templateTarget struct {
+	rel    string
+	target string
+}
+
+func moduleTemplateTargets(mod Module) []templateTarget {
+	return []templateTarget{
+		{"module/dto.go.tmpl", filepath.Join("internal/app/modules", mod.Package, mod.Package+".dto.go")},
+		{"module/service.go.tmpl", filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".service.go")},
+		{"module/controller.go.tmpl", filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".controller.go")},
+		{"module/routes.go.tmpl", filepath.Join("internal/routes", mod.Package+".go")},
+	}
 }
 
 // writeModuleFiles writes ONLY the files owned by `go-util-gen module`: the
@@ -248,6 +279,25 @@ func writeModuleFiles(p Project, mod Module, outDir string, force, dryRun bool) 
 	if err := p.validate(); err != nil {
 		return nil, err
 	}
+	wiringTargets := []templateTarget{
+		{"go-util-gen.yaml.tmpl", manifestName},
+		{"internal/app/registry_modules_gen.go.tmpl", "internal/app/registry_modules_gen.go"},
+		{"internal/routes/routes_modules_gen.go.tmpl", "internal/routes/routes_modules_gen.go"},
+		{"internal/config/database_modules_gen.go.tmpl", "internal/config/database_modules_gen.go"},
+	}
+	moduleTargets := moduleTemplateTargets(mod)
+
+	// Check all target module files for existence before writing any wiring
+	// files or manifest so a refused overwrite leaves the project untouched.
+	if !force && !dryRun {
+		for _, item := range moduleTargets {
+			dest := filepath.Join(outDir, item.target)
+			if _, err := os.Stat(dest); err == nil {
+				return nil, fmt.Errorf("refusing to overwrite %s (use --force)", dest)
+			}
+		}
+	}
+
 	var files []string
 	writeRendered := func(rel, target string, data any, allowOverwrite bool) error {
 		files = append(files, target)
@@ -271,25 +321,15 @@ func writeModuleFiles(p Project, mod Module, outDir string, force, dryRun bool) 
 	}
 
 	// Generated wiring files & manifest are always owned by go-util-gen.
-	for rel, target := range map[string]string{
-		"go-util-gen.yaml.tmpl":                        manifestName,
-		"internal/app/registry_modules_gen.go.tmpl":    "internal/app/registry_modules_gen.go",
-		"internal/routes/routes_modules_gen.go.tmpl":   "internal/routes/routes_modules_gen.go",
-		"internal/config/database_modules_gen.go.tmpl": "internal/config/database_modules_gen.go",
-	} {
-		if err := writeRendered(rel, target, p, true); err != nil {
+	for _, item := range wiringTargets {
+		if err := writeRendered(item.rel, item.target, p, true); err != nil {
 			return nil, err
 		}
 	}
 
 	// Target module files respect --force so existing modules aren't clobbered.
-	for rel, target := range map[string]string{
-		"module/dto.go.tmpl":        filepath.Join("internal/app/modules", mod.Package, mod.Package+".dto.go"),
-		"module/service.go.tmpl":    filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".service.go"),
-		"module/controller.go.tmpl": filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".controller.go"),
-		"module/routes.go.tmpl":     filepath.Join("internal/routes", mod.Package+".go"),
-	} {
-		if err := writeRendered(rel, target, moduleData{Project: p, Module: mod}, force); err != nil {
+	for _, item := range moduleTargets {
+		if err := writeRendered(item.rel, item.target, moduleData{Project: p, Module: mod}, force); err != nil {
 			return nil, err
 		}
 	}

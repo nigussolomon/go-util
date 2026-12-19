@@ -370,7 +370,7 @@ func (s *Service[E, C, U]) Create(c *gin.Context, payload C, raw ...json.RawMess
 			if s.opts.Hooks.BeforeCreate.Handler != nil && !bytes.Equal(beforeHook, afterHook) {
 				var newMap map[string]any
 				if mapErr := json.Unmarshal(afterHook, &newMap); mapErr == nil {
-					if len(rawBytes) == 0 {
+					if len(rawBytes) == 0 || payloadMap == nil {
 						payloadMap = newMap
 					} else {
 						for k, v := range newMap {

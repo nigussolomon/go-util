@@ -350,3 +350,180 @@ func TestNotificationIndexesExist(t *testing.T) {
 		}
 	}
 }
+
+func TestReserveNotificationReclaimClearsLeaseOwnerAndGuardsTerminalStates(t *testing.T) {
+	service := workerService(t, &fakeMailer{}, &WorkerOptions{})
+	payload := EmailPayload{To: []string{"a@example.com"}, Subject: "Hello", Text: "Body"}
+	hash := notificationPayloadHash(payload)
+	input := notificationInput{
+		UserID: nullableString("user-1"), Channel: "email", Provider: "smtp",
+		Title: payload.Subject, Subject: payload.Subject, Body: payload.Text,
+		To: "a@example.com", Metadata: emailMetadata(payload),
+	}
+
+	// Part A: Reclaiming an expired sending lease must clear lease_owner.
+	expired := time.Now().UTC().Add(-time.Minute)
+	keyA := notificationDedupeKey("evt-reclaim-owner", "user-1", "email", "a@example.com")
+	rowA := Notification{
+		ID: newUUID(), UserID: nullableString("user-1"), Channel: "email", Provider: "smtp",
+		EventID: "evt-reclaim-owner", DedupeKey: &keyA, PayloadHash: hash,
+		Status: "sending", AttemptCount: 1,
+		LeaseOwner: stringPointer("crashed-worker"), LeaseExpiresAt: &expired,
+	}
+	if err := service.db.Create(&rowA).Error; err != nil {
+		t.Fatal(err)
+	}
+	resA, err := service.reserveNotification("evt-reclaim-owner", "user-1", "email", "a@example.com", hash, input, "sending")
+	if err != nil {
+		t.Fatalf("reclaim failed: %v", err)
+	}
+	if resA.replay {
+		t.Fatal("expected reclaim, got replay")
+	}
+	if resA.record.LeaseOwner != nil {
+		t.Fatalf("in-memory LeaseOwner = %v, want nil", *resA.record.LeaseOwner)
+	}
+	var gotA Notification
+	if err := service.db.First(&gotA, "id = ?", rowA.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if gotA.LeaseOwner != nil {
+		t.Fatalf("persisted LeaseOwner = %v, want nil", *gotA.LeaseOwner)
+	}
+
+	// Part B: If the row transitions to delivered between read and reclaim UPDATE,
+	// the reclaim UPDATE must not overwrite the terminal state.
+	keyB := notificationDedupeKey("evt-concurrent-delivered", "user-1", "email", "a@example.com")
+	rowB := Notification{
+		ID: newUUID(), UserID: nullableString("user-1"), Channel: "email", Provider: "smtp",
+		EventID: "evt-concurrent-delivered", DedupeKey: &keyB, PayloadHash: hash,
+		Status: "sending", AttemptCount: 1,
+		LeaseOwner: stringPointer("finishing-worker"), LeaseExpiresAt: &expired,
+	}
+	if err := service.db.Create(&rowB).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	fired := false
+	cbName := "test:concurrent_deliver_before_reclaim"
+	if err := service.db.Callback().Query().After("gorm:query").Register(cbName, func(tx *gorm.DB) {
+		if fired || tx.Statement.Table != "notifications" {
+			return
+		}
+		if rec, ok := tx.Statement.Dest.(*Notification); !ok || rec.ID != rowB.ID {
+			return
+		}
+		fired = true
+		// Simulate the finishing worker completing delivery after reserveNotification
+		// read the expired sending row and before it runs the reclaim UPDATE.
+		_ = service.db.Session(&gorm.Session{SkipHooks: true}).
+			Exec("UPDATE notifications SET status = 'delivered', lease_owner = NULL, lease_expires_at = NULL WHERE id = ?", rowB.ID).Error
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = service.db.Callback().Query().Remove(cbName)
+	}()
+
+	resB, err := service.reserveNotification("evt-concurrent-delivered", "user-1", "email", "a@example.com", hash, input, "sending")
+	if err != nil {
+		t.Fatalf("reserveNotification returned unexpected error: %v", err)
+	}
+	if !resB.replay || resB.record == nil || resB.record.Status != "delivered" {
+		t.Fatalf("expected replay of delivered row, got replay=%v record=%#v", resB.replay, resB.record)
+	}
+	var gotB Notification
+	if err := service.db.First(&gotB, "id = ?", rowB.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if gotB.Status != "delivered" {
+		t.Fatalf("persisted status = %q, want delivered", gotB.Status)
+	}
+}
+
+func TestNotificationMetadataSanitizedInHistoryAndEmitButPreservedInDB(t *testing.T) {
+	db := testDB(t)
+	hub := &fakeHub{}
+	messenger := &fakeMessenger{responses: []*messaging.SendResponse{{Success: true}}}
+	mailer := &fakeMailer{}
+	service, err := New(Options{DB: db, Hub: hub, Messenger: messenger, Mailer: mailer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RegisterDeviceToken("user-1", "tok-1", "web", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := service.Email(EmailPayload{
+		To:      []string{"user@example.com"},
+		CC:      []string{"cc@example.com"},
+		BCC:     []string{"secret-bcc@example.com"},
+		Subject: "Notice",
+		Text:    "Hello",
+	}, "user-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Push("user-1", PushPayload{
+		Title:       "Alert",
+		Body:        "Check this",
+		ImageURL:    "https://example.com/img.png",
+		ClickAction: "/items/1",
+		Data:        map[string]string{"orderId": "42"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(hub.events) != 2 {
+		t.Fatalf("hub events = %d, want 2", len(hub.events))
+	}
+	for _, ev := range hub.events {
+		rec, ok := ev.payload.(*Notification)
+		if !ok {
+			t.Fatalf("unexpected hub payload type: %T", ev.payload)
+		}
+		if _, leaked := rec.Metadata["bcc"]; leaked {
+			t.Fatalf("WebSocket emit leaked bcc: %#v", rec.Metadata)
+		}
+		if _, leaked := rec.Metadata[pushEnvelopeKey]; leaked {
+			t.Fatalf("WebSocket emit leaked %s: %#v", pushEnvelopeKey, rec.Metadata)
+		}
+	}
+
+	history, err := service.GetNotifications(NotifyHistoryQuery{UserID: "user-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history.Data) != 2 {
+		t.Fatalf("history count = %d, want 2", len(history.Data))
+	}
+	for _, rec := range history.Data {
+		if _, leaked := rec.Metadata["bcc"]; leaked {
+			t.Fatalf("GetNotifications leaked bcc: %#v", rec.Metadata)
+		}
+		if _, leaked := rec.Metadata[pushEnvelopeKey]; leaked {
+			t.Fatalf("GetNotifications leaked %s: %#v", pushEnvelopeKey, rec.Metadata)
+		}
+	}
+
+	// Verify DB rows retain internal delivery metadata for worker use.
+	var rawRows []Notification
+	if err := db.Where("user_id = ?", "user-1").Find(&rawRows).Error; err != nil {
+		t.Fatal(err)
+	}
+	foundBCC, foundPushEnv := false, false
+	for _, row := range rawRows {
+		if row.Channel == "email" {
+			if _, ok := row.Metadata["bcc"]; ok {
+				foundBCC = true
+			}
+		}
+		if row.Channel == "push" {
+			if _, ok := row.Metadata[pushEnvelopeKey]; ok {
+				foundPushEnv = true
+			}
+		}
+	}
+	if !foundBCC || !foundPushEnv {
+		t.Fatalf("expected DB rows to retain bcc (%v) and %s (%v)", foundBCC, pushEnvelopeKey, foundPushEnv)
+	}
+}

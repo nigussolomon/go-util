@@ -88,7 +88,7 @@ func (s *Service) handleGoogleCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=unverified"))
 		return
 	}
-	user, err := s.linkOAuthUser(info)
+	user, isNew, err := s.prepareOAuthUser(info)
 	if err != nil {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=link_failed"))
 		return
@@ -98,15 +98,23 @@ func (s *Service) handleGoogleCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=inactive"))
 		return
 	}
-	if !s.portalAllowed(c, user) {
+	portalOK := s.portalAllowedWithLinks(c, nil)
+	if !isNew {
+		portalOK = s.portalAllowed(c, user)
+	}
+	if !portalOK {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=portal_denied"))
+		return
+	}
+	if err := s.persistOAuthUser(user, isNew, info); err != nil {
+		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=link_failed"))
 		return
 	}
 	s.setAuditUser(c, user)
 	if s.mfaEnabled(user) {
 		if s.opts.OTP == nil || !s.opts.OTP.Enabled {
 			s.emitAudit(c, "oauth.connect", false)
-			c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=mfa_required"))
+			c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=mfa_unavailable"))
 			return
 		}
 		identifier := s.schema.stringField(user, s.identifierGoName)

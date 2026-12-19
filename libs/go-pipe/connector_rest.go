@@ -45,14 +45,21 @@ func newRESTConnector(def PipeDefinition, secrets Secrets) (*restConnector, erro
 		client:       &http.Client{Timeout: 30 * time.Second},
 		allowedHosts: def.Source.Connection.AllowedHosts,
 	}
-	// SSRF guard: when an allowlist is configured, fail closed if the base URL host
-	// or any redirect target host is not explicitly permitted.
+	// SSRF guard: when an allowlist is configured, fail closed if the base URL host,
+	// the combined baseURL+resource host, or any redirect target host is not explicitly permitted.
 	if len(c.allowedHosts) > 0 {
 		u, perr := url.Parse(c.baseURL)
 		if perr != nil {
 			return nil, keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid baseUrl"})
 		}
 		if err := c.validateHost(u); err != nil {
+			return nil, err
+		}
+		fullURL, perr := url.Parse(c.baseURL + c.resource)
+		if perr != nil {
+			return nil, keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid request URL"})
+		}
+		if err := c.validateHost(fullURL); err != nil {
 			return nil, err
 		}
 	}

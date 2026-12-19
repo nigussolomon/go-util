@@ -3,6 +3,7 @@ package gofile
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -204,5 +205,142 @@ func TestCleanupOrdersOldestFirstAndHonorsContext(t *testing.T) {
 	}
 	if remaining.ID != newer.FileID {
 		t.Fatalf("expected newer session %s to remain, got %s", newer.FileID, remaining.ID)
+	}
+}
+
+func TestCleanupRestoresRowWhenParentContextCanceled(t *testing.T) {
+	service, store, db := testServiceWithUpload(t, nil)
+	stale := requestUpload(t, service, "")
+	store.objects[stale.Key] = true
+	if err := db.Model(&File{}).Where("id = ?", stale.FileID).
+		Update("updated_at", time.Now().UTC().Add(-48*time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	store.onDelete = func(key string) {
+		if key == stale.Key {
+			cancel()
+			store.deleteErr = context.Canceled
+		}
+	}
+
+	result, err := CleanupAbandonedUploads(ctx, db, store, 24*time.Hour, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Errors != 1 || result.SessionsDeleted != 0 {
+		t.Fatalf("result = %#v, want Errors=1 SessionsDeleted=0", result)
+	}
+
+	var row File
+	if err := db.First(&row, "id = ?", stale.FileID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != StatusPending {
+		t.Fatalf("status after canceled delete = %q, want %q", row.Status, StatusPending)
+	}
+}
+
+func TestListAttachmentsOwnershipJoinBeforeLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeStore{objects: map[string]bool{}, contents: map[string][]byte{}, sizes: map[string]int64{}}
+	service, err := New(Options{DB: db, Store: store, EnforceReadOwnership: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := time.Now().UTC().Add(-time.Hour)
+	for i := 0; i < maxFileListLimit+5; i++ {
+		f := File{
+			ID: fmt.Sprintf("other-file-%d", i), OriginalName: "other.txt", StoredName: fmt.Sprintf("other-%d.txt", i),
+			MimeType: "text/plain", Bucket: "test-bucket", Key: fmt.Sprintf("uploads/other-%d.txt", i),
+			UserID: "other-user", Status: StatusConfirmed, CreatedAt: base.Add(time.Duration(i) * time.Second), UpdatedAt: base,
+		}
+		if err := db.Create(&f).Error; err != nil {
+			t.Fatal(err)
+		}
+		att := Attachment{
+			ID: fmt.Sprintf("other-att-%d", i), EntityType: "doc", EntityID: "1", FileID: f.ID,
+			CreatedAt: base.Add(time.Duration(i) * time.Second),
+		}
+		if err := db.Create(&att).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ownFile := File{
+		ID: "own-file", OriginalName: "mine.txt", StoredName: "mine.txt",
+		MimeType: "text/plain", Bucket: "test-bucket", Key: "uploads/mine.txt",
+		UserID: "7", Status: StatusConfirmed, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := db.Create(&ownFile).Error; err != nil {
+		t.Fatal(err)
+	}
+	ownAtt := Attachment{
+		ID: "own-att", EntityType: "doc", EntityID: "1", FileID: ownFile.ID, CreatedAt: time.Now().UTC(),
+	}
+	if err := db.Create(&ownAtt).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := service.ListAttachments(uploadContext(""), "doc", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != ownAtt.ID || got[0].File == nil || got[0].File.ID != ownFile.ID {
+		t.Fatalf("ListAttachments = %#v, want 1 attachment (%s)", got, ownAtt.ID)
+	}
+}
+
+type hookObjectStore struct {
+	ObjectStore
+	onObjectInfo func(key string)
+}
+
+func (h *hookObjectStore) ObjectInfo(ctx context.Context, key string) (bool, int64, error) {
+	if h.onObjectInfo != nil {
+		h.onObjectInfo(key)
+	}
+	return h.ObjectStore.ObjectInfo(ctx, key)
+}
+
+func TestConfirmUploadReturnsNotFoundWhenRowDeletedConcurrently(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	baseStore := &fakeStore{objects: map[string]bool{}, contents: map[string][]byte{}, sizes: map[string]int64{}}
+	store := &hookObjectStore{ObjectStore: baseStore}
+	service, err := New(Options{DB: db, Store: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	upload := requestUpload(t, service, "")
+	baseStore.objects[upload.Key] = true
+	baseStore.sizes[upload.Key] = 10
+
+	store.onObjectInfo = func(key string) {
+		if key == upload.Key {
+			_ = db.Where("id = ?", upload.FileID).Delete(&File{}).Error
+		}
+	}
+
+	_, err = service.ConfirmUpload(uploadContext(""), ConfirmUploadDTO{FileID: upload.FileID, Key: upload.Key})
+	appErr, ok := err.(*goerror.AppError)
+	if !ok || appErr.StatusCode != http.StatusNotFound || appErr.Key != goerror.FileNotFound {
+		t.Fatalf("ConfirmUpload err = %v, want 404 FILE_NOT_FOUND", err)
 	}
 }

@@ -47,7 +47,12 @@ func NewS3Service(opts S3Options) (*S3Service, error) {
 	if opts.HTTPClient != nil {
 		loadOpts = append(loadOpts, config.WithHTTPClient(opts.HTTPClient))
 	} else {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
+		var transport *http.Transport
+		if dt, ok := http.DefaultTransport.(*http.Transport); ok && dt != nil {
+			transport = dt.Clone()
+		} else {
+			transport = &http.Transport{}
+		}
 		transport.DialContext = (&net.Dialer{
 			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,

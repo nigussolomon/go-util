@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -824,5 +825,179 @@ type Order struct {
 				t.Fatalf("go test ./... failed: %v\n%s", err, out)
 			}
 		})
+	}
+}
+
+func TestClientOnZeroModuleProjectWithoutModulesDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := run([]string{"--no-git", "--no-client", "--module", "github.com/acme/empty", "--out", dir, "empty"}); err != nil {
+		t.Fatal(err)
+	}
+	modulesDir := filepath.Join(dir, "internal", "app", "modules")
+	if err := os.RemoveAll(modulesDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := runZod([]string{"--dir", modulesDir, "--out", filepath.Join(dir, "web", "schemas")}); err != nil {
+		t.Fatalf("runZod on missing directory should succeed cleanly, got: %v", err)
+	}
+	if err := runClient([]string{"--project", dir}); err != nil {
+		t.Fatalf("runClient on 0-module project without modules dir failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "clients", "package.json")); err != nil {
+		t.Fatalf("expected client workspace to be created: %v", err)
+	}
+}
+
+func TestManifestForcePreservesModuleClientEndpoints(t *testing.T) {
+	dir := t.TempDir()
+	if err := run([]string{"--no-git", "--module", "github.com/acme/shop", "--out", dir, "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := `package models
+
+// @gen:resource orders
+
+type Order struct {
+	ID   uint   ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Name string ` + "`json:\"name\"`" + `
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "models", "order.go"), []byte(model), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runModule([]string{"--project", dir, "./models/order.go"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Regenerating from the manifest with --force must preserve module endpoints,
+	// endpoints/generated.ts exports, and generated Zod schemas.
+	if err := run([]string{"--manifest", filepath.Join(dir, manifestName), "--out", dir, "--force"}); err != nil {
+		t.Fatal(err)
+	}
+	endpointPath := filepath.Join(dir, "clients", "packages", "api", "src", "endpoints", "orders.ts")
+	if _, err := os.Stat(endpointPath); err != nil {
+		t.Fatalf("module client endpoint missing after --manifest --force: %v", err)
+	}
+	genIndex, err := os.ReadFile(filepath.Join(dir, "clients", "packages", "api", "src", "endpoints", "generated.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(genIndex), `export * from "./orders"`) {
+		t.Fatalf("generated.ts lost orders export after --manifest --force:\n%s", genIndex)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "clients", "packages", "schemas", "src", "orders.ts")); err != nil {
+		t.Fatalf("zod schema missing after --manifest --force: %v", err)
+	}
+}
+
+func TestWriteModuleFilesRefusesOverwriteWithoutModifyingWiring(t *testing.T) {
+	dir := t.TempDir()
+	p := fullProject()
+	p.Name = "shop"
+	p.Module = "github.com/acme/shop"
+	if _, err := Generate(p, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+
+	wiringPaths := []string{
+		manifestName,
+		"internal/app/registry_modules_gen.go",
+		"internal/routes/routes_modules_gen.go",
+		"internal/config/database_modules_gen.go",
+	}
+	before := make(map[string]string, len(wiringPaths))
+	for _, rel := range wiringPaths {
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[rel] = string(data)
+	}
+
+	// Pre-create one target module file so writeModuleFiles without --force fails.
+	existingRoute := filepath.Join(dir, "internal", "routes", "orders.go")
+	if err := os.WriteFile(existingRoute, []byte("// hand-edited route\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mod := Module{
+		Name: "Order", Package: "orders", Resource: "orders", Table: "orders",
+		ModelPath: "./models/order.go", ModelImport: "github.com/acme/shop/models",
+		ModelAlias: "ordermodel", Entity: "ordermodel.Order",
+	}
+	p.Modules = append(p.Modules, mod)
+
+	_, err := writeModuleFiles(p, mod, dir, false, false)
+	if err == nil || !strings.Contains(err.Error(), "refusing to overwrite") {
+		t.Fatalf("expected refusing to overwrite error, got: %v", err)
+	}
+	for _, rel := range wiringPaths {
+		after, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(after) != before[rel] {
+			t.Errorf("%s was modified even though writeModuleFiles failed", rel)
+		}
+	}
+	routeAfter, err := os.ReadFile(existingRoute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(routeAfter) != "// hand-edited route\n" {
+		t.Errorf("existing module file was modified: %s", routeAfter)
+	}
+}
+
+func TestTitleWithQuotesRendersValidClientJSON(t *testing.T) {
+	dir := t.TempDir()
+	p := fullProject()
+	p.Title = `Acme "Pro" API`
+	p.Client.Enabled = true
+	if _, err := Generate(p, dir, false, false); err != nil {
+		t.Fatal(err)
+	}
+
+	clientCfgRaw, err := os.ReadFile(filepath.Join(dir, "clients", "client.config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clientCfg struct {
+		App struct {
+			Name    string `json:"name"`
+			Tagline string `json:"tagline"`
+		} `json:"app"`
+	}
+	if err := json.Unmarshal(clientCfgRaw, &clientCfg); err != nil {
+		t.Fatalf("client.config.json is invalid JSON: %v\n%s", err, clientCfgRaw)
+	}
+	if clientCfg.App.Name != `Acme "Pro" API` {
+		t.Errorf("unexpected app.name: %q", clientCfg.App.Name)
+	}
+	if clientCfg.App.Tagline != `Acme "Pro" API workspace` {
+		t.Errorf("unexpected app.tagline: %q", clientCfg.App.Tagline)
+	}
+
+	portalCfgRaw, err := os.ReadFile(filepath.Join(dir, "clients", "apps", "admin", "portal.config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var portalCfg struct {
+		Name       string `json:"name"`
+		Workspaces []struct {
+			Name string `json:"name"`
+		} `json:"workspaces"`
+	}
+	if err := json.Unmarshal(portalCfgRaw, &portalCfg); err != nil {
+		t.Fatalf("portal.config.json is invalid JSON: %v\n%s", err, portalCfgRaw)
+	}
+	if portalCfg.Name != `Acme "Pro" API Admin` {
+		t.Errorf("unexpected portal name: %q", portalCfg.Name)
+	}
+	if len(portalCfg.Workspaces) == 0 || portalCfg.Workspaces[0].Name != `Acme "Pro" API Admin` {
+		t.Errorf("unexpected workspace name: %+v", portalCfg.Workspaces)
 	}
 }

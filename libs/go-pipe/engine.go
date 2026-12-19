@@ -522,11 +522,23 @@ func (e *Engine) handleOrphans(ctx context.Context, ns *namespace, def PipeDefin
 			switch s.Orphans {
 			case OrphansFlag:
 				flagged := false
+				_, childCols := identityColumns(def.StreamDefinition(s))
+				orderParts := make([]string, 0, len(childCols)+1)
+				for _, col := range childCols {
+					if col != "" {
+						orderParts = append(orderParts, quoteIdent(col)+" ASC")
+					}
+				}
+				if len(orderParts) == 0 {
+					orderParts = append(orderParts, quoteIdent(ref.Key)+" ASC")
+				}
+				orderClause := strings.Join(orderParts, ", ")
 				for offset := 0; ; offset += orphanBatchSize {
 					var batch []map[string]any
 					if err := ns.db.WithContext(ctx).
 						Table(ns.gormTable(s.Mapping.Target.Table)).
 						Where(orphanCond).
+						Order(orderClause).
 						Limit(orphanBatchSize).
 						Offset(offset).
 						Find(&batch).Error; err != nil {
