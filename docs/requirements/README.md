@@ -15,6 +15,7 @@ This directory holds the authoritative **requirements specifications** for each
 | [`../../libs/go-audit/README.md`](../../libs/go-audit/README.md) | `go-audit` | Request capture, structured logging, OpenTelemetry metrics, audit enrichment |
 | [`go-notify.md`](./go-notify.md) | `go-notify` | FCM push, SMTP email, device tokens, history, WebSocket stream |
 | [`go-pipe.md`](./go-pipe.md) | `go-pipe` | Read-only data pipe: REST/DB/CSV → transform → disposable GORM sink, action-only audit |
+| [`go-bot.md`](./go-bot.md) | `go-bot` | Multi-bot webhook routing, durable update queue, management/ops API, embedded UI |
 | [`demo-app.md`](./demo-app.md) | app | Demo app + `db/` compose stack |
 
 ## How to read a requirements doc
