@@ -54,6 +54,16 @@ const (
 	IdempotencyResponseTooLarge      ErrorKey = "IDEMPOTENCY_RESPONSE_TOO_LARGE"
 	DBDuplicateEntry                 ErrorKey = "DB_DUPLICATE_ENTRY"
 	DBQueryFailed                    ErrorKey = "DB_QUERY_FAILED"
+	BotSlugConflict                  ErrorKey = "BOT_SLUG_CONFLICT"
+	BotDisabled                      ErrorKey = "BOT_DISABLED"
+	BotSecretMismatch                ErrorKey = "BOT_SECRET_MISMATCH"
+	BotQueueUnavailable              ErrorKey = "BOT_QUEUE_UNAVAILABLE"
+	BotUpdateNotFound                ErrorKey = "BOT_UPDATE_NOT_FOUND"
+	BotInvalidTransition             ErrorKey = "BOT_INVALID_TRANSITION"
+	BotPayloadTooLarge               ErrorKey = "BOT_PAYLOAD_TOO_LARGE"
+	BotSendFailed                    ErrorKey = "BOT_SEND_FAILED"
+	BotRateLimited                   ErrorKey = "BOT_RATE_LIMITED"
+	BotAuditUnavailable              ErrorKey = "BOT_AUDIT_UNAVAILABLE"
 )
 
 // Sentinel errors for non-keyed conditions. They map to generic keys while

@@ -88,6 +88,16 @@ var defaultMessages = map[string]map[string]string{
 		string(IdempotencyResponseTooLarge):      "The idempotent response is too large to store",
 		string(DBDuplicateEntry):                 "A record with these values already exists",
 		string(DBQueryFailed):                    "The database operation failed",
+		string(BotSlugConflict):                  "A bot with this routing key already exists",
+		string(BotDisabled):                      "The bot is disabled",
+		string(BotSecretMismatch):                "The webhook secret is invalid",
+		string(BotQueueUnavailable):              "The update queue is temporarily unavailable",
+		string(BotUpdateNotFound):                "The queued update was not found",
+		string(BotInvalidTransition):             "The update cannot transition from its current state",
+		string(BotPayloadTooLarge):               "The webhook payload is too large",
+		string(BotSendFailed):                    "The message could not be delivered",
+		string(BotRateLimited):                   "Too many messages were requested",
+		string(BotAuditUnavailable):              "The audit log is not configured",
 	},
 }
 
