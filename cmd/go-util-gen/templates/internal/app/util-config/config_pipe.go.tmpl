@@ -36,7 +36,8 @@ func NewPipeEngine(cfg config.Config, db *gorm.DB, authService *goauth.Service, 
 		Secrets:      gopipe.NewSecrets(),
 		Authorizer:   authService,
 		Controller: &gopipe.ControllerOptions{
-			Path: "pipes",
+			Enable: true,
+			Path:   "pipes",
 			Permissions: gopipe.PipePermissions{
 				List: "admin.access", Upload: "admin.access", Enable: "admin.access",
 				Disable: "admin.access", Run: "admin.access", GetRun: "admin.access",

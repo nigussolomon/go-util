@@ -48,8 +48,19 @@ export function FileUpload({
   const [items, setItems] = React.useState<UploadItem[]>([])
   const [dragging, setDragging] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
+  const previewUrlsRef = React.useRef<Set<string>>(new Set())
   const [requestUpload] = useRequestUploadMutation()
   const [confirmUpload] = useConfirmUploadMutation()
+
+  React.useEffect(() => {
+    const urls = previewUrlsRef.current
+    return () => {
+      for (const url of urls) {
+        URL.revokeObjectURL(url)
+      }
+      urls.clear()
+    }
+  }, [])
 
   const update = React.useCallback((id: string, patch: Partial<UploadItem>) => {
     setItems((current) =>
@@ -63,6 +74,7 @@ export function FileUpload({
       const preview = file.type.startsWith("image/")
         ? URL.createObjectURL(file)
         : undefined
+      if (preview) previewUrlsRef.current.add(preview)
       setItems((current) => [
         ...current,
         { id, file, progress: 0, status: "uploading", preview },
@@ -195,7 +207,14 @@ export function FileUpload({
                     size="icon"
                     className="size-7 shrink-0"
                     onClick={() =>
-                      setItems((current) => current.filter((i) => i.id !== item.id))
+                      setItems((current) => {
+                        const target = current.find((i) => i.id === item.id)
+                        if (target?.preview) {
+                          URL.revokeObjectURL(target.preview)
+                          previewUrlsRef.current.delete(target.preview)
+                        }
+                        return current.filter((i) => i.id !== item.id)
+                      })
                     }
                     aria-label="Remove"
                   >

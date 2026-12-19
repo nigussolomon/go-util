@@ -135,7 +135,7 @@ export function App() {
   return (
     <ToastProvider>
       <TooltipProvider>
-        <AuthProvider>
+        <AuthProvider impersonationEnabled={clientConfig.features.impersonation !== false}>
           <RouteAccessProvider
             permissions={ROUTE_PERMISSIONS}
             publicPaths={PUBLIC_PATHS}

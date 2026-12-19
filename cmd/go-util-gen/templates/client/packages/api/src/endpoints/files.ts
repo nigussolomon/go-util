@@ -65,6 +65,7 @@ export const fileEndpoints = api.injectEndpoints({
         url: "/files/upload-url", method: "POST", body,
         headers: idempotencyHeaders(idempotencyKey),
       }),
+      invalidatesTags: ["Audit"],
     }),
     confirmUpload: builder.mutation<unknown, { fileId: string; key: string; idempotencyKey: string }>({
       query: ({ idempotencyKey, ...body }) => ({

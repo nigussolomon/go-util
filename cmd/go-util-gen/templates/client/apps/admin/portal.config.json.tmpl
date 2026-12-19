@@ -1,34 +1,16 @@
 {
   "id": "admin",
-  "name": "Admin Portal",
-  "url": "http://admin.example.com:5199",
+  "name": "[[ .Title ]] Admin",
+  "url": "http://localhost:5199",
   "workspaces": [
     {
-      "id": "acme-admin",
-      "name": "Acme Admin",
+      "id": "[[ .Name ]]-admin",
+      "name": "[[ .Title ]] Admin",
       "description": "Primary administration workspace",
       "plan": "Enterprise",
       "logo": "LayoutBottomIcon",
       "logoUrl": null,
       "accentColor": "#2563eb"
-    },
-    {
-      "id": "acme-sandbox",
-      "name": "Acme Sandbox",
-      "description": "Non-production testing workspace",
-      "plan": "Starter",
-      "logo": "BoxIcon",
-      "logoUrl": null,
-      "accentColor": "#7c3aed"
-    },
-    {
-      "id": "partner-portal",
-      "name": "Partner Portal",
-      "description": "External partner access workspace",
-      "plan": "Team",
-      "logo": "GlobeIcon",
-      "logoUrl": null,
-      "accentColor": "#0d9488"
     }
   ],
   "navigation": [
@@ -40,15 +22,7 @@
           "url": "/dashboard",
           "icon": "HomeIcon",
           "workspaces": [
-            "acme-admin"
-          ]
-        },
-        {
-          "title": "Sandbox Overview",
-          "url": "/dashboard",
-          "icon": "BoxIcon",
-          "workspaces": [
-            "acme-sandbox"
+            "[[ .Name ]]-admin"
           ]
         }
       ]
@@ -61,34 +35,34 @@
           "url": "/users",
           "icon": "UserIcon",
           "workspaces": [
-            "acme-admin"
+            "[[ .Name ]]-admin"
           ],
-          "permission": "users.read"
+          "permission": "users.manage"
         },
         {
           "title": "Access Control",
           "url": "/access-control",
           "icon": "Shield01Icon",
           "workspaces": [
-            "acme-admin"
+            "[[ .Name ]]-admin"
           ],
-          "permission": "accessControl.read"
+          "permission": "admin.access"
         },
         {
           "title": "Audit Log",
           "url": "/audit-logs",
           "icon": "HistoryIcon",
           "workspaces": [
-            "acme-admin"
+            "[[ .Name ]]-admin"
           ],
-          "permission": "audit.read"
+          "permission": "admin.access"
         },
         {
           "title": "Observability",
           "url": "/observability",
           "icon": "Time04Icon",
           "workspaces": [
-            "acme-admin"
+            "[[ .Name ]]-admin"
           ],
           "permission": "admin.access"
         },
@@ -97,7 +71,7 @@
           "url": "/files",
           "icon": "File01Icon",
           "workspaces": [
-            "acme-admin"
+            "[[ .Name ]]-admin"
           ],
           "permission": "files.read"
         },
@@ -106,7 +80,7 @@
           "url": "/keys",
           "icon": "Key01Icon",
           "workspaces": [
-            "acme-admin"
+            "[[ .Name ]]-admin"
           ],
           "permission": "admin.access"
         }
@@ -120,7 +94,7 @@
           "url": "/settings",
           "icon": "Settings01Icon",
           "workspaces": [
-            "acme-admin"
+            "[[ .Name ]]-admin"
           ]
         }
       ]

@@ -3,6 +3,7 @@
 import {
   useAttachFileMutation,
   useDetachFileMutation,
+  useLazyGetDownloadUrlQuery,
   useListAttachmentsQuery,
 } from "@workspace/api"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -29,10 +30,24 @@ export function AttachmentManager({
   const id = String(entityId)
   const [attach, { isLoading: attaching }] = useAttachFileMutation()
   const [detach, { isLoading: detaching }] = useDetachFileMutation()
+  const [getDownloadUrl, { isFetching: downloading }] = useLazyGetDownloadUrlQuery()
   const { data, isLoading } = useListAttachmentsQuery(
     { entityType, entityId: id },
     { skip: !id },
   )
+
+  async function download(fileId: string) {
+    try {
+      const result = await getDownloadUrl(fileId).unwrap()
+      if (result.data?.downloadUrl) {
+        window.open(result.data.downloadUrl, "_blank", "noopener,noreferrer")
+      } else {
+        toast.error("Download unavailable")
+      }
+    } catch {
+      toast.error("Could not create a download link")
+    }
+  }
 
   const items = data?.data ?? []
 
@@ -83,13 +98,15 @@ export function AttachmentManager({
                 {item.file?.checksumVerified ? (
                   <StatusBadge label="Verified" tone="success" />
                 ) : null}
-                <a
-                  href={`/api/files/${item.fileId}/download`}
-                  className="inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={downloading}
+                  onClick={() => void download(item.fileId)}
                 >
                   <HugeiconsIcon icon={Download01Icon} strokeWidth={2} className="size-4" />
                   Download
-                </a>
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon-sm"

@@ -1,24 +1,42 @@
-export const THEME_KEY = "gopipe.theme"
+export const THEME_KEY = "theme"
 
 export type Theme = "light" | "dark"
+export type ThemePreference = Theme | "system"
 
-export function applyTheme(theme: Theme) {
+function resolveTheme(theme: ThemePreference): Theme {
+  if (theme === "light" || theme === "dark") return theme
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+  ) {
+    return "dark"
+  }
+  return "light"
+}
+
+export function applyTheme(theme: ThemePreference, storageKey = THEME_KEY) {
+  const resolved = resolveTheme(theme)
   if (typeof document !== "undefined") {
-    document.documentElement.dataset.theme = theme
+    const root = document.documentElement
+    root.classList.remove("light", "dark")
+    root.classList.add(resolved)
+    root.dataset.theme = resolved
   }
   if (typeof localStorage !== "undefined") {
-    localStorage.setItem(THEME_KEY, theme)
+    localStorage.setItem(storageKey, theme)
   }
 }
 
-export function currentTheme(): Theme {
+export function currentTheme(storageKey = THEME_KEY): ThemePreference {
+  if (typeof localStorage !== "undefined") {
+    const value = localStorage.getItem(storageKey)
+    if (value === "light" || value === "dark" || value === "system") return value
+  }
   if (typeof document !== "undefined") {
     const value = document.documentElement.dataset.theme
     if (value === "light" || value === "dark") return value
+    if (document.documentElement.classList.contains("dark")) return "dark"
+    if (document.documentElement.classList.contains("light")) return "light"
   }
-  if (typeof localStorage !== "undefined") {
-    const value = localStorage.getItem(THEME_KEY)
-    if (value === "light" || value === "dark") return value
-  }
-  return "light"
+  return "system"
 }

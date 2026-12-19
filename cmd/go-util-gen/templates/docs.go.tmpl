@@ -32,9 +32,18 @@ import (
 
 //	@tag.name        onboarding
 //	@tag.description Assisted (agent-driven) onboarding.
+[[- if .Feature.Files ]]
 
 //	@tag.name        files
 //	@tag.description File upload/download (presigned S3 URLs).
+[[- end ]]
+[[- if .Feature.CRUD ]]
 
 //	@tag.name        posts
 //	@tag.description CRUD posts (go-crud demo: list, create, status pipeline, approval).
+[[- end ]]
+[[- if .Feature.Notify ]]
+
+//	@tag.name        notify
+//	@tag.description Push notifications, SMTP email, and delivery history.
+[[- end ]]

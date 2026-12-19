@@ -4,9 +4,9 @@ import "github.com/gin-gonic/gin"
 
 // register[[ .Module.Name ]] wires the generated [[ .Module.Resource ]] group.
 func register[[ .Module.Name ]](api *gin.RouterGroup, d Deps) {
-	perms := d.ModulePermissions["[[ .Module.Resource ]]"]
+	perms := d.Generated.Permissions["[[ .Module.Resource ]]"]
 	group := api.Group("/[[ .Module.Resource ]]", d.Auth.JWTMiddleware())
-	ctl := d.[[ .Module.Name ]]
+	ctl := d.Generated.[[ .Module.Name ]]
 
 	group.GET("", requireOrPass(d, perms["findAll"]), ctl.List)
 	group.POST("", requireOrPass(d, perms["create"]), ctl.Create)

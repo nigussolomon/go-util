@@ -44,7 +44,10 @@ APP_PID=""
 
 build_and_run() {
   echo "building [[ .Name ]]..."
-  go build -o "$BIN" .
+  if ! go build -o "$BIN" .; then
+    echo "build failed — waiting for next change..."
+    return 1
+  fi
   "$BIN" &
   APP_PID=$!
 }
@@ -69,12 +72,12 @@ case "${APP_ENV:-}" in
   echo "dev watch enabled — edit a .go/.env/go.mod/go.sum file to restart"
   while true; do
     sleep 1
-    if find . -path ./.run -prune -o -path ./docs -prune -o \
+    if find . -path ./.run -prune -o -path ./.git -prune -o -path ./docs -prune -o -path ./clients -prune -o \
         -type f \( -name '*.go' -o -name '.env' -o -name 'go.mod' -o -name 'go.sum' \) \
         -newer "$BIN" -print -quit | grep -q .; then
       echo "change detected — restarting..."
       stop_app
-      build_and_run
+      build_and_run || true
       touch "$BIN"
     fi
   done

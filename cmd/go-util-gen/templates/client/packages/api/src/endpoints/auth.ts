@@ -2,7 +2,9 @@ import { api } from "../api"
 export type LoginRequest = { email: string; password: string }
 export type RegisterRequest = { email: string; password: string; name?: string }
 export type VerifyRequest = { email: string; code: string }
-export type MeResponse = { data?: { id?: string; email?: string; name?: string } }
+export type MeResponse = {
+  data?: { id?: string; email?: string; name?: string; phone?: string }
+}
 export type PermissionsResponse = { data?: string[] }
 export type PasswordResetRequest = { email: string }
 export type PasswordResetConfirm = { token: string; newPassword: string }
@@ -52,6 +54,7 @@ export const authEndpoints = api.injectEndpoints({
     }),
     requestOtp: builder.mutation<unknown, { identifier: string }>({
       query: (body) => ({ url: "/auth/otp/request", method: "POST", body }),
+      invalidatesTags: ["Audit"],
     }),
     loginWithOtp: builder.mutation<unknown, OtpLoginRequest>({
       query: (body) => ({ url: "/auth/otp/login", method: "POST", body }),
@@ -82,6 +85,7 @@ export const authEndpoints = api.injectEndpoints({
     }),
     requestPasswordReset: builder.mutation<unknown, PasswordResetRequest>({
       query: (body) => ({ url: "/auth/password-reset/request", method: "POST", body }),
+      invalidatesTags: ["Audit"],
     }),
     resetPassword: builder.mutation<unknown, PasswordResetConfirm>({
       query: (body) => ({ url: "/auth/password-reset/reset", method: "POST", body }),

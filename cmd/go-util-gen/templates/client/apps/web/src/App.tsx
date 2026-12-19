@@ -41,7 +41,7 @@ function Routes() {
   const { status, logout } = useAuth()
 
   useEffect(() => {
-    if (status === "out" && route === "/signout") {
+    if (status === "in" && route === "/signout") {
       void logout().then(() => navigate("/", true))
     }
     if (status === "in" && (route === "/" || route === "/register")) navigate("/settings", true)
@@ -79,7 +79,7 @@ export function App() {
   return (
     <ToastProvider>
       <TooltipProvider>
-        <AuthProvider>
+        <AuthProvider impersonationEnabled={clientConfig.features.impersonation !== false}>
           <RouteAccessProvider
             permissions={ROUTE_PERMISSIONS}
             publicPaths={PUBLIC_PATHS}

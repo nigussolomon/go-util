@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.9.0",
+    "@workspace/schemas": "workspace:*",
     "react-redux": "^9.2.0"
   }
 }

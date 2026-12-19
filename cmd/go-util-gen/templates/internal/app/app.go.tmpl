@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+[[- if .Feature.Notify ]]
+	"strings"
+[[- end ]]
 
 	"github.com/gin-gonic/gin"
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
@@ -33,15 +36,41 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	if err := config.Migrate(cfg, db); err != nil {
 		return nil, nil, err
 	}
-	seeds, err := Seed(db)
+	seeds, err := Seed(cfg, db)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	isDev := cfg.AppEnv == "dev" || cfg.AppEnv == "development" || cfg.Debug
 	deliver := utilconfig.NewCodeCapturer(cfg.CodeCaptureFile, isDev)
+[[- if .Feature.Notify ]]
+	var notifyRef *gonotify.Service
+	deliverViaNotifyOrCapture := func(kind, subject string, d goauth.OTPDelivery) error {
+		if notifyRef != nil && cfg.SMTPHost != "" && cfg.SMTPFromAddress != "" &&
+			d.Channel != "phone" && d.Channel != "sms" && strings.Contains(d.Identifier, "@") {
+			body := fmt.Sprintf("Your code is: %s", d.Code)
+			if err := notifyRef.Email(gonotify.EmailPayload{
+				To:      []string{d.Identifier},
+				Subject: subject,
+				Text:    body,
+			}, ""); err == nil {
+				return nil
+			} else if !isDev {
+				return err
+			}
+		}
+		return deliver(kind, d)
+	}
+	deliverOTP := func(d goauth.OTPDelivery) error {
+		return deliverViaNotifyOrCapture("otp", "[[ .Title ]] verification code", d)
+	}
+	deliverReset := func(d goauth.OTPDelivery) error {
+		return deliverViaNotifyOrCapture("reset", "[[ .Title ]] password reset", d)
+	}
+[[- else ]]
 	deliverOTP := func(d goauth.OTPDelivery) error { return deliver("otp", d) }
 	deliverReset := func(d goauth.OTPDelivery) error { return deliver("reset", d) }
+[[- end ]]
 
 	telemetry, err := goaudit.NewTelemetry(context.Background(), goaudit.TelemetryOptions{
 		ServiceName: cfg.OTELServiceName,
@@ -97,6 +126,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	}
 [[- end ]]
 [[- if .Feature.Notify ]]
+	notifyRef = registry.Notify
 	if registry.Notify != nil {
 		notifyWorkers = registry.Notify.StartWorkers()
 	}
@@ -140,12 +170,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		Posts:       registry.Posts,
 		Permissions: registry.Permissions,
 [[- end ]]
-[[- if .Modules ]]
-		ModulePermissions: registry.ModulePermissions,
-[[- end ]]
-[[- range .Modules ]]
-		[[ .Name ]]: registry.[[ .Name ]],
-[[- end ]]
+		Generated: registry.Generated.RouteDeps(),
 [[- if .Feature.Files ]]
 		Files: registry.Files,
 [[- end ]]

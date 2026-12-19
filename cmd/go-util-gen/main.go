@@ -41,8 +41,8 @@ func run(args []string) error {
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
 	fs.StringVar(&title, "title", "", "Swagger/README title (default derived from NAME)")
-	fs.StringVar(&libsVersion, "libs-version", "v0.1.16", "version for go-util library requirements")
-	fs.StringVar(&genVersion, "gen-version", "v0.1.47", "generator version pinned in the generated project wrapper")
+	fs.StringVar(&libsVersion, "libs-version", "v0.1.17", "version for go-util library requirements")
+	fs.StringVar(&genVersion, "gen-version", "v0.1.48", "generator version pinned in the generated project wrapper")
 	fs.StringVar(&localLibsDir, "local-libs-dir", "", "emit replace directives to this directory instead of versions")
 	fs.StringVar(&db, "db", "postgres", "postgres|sqlite")
 	fs.StringVar(&preset, "preset", "", "full|minimal feature preset")
@@ -171,7 +171,7 @@ func run(args []string) error {
 	for _, file := range files {
 		fmt.Println("  " + file)
 	}
-	if !noGit {
+	if !noGit && !dryRun {
 		if err := initStandaloneRepo(outDir); err != nil {
 			return err
 		}

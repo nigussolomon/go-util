@@ -25,11 +25,12 @@ client-install client-dev client-build client-check:
 # Generate Zod schemas from every *.dto.go file.
 zod:
 [[- if .Client.Enabled ]]
-	./tools/gen zod --out ./clients/packages/schemas --dir ./internal/app/modules
+	./tools/gen zod --out ./clients/packages/schemas/src --dir ./internal/app/modules
 [[- else ]]
 	./tools/gen zod --out ./web/schemas --dir ./internal/app/modules
 [[- end ]]
 
+[[- if or (eq .DB "postgres") .Feature.Files ]]
 dev-up:
 	docker compose up -d
 
@@ -38,6 +39,10 @@ dev-down:
 
 dev-logs:
 	docker compose logs -f
+[[- else ]]
+dev-up dev-down dev-logs:
+	@echo "no docker-compose.yml in SQLite-only project without object storage"
+[[- end ]]
 
 dev-reset:
 [[- if eq .DB "postgres" ]]

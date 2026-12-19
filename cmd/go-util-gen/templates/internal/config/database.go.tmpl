@@ -10,15 +10,14 @@ import (
 
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+[[- if .Feature.Files ]]
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
+[[- end ]]
 [[- if .Feature.Notify ]]
 	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
 [[- end ]]
 
 	"[[ .Module ]]/internal/model"
-[[- range .Modules ]]
-	[[ .ModelAlias ]] "[[ .ModelImport ]]"
-[[- end ]]
 )
 
 // OpenDB opens PostgreSQL by default; pass "file:<path>" or ":memory:" for SQLite.
@@ -65,11 +64,9 @@ func Migrate(cfg Config, db *gorm.DB) error {
 		return err
 	}
 [[- end ]]
-[[- range .Modules ]]
-	if err := db.AutoMigrate(&[[ .ModelAlias ]].[[ .Name ]]{}); err != nil {
+	if err := migrateGeneratedModules(db); err != nil {
 		return err
 	}
-[[- end ]]
 	if err := goauth.AutoMigrate(db); err != nil {
 		return err
 	}
@@ -84,9 +81,11 @@ func Migrate(cfg Config, db *gorm.DB) error {
 			return err
 		}
 	}
+[[- if .Feature.Files ]]
 	if err := gofile.Migrate(db); err != nil {
 		return err
 	}
+[[- end ]]
 [[- if .Feature.Notify ]]
 	return gonotify.Migrate(db)
 [[- else ]]

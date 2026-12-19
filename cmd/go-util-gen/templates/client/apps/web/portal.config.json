@@ -1,7 +1,7 @@
 {
   "id": "web",
   "name": "Web Portal",
-  "url": "http://web.example.com:5200",
+  "url": "http://localhost:5200",
   "workspaces": [
     {
       "id": "web-default",

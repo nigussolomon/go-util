@@ -18,8 +18,9 @@ func NewNotifyService(cfg config.Config, db *gorm.DB, auth *goauth.Service) (*go
 		return nil, nil
 	}
 	options := gonotify.Options{
-		DB:         db,
-		Authorizer: auth,
+		DB:              db,
+		Authorizer:      auth,
+		AdminPermission: "admin.access",
 		Controller: &gonotify.ControllerOptions{
 			Enable: true,
 			Path:   "notify",

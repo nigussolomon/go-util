@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react"
 
-import { useRegisterMutation, useVerifyMutation } from "@workspace/api"
+import { markSessionValid, useRegisterMutation, useVerifyMutation } from "@workspace/api"
 import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { RegisterForm } from "@workspace/ui/components/register-form"
 import { useAuth } from "./context"
 
 export function RegisterPage({ loginHref = "/" }: { loginHref?: string }) {
-  const { login } = useAuth()
+  const { validateSession } = useAuth()
   const [register, { isLoading: registering }] = useRegisterMutation()
   const [verify, { isLoading: verifying }] = useVerifyMutation()
   const [email, setEmail] = useState("")
@@ -32,7 +32,8 @@ export function RegisterPage({ loginHref = "/" }: { loginHref?: string }) {
       // Verification is opt-in: when enabled, registration returns no tokens
       // and the user must confirm the code delivered to their identifier.
       if (result?.data?.accessToken) {
-        await login(email, password)
+        markSessionValid()
+        await validateSession()
       } else {
         setNeedsVerification(true)
       }
@@ -46,7 +47,8 @@ export function RegisterPage({ loginHref = "/" }: { loginHref?: string }) {
     setError("")
     try {
       await verify({ email, code }).unwrap()
-      await login(email, password)
+      markSessionValid()
+      await validateSession()
     } catch {
       setError("Invalid or expired verification code")
     }

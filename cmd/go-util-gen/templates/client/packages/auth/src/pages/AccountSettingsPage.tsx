@@ -46,13 +46,16 @@ export function AccountSettingsPage({
   phone: phoneConfig,
   features,
 }: AccountSettingsProps) {
-  const { user } = useAuth()
+  const { user, hasPermission, clearSession } = useAuth()
   const toast = useToast()
   const userId = user?.id ?? ""
+  const canListSessions = Boolean(
+    userId && features.multiSession && hasPermission("users.manage"),
+  )
 
   const [name, setName] = useState(user?.name ?? "")
   const [email, setEmail] = useState(user?.email ?? "")
-  const [phone, setPhone] = useState("")
+  const [phone, setPhone] = useState(user?.phone ?? "")
   const [currentPassword, setCurrentPassword] = useState("")
   const [newPassword, setNewPassword] = useState("")
 
@@ -61,12 +64,13 @@ export function AccountSettingsPage({
   const [logoutAll, { isLoading: loggingOutAll }] = useLogoutAllMutation()
   const [revokeSession, { isLoading: revoking }] = useRevokeSessionMutation()
   const { data: sessions, isLoading: sessionsLoading } = useListSessionsQuery(userId, {
-    skip: !userId,
+    skip: !canListSessions,
   })
 
   useEffect(() => {
     setName(user?.name ?? "")
     setEmail(user?.email ?? "")
+    setPhone(user?.phone ?? "")
   }, [user])
 
   async function saveProfile(event: FormEvent) {
@@ -108,6 +112,7 @@ export function AccountSettingsPage({
     try {
       await logoutAll().unwrap()
       toast.success("Signed out of all devices")
+      clearSession()
     } catch {
       toast.error("Could not sign out other devices")
     }
@@ -218,44 +223,55 @@ export function AccountSettingsPage({
 
         {features.multiSession ? (
           <TabsContent value="sessions" className="space-y-4 pt-4">
-            <div className="space-y-1">
-              <h3 className="font-medium">Active sessions</h3>
-              <p className="text-sm text-muted-foreground">
-                Revoke a device or sign out everywhere.
-              </p>
-            </div>
-            <div className="space-y-2">
-              {sessionsLoading ? (
-                <Skeleton className="h-12 w-full" />
-              ) : rows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No active sessions.</p>
-              ) : (
-                rows.map((session) => (
-                  <div
-                    key={session.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
-                  >
-                    <div className="min-w-0 text-sm">
-                      <p className="font-mono text-xs">{session.id.slice(0, 12)}…</p>
-                      <p className="text-xs text-muted-foreground">
-                        Started {formatDateTime(session.createdAt)} ·{" "}
-                        {formatRelativeTime(session.lastUsedAt ?? session.createdAt)}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      title="Revoke session"
-                      disabled={revoking}
-                      onClick={() => revoke(session.id)}
-                    >
-                      <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
-                    </Button>
-                  </div>
-                ))
-              )}
-            </div>
-            <Separator />
+            {canListSessions ? (
+              <>
+                <div className="space-y-1">
+                  <h3 className="font-medium">Active sessions</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Revoke a device or sign out everywhere.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  {sessionsLoading ? (
+                    <Skeleton className="h-12 w-full" />
+                  ) : rows.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No active sessions.</p>
+                  ) : (
+                    rows.map((session) => (
+                      <div
+                        key={session.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+                      >
+                        <div className="min-w-0 text-sm">
+                          <p className="font-mono text-xs">{session.id.slice(0, 12)}…</p>
+                          <p className="text-xs text-muted-foreground">
+                            Started {formatDateTime(session.createdAt)} ·{" "}
+                            {formatRelativeTime(session.lastUsedAt ?? session.createdAt)}
+                          </p>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="icon-sm"
+                          title="Revoke session"
+                          disabled={revoking}
+                          onClick={() => revoke(session.id)}
+                        >
+                          <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
+                        </Button>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <Separator />
+              </>
+            ) : (
+              <div className="space-y-1">
+                <h3 className="font-medium">Active sessions</h3>
+                <p className="text-sm text-muted-foreground">
+                  Sign out from all active devices.
+                </p>
+              </div>
+            )}
             <div className="flex justify-end">
               <Button variant="outline" onClick={logoutEverywhere} disabled={loggingOutAll}>
                 <HugeiconsIcon icon={LogoutIcon} strokeWidth={2} className="size-4" />

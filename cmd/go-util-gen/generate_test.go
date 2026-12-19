@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -473,7 +474,7 @@ type Order struct {
 			t.Errorf("missing generated %s: %v", want, err)
 		}
 	}
-	for _, rel := range []string{"internal/app/registry.go", "internal/routes/deps.go", "internal/app/app.go", "internal/config/database.go"} {
+	for _, rel := range []string{"internal/app/registry_modules_gen.go", "internal/routes/routes_modules_gen.go", "internal/config/database_modules_gen.go"} {
 		data, err := os.ReadFile(filepath.Join(dir, rel))
 		if err != nil {
 			t.Fatal(err)
@@ -510,13 +511,13 @@ func TestModulePermissionsDeclared(t *testing.T) {
 	if _, err := Generate(p, dir, false, false); err != nil {
 		t.Fatal(err)
 	}
-	registry, err := os.ReadFile(filepath.Join(dir, "internal/app/registry.go"))
+	registry, err := os.ReadFile(filepath.Join(dir, "internal/app/registry_modules_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"changeStatus", "submit", "approve", "reject"} {
 		if !strings.Contains(string(registry), `"`+want+`"`) {
-			t.Errorf("registry missing permission %q", want)
+			t.Errorf("registry_modules_gen missing permission %q", want)
 		}
 	}
 }
@@ -658,15 +659,170 @@ type Order struct {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(endpoint), "useGetOrdersQuery") ||
-		!strings.Contains(string(endpoint), "api.injectEndpoints") ||
+		!strings.Contains(string(endpoint), "taggedApi.injectEndpoints") ||
+		!strings.Contains(string(endpoint), "CreateOrder") ||
 		!strings.Contains(string(endpoint), "idempotencyHeaders") {
-		t.Errorf("client endpoint missing hooks: %s", endpoint)
+		t.Errorf("client endpoint missing hooks/types: %s", endpoint)
 	}
 	index, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/endpoints/index.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(index), `export * from "./orders"`) {
-		t.Errorf("endpoint index not updated: %s", index)
+	if !strings.Contains(string(index), `export * from "./generated"`) {
+		t.Errorf("endpoint index missing generated export: %s", index)
+	}
+	genIndex, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/endpoints/generated.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(genIndex), `export * from "./orders"`) {
+		t.Errorf("generated endpoint index not updated: %s", genIndex)
+	}
+}
+
+func TestModulePreservesCustomEditsAndPreviousModules(t *testing.T) {
+	dir := t.TempDir()
+	if err := run([]string{"--no-git", "--preset", "full", "--module", "github.com/acme/shop", "--out", dir, "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	seedPath := filepath.Join(dir, "internal/app/seed.go")
+	customMarker := "\n// CUSTOM_USER_EDIT\n"
+	origSeed, err := os.ReadFile(seedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(seedPath, append(origSeed, []byte(customMarker)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orderModel := `package models
+import (
+	"time"
+	"gorm.io/gorm"
+)
+// @gen:resource orders
+type Order struct {
+	ID        uint           ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Title     string         ` + "`json:\"title\"`" + `
+	CreatedAt time.Time      ` + "`json:\"createdAt\"`" + `
+	UpdatedAt time.Time      ` + "`json:\"updatedAt\"`" + `
+	DeletedAt gorm.DeletedAt ` + "`gorm:\"index\" json:\"deletedAt,omitempty\"`" + `
+}
+`
+	widgetModel := `package models
+// @gen:resource widgets
+type Widget struct {
+	ID   uint   ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Name string ` + "`json:\"name\"`" + `
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "models/order.go"), []byte(orderModel), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models/widget.go"), []byte(widgetModel), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runModule([]string{"--project", dir, "./models/order.go"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runModule([]string{"--project", dir, "./models/widget.go"}); err != nil {
+		t.Fatal(err)
+	}
+	afterSeed, err := os.ReadFile(seedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(afterSeed), "CUSTOM_USER_EDIT") {
+		t.Fatal("runModule overwrote hand-edited seed.go")
+	}
+	dto, err := os.ReadFile(filepath.Join(dir, "internal/app/modules/orders/orders.dto.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(dto), `"time"`) || strings.Contains(string(dto), "DeletedAt") {
+		t.Fatalf("orders.dto.go should not import unused time or include DeletedAt:\n%s", dto)
+	}
+	genIndex, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/endpoints/generated.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(genIndex), `./orders`) || !strings.Contains(string(genIndex), `./widgets`) {
+		t.Fatalf("generated.ts dropped previous module:\n%s", genIndex)
+	}
+	manifest, err := loadManifest(filepath.Join(dir, manifestName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manifest.Feature.Notify {
+		t.Fatal("loadManifest dropped features.notify")
+	}
+}
+
+func TestDryRunWithoutNoGitDoesNotFail(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "never-created")
+	if err := run([]string{"--dry-run", "--module", "github.com/acme/dry", "--out", dir, "dry"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("--dry-run should not create output directory")
+	}
+}
+
+func TestGeneratedPresetsCompileAndTest(t *testing.T) {
+	libsDir, err := filepath.Abs("../../libs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		args []string
+		mod  bool
+	}{
+		{name: "minimal", args: []string{"--preset", "minimal", "--no-client"}},
+		{name: "full", args: []string{"--preset", "full", "--no-client"}, mod: true},
+		{name: "sqlite", args: []string{"--preset", "minimal", "--db", "sqlite", "--no-client"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			args := append([]string{"--no-git", "--local-libs-dir", libsDir, "--module", "github.com/acme/" + tc.name, "--out", dir}, tc.args...)
+			args = append(args, tc.name+"-api")
+			if err := run(args); err != nil {
+				t.Fatal(err)
+			}
+			if tc.mod {
+				if err := os.MkdirAll(filepath.Join(dir, "models"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				model := `package models
+import "time"
+// @gen:resource orders
+type Order struct {
+	ID        uint      ` + "`gorm:\"primaryKey\" json:\"id\"`" + `
+	Title     string    ` + "`json:\"title\"`" + `
+	CreatedAt time.Time ` + "`json:\"createdAt\"`" + `
+	UpdatedAt time.Time ` + "`json:\"updatedAt\"`" + `
+}
+`
+				if err := os.WriteFile(filepath.Join(dir, "models/order.go"), []byte(model), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := runModule([]string{"--project", dir, "./models/order.go"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tidy := exec.Command("go", "mod", "tidy")
+			tidy.Dir = dir
+			if out, err := tidy.CombinedOutput(); err != nil {
+				t.Fatalf("go mod tidy failed: %v\n%s", err, out)
+			}
+			testCmd := exec.Command("go", "test", "./...")
+			testCmd.Dir = dir
+			if out, err := testCmd.CombinedOutput(); err != nil {
+				t.Fatalf("go test ./... failed: %v\n%s", err, out)
+			}
+		})
 	}
 }

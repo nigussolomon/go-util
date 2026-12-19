@@ -6,9 +6,6 @@ import (
 [[- if .Feature.CRUD ]]
 	"[[ .Module ]]/internal/app/modules/posts"
 [[- end ]]
-[[- range .Modules ]]
-	[[ .Package ]] "[[ $.Module ]]/internal/app/modules/[[ .Package ]]"
-[[- end ]]
 	"[[ .Module ]]/internal/config"
 
 	"github.com/gin-gonic/gin"
@@ -49,12 +46,7 @@ type Deps struct {
 [[- if .Feature.CRUD ]]
 	Permissions map[string]string
 [[- end ]]
-[[- if .Modules ]]
-	ModulePermissions map[string]map[string]string
-[[- end ]]
-[[- range .Modules ]]
-	[[ .Name ]] *[[ .Package ]].Controller
-[[- end ]]
+	Generated   GeneratedDeps
 }
 
 // requireOrPass applies a permission check when one was resolved; otherwise it
@@ -76,9 +68,7 @@ func Register(router *gin.Engine, d Deps) {
 [[- if .Feature.CRUD ]]
 	registerPosts(api, d)
 [[- end ]]
-[[- range .Modules ]]
-	register[[ .Name ]](api, d)
-[[- end ]]
+	registerGeneratedModules(api, d)
 [[- if .Feature.Files ]]
 	registerFiles(api, d)
 [[- end ]]

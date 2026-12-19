@@ -14,8 +14,15 @@ import (
 // AuthPermissionRegistry declares the resource/permission catalog for the demo.
 func AuthPermissionRegistry() *goauth.PermissionRegistry {
 	return &goauth.PermissionRegistry{Resources: []goauth.PermissionResource{
+[[- if .Feature.CRUD ]]
 		{Resource: "posts", Permissions: []string{"read", "create", "update", "delete", "audit", "changeStatus", "submit", "approve", "reject"}},
+[[- end ]]
+[[- if .Feature.Files ]]
 		{Resource: "files", Permissions: []string{"create", "read", "delete"}},
+[[- end ]]
+[[- if .Feature.Notify ]]
+		{Resource: "notify", Permissions: []string{"devices", "push", "email", "history", "mine"}},
+[[- end ]]
 	}}
 }
 
@@ -68,11 +75,11 @@ func NewAuthService(
 		Impersonation: impersonationOptions(cfg),
 		PortalAccess:  portalAccessOptions(cfg),
 		Cookies: &goauth.CookieOptions{
-			AccessName:  "gopipe_access",
-			RefreshName: "gopipe_refresh",
+			AccessName:  "[[ replace .Name "-" "_" ]]_access",
+			RefreshName: "[[ replace .Name "-" "_" ]]_refresh",
 			Path:        "/",
 			Domain:      cfg.CookieDomain,
-			Secure:      cfg.AppEnv == "production",
+			Secure:      cfg.AppEnv != "dev" && cfg.AppEnv != "development",
 		},
 		MeFields: []string{"name", "email"},
 		RegisterHooks: goauth.RegisterHooks{

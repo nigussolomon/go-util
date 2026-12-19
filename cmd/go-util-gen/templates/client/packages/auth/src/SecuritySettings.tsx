@@ -13,7 +13,7 @@ import {
   useSaveSecurityQuestionsMutation,
   useUnlinkOAuthMutation,
 } from "@workspace/api"
-import { useAuth } from "@workspace/auth"
+import { useAuth } from "./context"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { GoogleIcon } from "@hugeicons/core-free-icons"
 import { Button, buttonVariants } from "@workspace/ui/components/button"
@@ -41,25 +41,41 @@ export function SecuritySettings({
     { questionKey: "", answer: "" },
   ])
 
-  const { data: status, isLoading } = useGetMfaStatusQuery()
-  const { data: catalog } = useGetSecurityQuestionsQuery()
+  const { data: status, isLoading } = useGetMfaStatusQuery(undefined, {
+    skip: !showMfa,
+  })
+  const { data: catalog } = useGetSecurityQuestionsQuery(undefined, {
+    skip: !showQuestions,
+  })
   const [requestOtp, { isLoading: sending }] = useRequestOtpMutation()
   const [enableMfa, { isLoading: enabling }] = useEnableMfaMutation()
   const [disableMfa, { isLoading: disabling }] = useDisableMfaMutation()
   const [saveAnswers, { isLoading: saving }] = useSaveSecurityQuestionsMutation()
   const { data: authConfig } = useGetAuthConfigQuery()
-  const { data: connections } = useGetOAuthConnectionsQuery()
+  const { data: connections } = useGetOAuthConnectionsQuery(undefined, {
+    skip: !showSocial,
+  })
   const [unlink, { isLoading: unlinking }] = useUnlinkOAuthMutation()
 
   const enabled = status?.data?.enabled ?? false
   const configured = status?.data?.questions ?? []
   const questions = catalog?.data ?? []
+  const otpChannel = authConfig?.data?.otpChannel ?? "email"
+  const isSmsChannel = otpChannel === "phone" || otpChannel === "sms"
+  const otpIdentifier = isSmsChannel
+    ? (user?.phone ?? user?.email ?? "")
+    : (user?.email ?? user?.phone ?? "")
+  const otpDestinationLabel = isSmsChannel ? "your phone" : "your email"
 
   async function sendCode() {
+    if (!otpIdentifier) {
+      toast.error("No contact method available for verification codes")
+      return
+    }
     try {
-      await requestOtp({ identifier: user?.email ?? "" }).unwrap()
+      await requestOtp({ identifier: otpIdentifier }).unwrap()
       setSent(true)
-      toast.success("Code sent", "Check your email for the verification code.")
+      toast.success("Code sent", `Check ${otpDestinationLabel} for the verification code.`)
     } catch {
       toast.error("Could not send code")
     }
@@ -95,7 +111,7 @@ export function SecuritySettings({
         <div className="space-y-1">
           <h2 className="text-base font-semibold">Two-factor authentication</h2>
           <p className="text-sm text-muted-foreground">
-            Add an email code step after your password.
+            Add a one-time verification code step after your password.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -208,7 +224,8 @@ export function SecuritySettings({
                   size="sm"
                   disabled={unlinking}
                   onClick={() =>
-                    unlink(connection.provider)
+                    void unlink(connection.provider)
+                      .unwrap()
                       .then(() => toast.success("Account disconnected"))
                       .catch(() => toast.error("Could not disconnect"))
                   }

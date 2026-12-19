@@ -181,7 +181,7 @@ export function FilesPage() {
           >
             <HugeiconsIcon icon={Shield01Icon} strokeWidth={2} className="size-4" />
           </Button>
-          <Can permission="files.write" mutation>
+          <Can permission="files.delete" mutation>
             <Button
               variant="ghost"
               size="icon-sm"

@@ -7,6 +7,7 @@ type ThemeProviderProps = {
   children: React.ReactNode
   defaultTheme?: Theme
   storageKey?: string
+  shortcut?: string
   disableTransitionOnChange?: boolean
 }
 
@@ -80,6 +81,7 @@ export function ThemeProvider({
   children,
   defaultTheme = "system",
   storageKey = "theme",
+  shortcut = "d",
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
@@ -111,6 +113,7 @@ export function ThemeProvider({
 
       root.classList.remove("light", "dark")
       root.classList.add(resolvedTheme)
+      root.dataset.theme = resolvedTheme
 
       if (restoreTransitions) {
         restoreTransitions()
@@ -152,7 +155,7 @@ export function ThemeProvider({
         return
       }
 
-      if (event.key.toLowerCase() !== "d") {
+      if (event.key.toLowerCase() !== shortcut.toLowerCase()) {
         return
       }
 
@@ -176,7 +179,7 @@ export function ThemeProvider({
     return () => {
       window.removeEventListener("keydown", handleKeyDown)
     }
-  }, [storageKey])
+  }, [storageKey, shortcut])
 
   React.useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {

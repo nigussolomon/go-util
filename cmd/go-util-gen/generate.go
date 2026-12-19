@@ -48,6 +48,8 @@ func skipped(rel string, p Project) bool {
 		return true
 	case !p.Feature.Notify && rel == "internal/routes/notify.go.tmpl":
 		return true
+	case !p.Feature.Pipes && rel == "internal/app/util-config/audit.go.tmpl":
+		return true
 	case !p.Feature.Pipes && rel == "internal/app/util-config/config_pipe.go.tmpl":
 		return true
 	case !p.Feature.Pipes && rel == "internal/routes/pipes.go.tmpl":
@@ -111,13 +113,13 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		return nil, err
 	}
 	if p.LibsVersion == "" {
-		p.LibsVersion = "v0.1.16"
+		p.LibsVersion = "v0.1.17"
 	}
 	if p.DB == "" {
 		p.DB = "postgres"
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.47"
+		p.GenVersion = "v0.1.48"
 	}
 	var files []string
 	err := fs.WalkDir(templateFS, "templates", func(path string, d fs.DirEntry, err error) error {
@@ -156,20 +158,34 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		return nil, err
 	}
 
-	// Copy the frozen client monorepo verbatim. Template delimiters in
-	// frontend files (Tailwind/CSS) make text/template unsafe here.
+	// Copy the client monorepo verbatim, except files ending in .tmpl (which are
+	// rendered with [[ ]] delimiters so project branding stays clean) and build
+	// output directories that may be left behind locally.
 	if p.Client.Enabled {
 		err := fs.WalkDir(templateFS, "templates/client", func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+			if err != nil {
 				return err
 			}
+			if d.IsDir() {
+				switch d.Name() {
+				case "node_modules", ".turbo", "dist":
+					return fs.SkipDir
+				}
+				return nil
+			}
 			rel := strings.TrimPrefix(path, "templates/client/")
-			target := filepath.Join("clients", rel)
+			isTemplate := strings.HasSuffix(rel, ".tmpl")
+			target := filepath.Join("clients", strings.TrimSuffix(rel, ".tmpl"))
 			files = append(files, target)
 			if dryRun {
 				return nil
 			}
-			content, err := templateFS.ReadFile(path)
+			var content []byte
+			if isTemplate {
+				content, err = render(strings.TrimPrefix(path, "templates/"), p)
+			} else {
+				content, err = templateFS.ReadFile(path)
+			}
 			if err != nil {
 				return err
 			}
@@ -221,6 +237,62 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		}
 	}
 
+	sort.Strings(files)
+	return files, nil
+}
+
+// writeModuleFiles writes ONLY the files owned by `go-util-gen module`: the
+// manifest, the target module's package and route file, and the dedicated
+// *_gen.go wiring files. Hand-edited app files and client apps are never touched.
+func writeModuleFiles(p Project, mod Module, outDir string, force, dryRun bool) ([]string, error) {
+	if err := p.validate(); err != nil {
+		return nil, err
+	}
+	var files []string
+	writeRendered := func(rel, target string, data any, allowOverwrite bool) error {
+		files = append(files, target)
+		if dryRun {
+			return nil
+		}
+		dest := filepath.Join(outDir, target)
+		if !allowOverwrite {
+			if _, err := os.Stat(dest); err == nil {
+				return fmt.Errorf("refusing to overwrite %s (use --force)", dest)
+			}
+		}
+		content, err := renderWith(rel, data)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(dest, content, 0o644)
+	}
+
+	// Generated wiring files & manifest are always owned by go-util-gen.
+	for rel, target := range map[string]string{
+		"go-util-gen.yaml.tmpl":                        manifestName,
+		"internal/app/registry_modules_gen.go.tmpl":    "internal/app/registry_modules_gen.go",
+		"internal/routes/routes_modules_gen.go.tmpl":   "internal/routes/routes_modules_gen.go",
+		"internal/config/database_modules_gen.go.tmpl": "internal/config/database_modules_gen.go",
+	} {
+		if err := writeRendered(rel, target, p, true); err != nil {
+			return nil, err
+		}
+	}
+
+	// Target module files respect --force so existing modules aren't clobbered.
+	for rel, target := range map[string]string{
+		"module/dto.go.tmpl":        filepath.Join("internal/app/modules", mod.Package, mod.Package+".dto.go"),
+		"module/service.go.tmpl":    filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".service.go"),
+		"module/controller.go.tmpl": filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".controller.go"),
+		"module/routes.go.tmpl":     filepath.Join("internal/routes", mod.Package+".go"),
+	} {
+		if err := writeRendered(rel, target, moduleData{Project: p, Module: mod}, force); err != nil {
+			return nil, err
+		}
+	}
 	sort.Strings(files)
 	return files, nil
 }

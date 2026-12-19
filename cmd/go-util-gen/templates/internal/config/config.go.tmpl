@@ -22,6 +22,8 @@ type Config struct {
 	PrometheusURL        string
 	EnableSwagger bool
 	SeedDemoData  bool
+	SeedAdminEmail    string
+	SeedAdminPassword string
 	EnablePipe    bool
 	RequireCreateIdempotency bool
 	// RateLimitStore selects the shared limiter backend: "memory" (default,
@@ -154,11 +156,13 @@ func Load() (Config, error) {
 		LogLevel:           env("LOG_LEVEL", "info"),
 		LogFormat:          env("LOG_FORMAT", "json"),
 		LogSource:          os.Getenv("LOG_SOURCE") == "true",
-		OTELServiceName:      env("OTEL_SERVICE_NAME", "go-util-service"),
+		OTELServiceName:      env("OTEL_SERVICE_NAME", "[[ .Name ]]"),
 		OTELExporterEndpoint: env("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
 		PrometheusURL:        env("PROMETHEUS_URL", "http://localhost:9090"),
 		EnableSwagger:      os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
 		SeedDemoData:       os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
+		SeedAdminEmail:     os.Getenv("SEED_ADMIN_EMAIL"),
+		SeedAdminPassword:  os.Getenv("SEED_ADMIN_PASSWORD"),
 		EnablePipe:         os.Getenv("ENABLE_PIPE") != "false",
 		RequireCreateIdempotency: os.Getenv("REQUIRE_CREATE_IDEMPOTENCY") == "true",
 		RateLimitStore:           env("AUTH_RATE_LIMIT_STORE", "memory"),
@@ -252,7 +256,11 @@ func Load() (Config, error) {
 
 	if isDev {
 		if cfg.DatabaseDSN == "" {
+[[- if eq .DB "sqlite" ]]
+			cfg.DatabaseDSN = "file:local.db"
+[[- else ]]
 			cfg.DatabaseDSN = "host=localhost user=postgres password=postgres dbname=go_util port=5432 sslmode=disable"
+[[- end ]]
 		}
 		if cfg.JWTSecret == "" {
 			cfg.JWTSecret = "dev-only-jwt-secret-do-not-use-in-production-32b"

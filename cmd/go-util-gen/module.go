@@ -66,12 +66,12 @@ func runModule(args []string) error {
 		return err
 	}
 
-	files, err := Generate(p, projectDir, true, dryRun)
+	files, err := writeModuleFiles(p, mod, projectDir, force, dryRun)
 	if err != nil {
 		return err
 	}
 	if dryRun {
-		fmt.Printf("would generate module %s (%d files would be refreshed)\n", mod.Name, len(files))
+		fmt.Printf("would generate module %s (%d files would be updated)\n", mod.Name, len(files))
 		return nil
 	}
 
@@ -80,17 +80,20 @@ func runModule(args []string) error {
 		if err != nil {
 			return err
 		}
+		if err := writeGeneratedClientIndex(p, projectDir); err != nil {
+			return err
+		}
 		fmt.Printf("generated %s\n", rel)
 	}
 	schemasDir := filepath.Join(projectDir, "web", "schemas")
 	if p.Client.Enabled {
-		schemasDir = filepath.Join(projectDir, "clients", "packages", "schemas")
+		schemasDir = filepath.Join(projectDir, "clients", "packages", "schemas", "src")
 	}
 	modulesDir := filepath.Join(projectDir, "internal", "app", "modules")
 	if err := runZod([]string{"--dir", modulesDir, "--out", schemasDir}); err != nil {
 		return err
 	}
-	fmt.Printf("generated module %s: %d files refreshed\n", mod.Name, len(files))
+	fmt.Printf("generated module %s: %d files updated\n", mod.Name, len(files))
 	return nil
 }
 
@@ -157,6 +160,8 @@ func loadManifest(path string) (Project, error) {
 				p.Feature.CRUD = enabled
 			case "files":
 				p.Feature.Files = enabled
+			case "notify":
+				p.Feature.Notify = enabled
 			case "pipes":
 				p.Feature.Pipes = enabled
 			case "swagger":

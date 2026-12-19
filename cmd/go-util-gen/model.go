@@ -108,9 +108,6 @@ func parseModel(projectModule, modelPath string) (Module, error) {
 			return Module{}, fmt.Errorf("field type in %s: %w", modelPath, err)
 		}
 		fieldType := typeName.String()
-		if strings.Contains(fieldType, "time.") {
-			mod.NeedsTime = true
-		}
 		jsonName, omitempty, skip := jsonInfo(f.Tag)
 		if skip || jsonName == "" {
 			continue
@@ -121,11 +118,15 @@ func parseModel(projectModule, modelPath string) (Module, error) {
 		}
 		goName := f.Names[0].Name
 		lower := strings.ToLower(goName)
-		readOnly := lower == "id" || lower == "createdat" || lower == "updatedat" ||
+		readOnly := lower == "id" || lower == "createdat" || lower == "updatedat" || lower == "deletedat" ||
+			strings.Contains(fieldType, "DeletedAt") ||
 			strings.Contains(gormTag, "primaryKey") || strings.Contains(gormTag, "autoCreateTime") ||
 			strings.Contains(gormTag, "autoUpdateTime")
 		if readOnly {
 			continue
+		}
+		if strings.Contains(fieldType, "time.") {
+			mod.NeedsTime = true
 		}
 		field := DTOField{GoName: goName, Type: fieldType, JSON: jsonName, Required: !omitempty}
 		mod.CreateFields = append(mod.CreateFields, field)
