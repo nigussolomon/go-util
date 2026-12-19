@@ -25,6 +25,7 @@ const (
 	StatusPending    = "pending"
 	StatusCompleting = "completing"
 	StatusConfirmed  = "confirmed"
+	StatusDeleting   = "deleting"
 
 	maxFileListLimit = 100
 )
@@ -96,7 +97,7 @@ func New(opts Options) (*Service, error) {
 		}
 	}
 	// Copy caller-provided option structs so defaults never mutate caller state.
-	uploadOpts := UploadOptions{PathPrefix: "uploads", PresignedURLExpiresIn: time.Hour}
+	uploadOpts := UploadOptions{PathPrefix: "uploads", PresignedURLExpiresIn: time.Hour, PendingTTL: 24 * time.Hour}
 	if opts.Upload != nil {
 		uploadOpts = *opts.Upload
 		if uploadOpts.PathPrefix == "" {
@@ -187,6 +188,14 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 	if !s.mimeAllowed(dto.MimeType) {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.FileInvalidMime, nil)
 	}
+	checksum := ""
+	if strings.TrimSpace(dto.Checksum) != "" {
+		checksum = normalizeChecksum(dto.Checksum)
+		if checksum == "" {
+			return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
+		}
+	}
+	mimeType := normalizeMime(dto.MimeType)
 	idempotencyKey := ""
 	if c != nil && c.Request != nil {
 		idempotencyKey = strings.TrimSpace(c.GetHeader("Idempotency-Key"))
@@ -252,16 +261,16 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 	key := GenerateS3Key(prefix, storedName)
 
 	ctx := requestContext(c)
-	presigned, err := s.s3.GeneratePresignedUploadURL(ctx, key, dto.MimeType, s.expiresIn())
+	presigned, err := s.s3.GeneratePresignedUploadURL(ctx, key, mimeType, s.expiresIn())
 	if err != nil {
 		return nil, err
 	}
 
 	file := &File{
 		ID: newUUID(), OriginalName: dto.FileName, StoredName: storedName,
-		MimeType: normalizeMime(dto.MimeType), Bucket: s.s3.Bucket(), Key: key,
+		MimeType: mimeType, Bucket: s.s3.Bucket(), Key: key,
 		URL: s.publicURL(key), UserID: userID, Status: StatusPending,
-		Checksum:             normalizeChecksum(dto.Checksum),
+		Checksum:             checksum,
 		UploadIdempotencyKey: stringPointer(idempotencyKey),
 		UploadRequestHash:    requestHash,
 		CreatedAt:            time.Now().UTC(), UpdatedAt: time.Now().UTC(),
@@ -273,9 +282,13 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 				if existing.UploadRequestHash != requestHash {
 					return nil, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
 				}
-				presigned.FileID = existing.ID
-				presigned.Key = existing.Key
-				return presigned, nil
+				replayed, signErr := s.s3.GeneratePresignedUploadURL(ctx, existing.Key, existing.MimeType, s.expiresIn())
+				if signErr != nil {
+					return nil, signErr
+				}
+				replayed.FileID = existing.ID
+				replayed.Key = existing.Key
+				return replayed, nil
 			}
 		}
 		return nil, err
@@ -403,13 +416,31 @@ func (s *Service) ConfirmUpload(c *gin.Context, dto ConfirmUploadDTO) (*File, er
 		}
 	}
 
-	file.Status = StatusConfirmed
-	file.URL = s.publicURL(file.Key)
-	file.UpdatedAt = time.Now().UTC()
-	if err := db.Save(&file).Error; err != nil {
+	now := time.Now().UTC()
+	publicURL := s.publicURL(file.Key)
+	confirmUpdate := db.Model(&File{}).
+		Where("id = ? AND status = ?", file.ID, StatusCompleting).
+		Updates(map[string]any{
+			"size":              size,
+			"status":            StatusConfirmed,
+			"url":               publicURL,
+			"checksum_verified": file.ChecksumVerified,
+			"updated_at":        now,
+		})
+	if confirmUpdate.Error != nil {
 		retryPending()
-		return nil, err
+		return nil, confirmUpdate.Error
 	}
+	if confirmUpdate.RowsAffected != 1 {
+		var current File
+		if err := db.First(&current, "id = ?", file.ID).Error; err == nil && current.Status == StatusConfirmed {
+			return &current, nil
+		}
+		return nil, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
+	}
+	file.Status = StatusConfirmed
+	file.URL = publicURL
+	file.UpdatedAt = now
 	return &file, nil
 }
 
@@ -488,7 +519,12 @@ func (s *Service) DeleteFile(c *gin.Context, fileID string) (bool, error) {
 	if delErr := s.s3.DeleteObject(requestContext(c), file.Key); delErr != nil {
 		return false, delErr
 	}
-	if err := db.Delete(&file).Error; err != nil {
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("file_id = ?", file.ID).Delete(&Attachment{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&file).Error
+	}); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -751,23 +787,55 @@ func (s *Service) Attach(c *gin.Context, dto AttachFileDTO) (*AttachmentView, er
 
 // ListAttachments returns attachments for an entity with their file metadata.
 func (s *Service) ListAttachments(c *gin.Context, entityType, entityID string) ([]AttachmentView, error) {
+	var user *OwnershipUser
+	bypass := false
+	if s.opts.EnforceReadOwnership {
+		user = s.currentUser(c)
+		if user == nil {
+			return nil, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+		}
+		bypass = s.isOwnershipBypass(user)
+	}
+	db := s.dbWithContext(c)
 	var rows []Attachment
-	if err := s.dbWithContext(c).Where("entity_type = ? AND entity_id = ?", entityType, entityID).
-		Order("created_at ASC").Find(&rows).Error; err != nil {
+	if err := db.Where("entity_type = ? AND entity_id = ?", entityType, entityID).
+		Order("created_at ASC").Limit(maxFileListLimit).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	result := []AttachmentView{}
+	if len(rows) == 0 {
+		return []AttachmentView{}, nil
+	}
+	seen := make(map[string]struct{}, len(rows))
+	fileIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
-		view := AttachmentView{
+		if _, ok := seen[row.FileID]; !ok {
+			seen[row.FileID] = struct{}{}
+			fileIDs = append(fileIDs, row.FileID)
+		}
+	}
+	var files []File
+	fileQuery := db.Where("id IN ?", fileIDs)
+	if s.opts.EnforceReadOwnership && !bypass {
+		fileQuery = fileQuery.Where("user_id = ?", fmt.Sprint(user.ID))
+	}
+	if err := fileQuery.Find(&files).Error; err != nil {
+		return nil, err
+	}
+	filesByID := make(map[string]*File, len(files))
+	for i := range files {
+		filesByID[files[i].ID] = &files[i]
+	}
+	result := make([]AttachmentView, 0, len(rows))
+	for _, row := range rows {
+		file := filesByID[row.FileID]
+		if s.opts.EnforceReadOwnership && !bypass && file == nil {
+			continue
+		}
+		result = append(result, AttachmentView{
 			ID: row.ID, EntityType: row.EntityType, EntityID: row.EntityID,
-			FileID: row.FileID, Kind: row.Kind,
+			FileID: row.FileID, Kind: row.Kind, File: file,
 			CreatedAt: row.CreatedAt.Format(time.RFC3339),
-		}
-		var file File
-		if s.dbWithContext(c).Where("id = ?", row.FileID).First(&file).Error == nil {
-			view.File = &file
-		}
-		result = append(result, view)
+		})
 	}
 	return result, nil
 }

@@ -23,17 +23,29 @@ import (
 )
 
 type fakeStore struct {
-	objects        map[string]bool
-	contents       map[string][]byte
-	sizes          map[string]int64
-	deleted        []string
-	infoErr        error
-	deleteErr      error
-	getObjectCalls int
+	objects         map[string]bool
+	contents        map[string][]byte
+	sizes           map[string]int64
+	deleted         []string
+	infoErr         error
+	deleteErr       error
+	getObjectCalls  int
+	presignCalls    []presignCall
+	onPresignUpload func(key, contentType string)
+	onDelete        func(key string)
+}
+
+type presignCall struct {
+	key         string
+	contentType string
 }
 
 func (f *fakeStore) GeneratePresignedUploadURL(_ context.Context, key, contentType string, expires time.Duration) (*PresignedUploadResult, error) {
-	return &PresignedUploadResult{UploadURL: "https://storage.test/upload?key=" + key, Key: key}, nil
+	f.presignCalls = append(f.presignCalls, presignCall{key: key, contentType: contentType})
+	if f.onPresignUpload != nil {
+		f.onPresignUpload(key, contentType)
+	}
+	return &PresignedUploadResult{UploadURL: "https://storage.test/upload?key=" + key + "&ct=" + contentType, Key: key}, nil
 }
 func (f *fakeStore) GeneratePresignedDownloadURL(_ context.Context, key string, expires time.Duration) (string, error) {
 	return "https://storage.test/download?key=" + key, nil
@@ -43,6 +55,9 @@ func (f *fakeStore) UploadBuffer(_ context.Context, key string, buffer []byte, c
 	return nil
 }
 func (f *fakeStore) DeleteObject(_ context.Context, key string) error {
+	if f.onDelete != nil {
+		f.onDelete(key)
+	}
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
@@ -674,5 +689,162 @@ func TestAttachments(t *testing.T) {
 	items, err = service.ListAttachments(c, "business", "42")
 	if err != nil || len(items) != 0 {
 		t.Fatalf("detach failed: items=%+v err=%v", items, err)
+	}
+}
+
+func TestRequestUploadNormalizesMimeAndRejectsBadChecksum(t *testing.T) {
+	service, store := testService(t)
+	if service.opts.Upload.PendingTTL != 24*time.Hour {
+		t.Fatalf("default PendingTTL = %v, want 24h", service.opts.Upload.PendingTTL)
+	}
+
+	dto := RequestUploadDTO{FileName: "pic.png", MimeType: "IMAGE/PNG; charset=utf-8"}
+	upload, err := service.RequestUpload(uploadContext(""), dto, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.presignCalls) != 1 || store.presignCalls[0].contentType != "image/png" {
+		t.Fatalf("presign contentType = %#v, want image/png", store.presignCalls)
+	}
+	var saved File
+	if err := service.db.First(&saved, "id = ?", upload.FileID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.MimeType != "image/png" {
+		t.Fatalf("saved mimeType = %q, want image/png", saved.MimeType)
+	}
+
+	_, err = service.RequestUpload(uploadContext(""), RequestUploadDTO{
+		FileName: "pic.png", MimeType: "image/png", Checksum: "not-a-sha256",
+	}, "7")
+	appErr, ok := goerror.As(err)
+	if !ok || appErr.StatusCode != http.StatusBadRequest || appErr.Key != goerror.ValidationFailed {
+		t.Fatalf("bad checksum err = %#v, want 400 VALIDATION_FAILED", err)
+	}
+}
+
+func TestRequestUploadConcurrentIdempotencyRepresignsExisting(t *testing.T) {
+	service, store := testService(t)
+	dto := RequestUploadDTO{FileName: "photo.png", MimeType: "IMAGE/PNG; charset=utf-8"}
+	hash := uploadRequestHash(dto, "7")
+	idemKey := "race-key"
+	existing := File{
+		ID: "existing-id", OriginalName: dto.FileName, StoredName: "stored.png",
+		MimeType: "image/png", Bucket: "test-bucket", Key: "uploads/existing-key",
+		UserID: "7", Status: StatusPending, UploadIdempotencyKey: &idemKey,
+		UploadRequestHash: hash, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	inserted := false
+	store.onPresignUpload = func(_, _ string) {
+		if !inserted {
+			inserted = true
+			if err := service.db.Create(&existing).Error; err != nil {
+				t.Errorf("failed to simulate concurrent insert: %v", err)
+			}
+		}
+	}
+
+	c := uploadContext("")
+	c.Request.Header.Set("Idempotency-Key", idemKey)
+	res, err := service.RequestUpload(c, dto, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.FileID != existing.ID || res.Key != existing.Key {
+		t.Fatalf("replayed result = %#v, want existing id/key", res)
+	}
+	if !strings.Contains(res.UploadURL, existing.Key) || !strings.Contains(res.UploadURL, "ct=image/png") {
+		t.Fatalf("replayed UploadURL was not re-presigned for existing key/mime: %q", res.UploadURL)
+	}
+	if len(store.presignCalls) != 2 {
+		t.Fatalf("presign calls = %d, want 2 (initial + replay)", len(store.presignCalls))
+	}
+}
+
+func TestDeleteFileRemovesAttachments(t *testing.T) {
+	service, store := testService(t)
+	u, err := service.RequestUpload(uploadContext(""), RequestUploadDTO{FileName: "a.pdf", MimeType: "application/pdf"}, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.objects[u.Key] = true
+	if _, err := service.ConfirmUpload(uploadContext(""), ConfirmUploadDTO{FileID: u.FileID, Key: u.Key}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Attach(uploadContext(""), AttachFileDTO{
+		EntityType: "invoice", EntityID: "1", FileID: u.FileID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.DeleteFile(uploadContext(""), u.FileID); err != nil {
+		t.Fatal(err)
+	}
+	var count int64
+	if err := service.db.Model(&Attachment{}).Where("file_id = ?", u.FileID).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("remaining attachments = %d, want 0", count)
+	}
+}
+
+func TestListAttachmentsOwnershipEnforcement(t *testing.T) {
+	service, _ := testService(t)
+	service.opts.EnforceReadOwnership = true
+	service.opts.OwnershipBypassPermissions = []string{"admin.access"}
+
+	files := []File{
+		{ID: "f-user7", Key: "uploads/u7", Status: StatusConfirmed, UserID: "7", OriginalName: "u7.pdf"},
+		{ID: "f-user8", Key: "uploads/u8", Status: StatusConfirmed, UserID: "8", OriginalName: "u8.pdf"},
+	}
+	for i := range files {
+		if err := service.db.Create(&files[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+		att := Attachment{ID: fmt.Sprintf("att-%d", i), EntityType: "doc", EntityID: "100", FileID: files[i].ID, CreatedAt: time.Now().UTC().Add(time.Duration(i) * time.Second)}
+		if err := service.db.Create(&att).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := service.ListAttachments(testContextForFile(), "doc", "100"); err == nil {
+		t.Fatal("unauthenticated ListAttachments must fail closed when EnforceReadOwnership is true")
+	} else if appErr, ok := goerror.As(err); !ok || appErr.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth err = %#v, want 401", err)
+	}
+
+	items7, err := service.ListAttachments(ctxWithFileUser(uint(7), nil), "doc", "100")
+	if err != nil || len(items7) != 1 || items7[0].FileID != "f-user7" {
+		t.Fatalf("user 7 attachments = %#v, err = %v", items7, err)
+	}
+
+	itemsAdmin, err := service.ListAttachments(ctxWithFileUser(uint(9), []string{"admin.access"}), "doc", "100")
+	if err != nil || len(itemsAdmin) != 2 {
+		t.Fatalf("admin attachments = %#v, err = %v", itemsAdmin, err)
+	}
+}
+
+func TestS3ServiceDefaultHTTPClientHasTransportTimeouts(t *testing.T) {
+	s3svc, err := NewS3Service(S3Options{
+		Endpoint:        "http://127.0.0.1:9000",
+		Region:          "us-east-1",
+		Bucket:          "bucket",
+		AccessKeyID:     "k",
+		SecretAccessKey: "s",
+		ForcePathStyle:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, ok := s3svc.Client().Options().HTTPClient.(*http.Client)
+	if !ok {
+		t.Fatalf("expected *http.Client, got %T", s3svc.Client().Options().HTTPClient)
+	}
+	if client.Timeout != 0 {
+		t.Fatalf("default S3 http.Client.Timeout = %v, want 0 (transport-level timeouts only)", client.Timeout)
+	}
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout <= 0 || tr.TLSHandshakeTimeout <= 0 {
+		t.Fatalf("expected transport-level timeouts, got %#v", client.Transport)
 	}
 }

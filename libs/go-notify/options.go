@@ -144,6 +144,12 @@ type Mailer interface {
 	Send(payload EmailPayload) error
 }
 
+// ContextMailer is an optional extension of Mailer that propagates request or
+// worker cancellation contexts into SMTP delivery.
+type ContextMailer interface {
+	SendContext(ctx context.Context, payload EmailPayload) error
+}
+
 // Hub is the real-time fan-out seam.
 type Hub interface {
 	EmitToUser(userID, event string, payload any)

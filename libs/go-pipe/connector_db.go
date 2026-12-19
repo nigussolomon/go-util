@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // dbConnector reads rows from an external SQL database via database/sql. The driver
@@ -46,9 +47,10 @@ func newDBConnector(def PipeDefinition, secrets Secrets) (*dbConnector, error) {
 		if sslmode == "" {
 			sslmode = "require"
 		}
-		// Postgres-style DSN (first-class target driver for v1).
+		// Postgres-style DSN (first-class target driver for v1) with libpq quoting.
 		c.dsn = fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
-			conn.Host, conn.Port, conn.DBName, conn.User, pass, sslmode)
+			quoteLibpqValue(conn.Host), conn.Port, quoteLibpqValue(conn.DBName),
+			quoteLibpqValue(conn.User), quoteLibpqValue(pass), quoteLibpqValue(sslmode))
 	}
 	db, err := sql.Open(c.driver, c.dsn)
 	if err != nil {
@@ -90,8 +92,8 @@ func (c *dbConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch, 
 		defer rows.Close()
 		cols, err := rows.Columns()
 		if err != nil {
-			ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-				map[string]any{"reason": "cannot read source columns"})}
+			sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+				map[string]any{"reason": "cannot read source columns"})})
 			return
 		}
 		batch := make([]RawRecord, 0, req.PageSize)
@@ -107,8 +109,8 @@ func (c *dbConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch, 
 				ptrs[i] = &vals[i]
 			}
 			if err := rows.Scan(ptrs...); err != nil {
-				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-					map[string]any{"reason": "cannot scan source row"})}
+				sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "cannot scan source row"})})
 				return
 			}
 			m := make(RawRecord, len(cols))
@@ -117,22 +119,31 @@ func (c *dbConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch, 
 			}
 			batch = append(batch, m)
 			if len(batch) >= req.PageSize {
-				ch <- Batch{Records: batch, Done: false}
+				if !sendBatch(ctx, ch, Batch{Records: batch, Done: false}) {
+					return
+				}
 				batch = make([]RawRecord, 0, req.PageSize)
 			}
 		}
 		if err := rows.Err(); err != nil {
-			ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-				map[string]any{"reason": "source read failed"})}
+			sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+				map[string]any{"reason": "source read failed"})})
 			return
 		}
 		if len(batch) > 0 {
-			ch <- Batch{Records: batch, Done: true}
+			sendBatch(ctx, ch, Batch{Records: batch, Done: true})
 		} else {
-			ch <- Batch{Done: true}
+			sendBatch(ctx, ch, Batch{Done: true})
 		}
 	}()
 	return ch, nil
+}
+
+// quoteLibpqValue quotes a libpq keyword/value connection parameter using single
+// quotes and backslash escapes so special characters cannot inject parameters.
+func quoteLibpqValue(v string) string {
+	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+	return "'" + r.Replace(v) + "'"
 }
 
 // dbNormalize converts driver []byte columns to strings so downstream coercion is

@@ -1,6 +1,7 @@
 package go_notify
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -10,11 +11,17 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
+	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
 
-// socketWriteTimeout keeps a stalled client from blocking the emitting HTTP
-// handler indefinitely. A connection that misses the deadline is closed.
-const socketWriteTimeout = 3 * time.Second
+const (
+	// socketWriteTimeout keeps a stalled client from blocking the emitting HTTP
+	// handler indefinitely. A connection that misses the deadline is closed.
+	socketWriteTimeout = 3 * time.Second
+	socketPongWait     = 60 * time.Second
+	socketPingPeriod   = 30 * time.Second
+	socketMaxMsgBytes  = 64 << 10 // 64 KiB
+)
 
 // socketConn serializes writes: gorilla/websocket permits one concurrent writer
 // per connection, and multiple handlers can emit to the same user at once.
@@ -24,22 +31,37 @@ type socketConn struct {
 }
 
 type socketGateway struct {
-	opts  Options
-	up    websocket.Upgrader
-	mu    sync.RWMutex
-	rooms map[string]map[*socketConn]bool
+	opts   Options
+	up     websocket.Upgrader
+	ctx    context.Context
+	cancel context.CancelFunc
+	mu     sync.RWMutex
+	rooms  map[string]map[*socketConn]bool
 }
 
 // RegisterSocket mounts the WebSocket stream. The route is only registered
 // when socket.enable is true.
 func (s *Service) RegisterSocket(rg *gin.RouterGroup) {
+	s.RegisterSocketWithContext(context.Background(), rg)
+}
+
+// RegisterSocketWithContext mounts the WebSocket stream and returns a close
+// function that gracefully disconnects active clients. Canceling ctx also
+// disconnects active clients.
+func (s *Service) RegisterSocketWithContext(ctx context.Context, rg *gin.RouterGroup) func() {
 	if s.opts.Socket == nil || !s.opts.Socket.Enable {
-		return
+		return func() {}
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	gwCtx, cancel := context.WithCancel(ctx)
 	gateway := &socketGateway{
-		opts:  s.opts,
-		up:    websocket.Upgrader{CheckOrigin: sameOrigin},
-		rooms: make(map[string]map[*socketConn]bool),
+		opts:   s.opts,
+		up:     websocket.Upgrader{CheckOrigin: sameOrigin},
+		ctx:    gwCtx,
+		cancel: cancel,
+		rooms:  make(map[string]map[*socketConn]bool),
 	}
 	s.opts.Hub.Register(gateway.emitToUser)
 	path := s.opts.Socket.Path
@@ -47,6 +69,32 @@ func (s *Service) RegisterSocket(rg *gin.RouterGroup) {
 		path = "/notify/ws"
 	}
 	rg.GET(path, gateway.handle)
+	return gateway.close
+}
+
+func (g *socketGateway) close() {
+	if g.cancel != nil {
+		g.cancel()
+	}
+	g.mu.Lock()
+	var conns []*socketConn
+	for _, room := range g.rooms {
+		for client := range room {
+			conns = append(conns, client)
+		}
+	}
+	g.rooms = make(map[string]map[*socketConn]bool)
+	g.mu.Unlock()
+
+	closeMsg := websocket.FormatCloseMessage(websocket.CloseGoingAway, "server shutting down")
+	for _, client := range conns {
+		client.mu.Lock()
+		_ = client.conn.SetWriteDeadline(time.Now().Add(socketWriteTimeout))
+		_ = client.conn.WriteMessage(websocket.CloseMessage, closeMsg)
+		_ = client.conn.SetWriteDeadline(time.Time{})
+		_ = client.conn.Close()
+		client.mu.Unlock()
+	}
 }
 
 func sameOrigin(req *http.Request) bool {
@@ -64,15 +112,31 @@ func sameOrigin(req *http.Request) bool {
 	return parsed.Host == req.Host
 }
 
+func abortUnauthorized(c *gin.Context) {
+	appErr := goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+	path := ""
+	if c.Request != nil && c.Request.URL != nil {
+		path = c.Request.URL.Path
+	}
+	c.AbortWithStatusJSON(http.StatusUnauthorized, goerror.ErrorBody{
+		Status:     "error",
+		Code:       string(appErr.Key),
+		Message:    appErr.Error(),
+		StatusCode: appErr.StatusCode,
+		Timestamp:  time.Now().UTC().Format(time.RFC3339Nano),
+		Path:       path,
+	})
+}
+
 func (g *socketGateway) handle(c *gin.Context) {
 	token := g.extractToken(c)
 	if token == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"message": "Unauthorized", "status": "error"})
+		abortUnauthorized(c)
 		return
 	}
 	userID, err := g.resolveUser(token)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"message": "Unauthorized", "status": "error"})
+		abortUnauthorized(c)
 		return
 	}
 	conn, err := g.up.Upgrade(c.Writer, c.Request, nil)
@@ -80,11 +144,52 @@ func (g *socketGateway) handle(c *gin.Context) {
 		return
 	}
 	client := &socketConn{conn: conn}
+	conn.SetReadLimit(socketMaxMsgBytes)
+	_ = conn.SetReadDeadline(time.Now().Add(socketPongWait))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(socketPongWait))
+	})
+
 	g.add(userID, client)
+	done := make(chan struct{})
 	defer func() {
+		close(done)
 		g.remove(userID, client)
 		_ = conn.Close()
 	}()
+
+	reqCtx := c.Request.Context()
+	gwCtx := g.ctx
+	if gwCtx == nil {
+		gwCtx = context.Background()
+	}
+	go func() {
+		ticker := time.NewTicker(socketPingPeriod)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-reqCtx.Done():
+				_ = conn.Close()
+				return
+			case <-gwCtx.Done():
+				_ = conn.Close()
+				return
+			case <-ticker.C:
+				client.mu.Lock()
+				_ = conn.SetWriteDeadline(time.Now().Add(socketWriteTimeout))
+				err := conn.WriteMessage(websocket.PingMessage, nil)
+				_ = conn.SetWriteDeadline(time.Time{})
+				client.mu.Unlock()
+				if err != nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+	}()
+
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {
 			return

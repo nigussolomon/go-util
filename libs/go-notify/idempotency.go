@@ -44,13 +44,17 @@ func (s *Service) reserveNotification(eventID, userID, channel, recipient, paylo
 	key := notificationDedupeKey(eventID, userID, channel, recipient)
 	now := time.Now().UTC()
 	lease := now.Add(notificationLease)
+	attemptCount := 1
+	if status == "queued" {
+		attemptCount = 0
+	}
 	record := &Notification{
 		ID: newUUID(), UserID: nullableString(userID), Channel: channel,
 		Provider: input.Provider, EventID: eventID,
-		PayloadHash: payloadHash, DedupeKey: &key, Status: status, AttemptCount: 1,
+		PayloadHash: payloadHash, DedupeKey: &key, Status: status, AttemptCount: attemptCount,
 		NextAttemptAt: &now,
 		Title:         input.Title, Body: input.Body, Subject: input.Subject, To: recipient,
-		Metadata: map[string]any{},
+		Metadata: cloneMetadata(input.Metadata),
 	}
 	if status == "sending" {
 		record.LeaseExpiresAt = &lease
@@ -70,17 +74,21 @@ func (s *Service) reserveNotification(eventID, userID, channel, recipient, paylo
 	if existing.PayloadHash != payloadHash {
 		return notificationReservation{}, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
 	}
-	if existing.Status == "delivered" || existing.Status == "sent" || existing.Status == status {
+	if existing.Status == "sending" {
+		if existing.LeaseExpiresAt != nil && existing.LeaseExpiresAt.After(now) {
+			return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
+		}
+		// Expired in-flight lease falls through to the atomic reclaim below.
+	} else if existing.Status == "delivered" || existing.Status == "sent" || existing.Status == status {
 		return notificationReservation{record: &existing, replay: true}, nil
 	}
-	if existing.Status == "sending" && existing.LeaseExpiresAt != nil && existing.LeaseExpiresAt.After(now) {
-		return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
-	}
 	updates := map[string]any{
-		"status": status, "attempt_count": gorm.Expr("attempt_count + 1"),
-		"lease_expires_at": nil, "next_attempt_at": now,
+		"status":           status,
+		"lease_expires_at": nil,
+		"next_attempt_at":  now,
 	}
 	if status == "sending" {
+		updates["attempt_count"] = gorm.Expr("attempt_count + 1")
 		updates["lease_expires_at"] = lease
 	}
 	updated := s.db.Model(&Notification{}).
@@ -93,24 +101,27 @@ func (s *Service) reserveNotification(eventID, userID, channel, recipient, paylo
 		return notificationReservation{}, goerror.Keyed(http.StatusTooEarly, goerror.IdempotencyInProgress, nil)
 	}
 	existing.Status = status
-	existing.AttemptCount++
 	existing.LeaseExpiresAt = nil
 	if status == "sending" {
+		existing.AttemptCount++
 		existing.LeaseExpiresAt = &lease
 	}
 	return notificationReservation{record: &existing}, nil
 }
 
 func (s *Service) finishNotification(record *Notification, status, message string, result *SendPushResult) error {
+	now := time.Now().UTC()
 	updates := map[string]any{
 		"status": status, "error": message, "lease_expires_at": nil,
-		"next_attempt_at": nil, "sent_at": time.Now().UTC(),
+		"next_attempt_at": nil, "sent_at": now,
 	}
+	var resultBody []byte
 	if result != nil {
 		body, err := json.Marshal(result)
 		if err != nil {
 			return err
 		}
+		resultBody = body
 		updates["result_json"] = body
 	}
 	err := s.db.Model(&Notification{}).Where("id = ? AND status = ?", record.ID, "sending").Updates(updates).Error
@@ -119,9 +130,9 @@ func (s *Service) finishNotification(record *Notification, status, message strin
 		record.Error = message
 		record.LeaseExpiresAt = nil
 		record.NextAttemptAt = nil
-		record.SentAt = time.Now().UTC()
-		if result != nil {
-			record.ResultJSON, _ = json.Marshal(result)
+		record.SentAt = now
+		if resultBody != nil {
+			record.ResultJSON = resultBody
 		}
 	}
 	return err

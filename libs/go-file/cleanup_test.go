@@ -138,4 +138,71 @@ func TestCleanupLeavesSessionOnStorageError(t *testing.T) {
 	if count != 1 {
 		t.Fatal("session must be retained when object deletion fails")
 	}
+	var row File
+	if err := db.First(&row, "id = ?", stale.FileID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != StatusPending {
+		t.Fatalf("status after storage error = %q, want %q", row.Status, StatusPending)
+	}
+}
+
+func TestCleanupClaimsDeletingPreventsConcurrentConfirm(t *testing.T) {
+	service, store, db := testServiceWithUpload(t, nil)
+	stale := requestUpload(t, service, "")
+	store.objects[stale.Key] = true
+	if err := db.Model(&File{}).Where("id = ?", stale.FileID).
+		Update("updated_at", time.Now().UTC().Add(-48*time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var confirmErr error
+	store.onDelete = func(key string) {
+		if key == stale.Key {
+			_, confirmErr = service.ConfirmUpload(uploadContext(""), ConfirmUploadDTO{
+				FileID: stale.FileID, Key: stale.Key,
+			})
+		}
+	}
+
+	result, err := CleanupAbandonedUploads(context.Background(), db, store, 24*time.Hour, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmErr == nil {
+		t.Fatal("concurrent ConfirmUpload must fail while cleanup holds StatusDeleting")
+	}
+	if result.SessionsDeleted != 1 || result.ObjectsDeleted != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestCleanupOrdersOldestFirstAndHonorsContext(t *testing.T) {
+	service, store, db := testServiceWithUpload(t, nil)
+	if !db.Migrator().HasIndex(&File{}, "idx_files_status_updated") {
+		t.Fatal("missing composite index idx_files_status_updated on files")
+	}
+
+	older := requestUpload(t, service, "")
+	newer := requestUpload(t, service, "")
+	_ = db.Model(&File{}).Where("id = ?", older.FileID).Update("updated_at", time.Now().UTC().Add(-72*time.Hour)).Error
+	_ = db.Model(&File{}).Where("id = ?", newer.FileID).Update("updated_at", time.Now().UTC().Add(-36*time.Hour)).Error
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := CleanupAbandonedUploads(canceled, db, store, 24*time.Hour, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled cleanup err = %v, want context.Canceled", err)
+	}
+
+	res, err := CleanupAbandonedUploads(context.Background(), db, store, 24*time.Hour, 1)
+	if err != nil || res.SessionsDeleted != 1 {
+		t.Fatalf("res = %#v, err = %v", res, err)
+	}
+	var remaining File
+	if err := db.First(&remaining).Error; err != nil {
+		t.Fatal(err)
+	}
+	if remaining.ID != newer.FileID {
+		t.Fatalf("expected newer session %s to remain, got %s", newer.FileID, remaining.ID)
+	}
 }

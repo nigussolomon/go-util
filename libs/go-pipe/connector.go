@@ -64,3 +64,14 @@ func pageSizeOf(def PipeDefinition) int {
 	}
 	return defaultPageSize
 }
+
+// sendBatch delivers b on ch unless ctx is cancelled first, preventing producer
+// goroutines from blocking forever when consumers exit early.
+func sendBatch(ctx context.Context, ch chan<- Batch, b Batch) bool {
+	select {
+	case ch <- b:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}

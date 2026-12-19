@@ -11,6 +11,7 @@ import (
 
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // defaultDeliveryErrorClassifier treats provider/configuration errors as
@@ -38,7 +39,7 @@ func (s *Service) EnqueuePushWithEvent(userID, eventID string, payload PushPaylo
 	}
 	input := notificationInput{
 		UserID: &userID, Channel: "push", Provider: "fcm",
-		Title: payload.Title, Body: payload.Body, Metadata: payload.Data,
+		Title: payload.Title, Body: payload.Body, Metadata: pushMetadata(payload),
 	}
 	_, err := s.reserveNotification(eventID, userID, "push", userID, notificationPayloadHash(payload), input, "queued")
 	return err
@@ -57,6 +58,7 @@ func (s *Service) EnqueueEmailWithEvent(payload EmailPayload, userID, eventID st
 		UserID: nullableString(userID), Channel: "email", Provider: "smtp",
 		Title: payload.Subject, Subject: payload.Subject,
 		Body: firstNonEmpty(payload.Text, payload.HTML), To: to,
+		Metadata: emailMetadata(payload),
 	}
 	_, err := s.reserveNotification(eventID, userID, "email", to, notificationPayloadHash(payload), input, "queued")
 	return err
@@ -108,11 +110,19 @@ func (s *Service) work(ctx context.Context, owner string) {
 	opts := s.opts.Worker
 	ticker := time.NewTicker(opts.PollInterval)
 	defer ticker.Stop()
+	drain := false
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+		if drain {
+			if ctx.Err() != nil {
+				return
+			}
+			drain = false
+		} else {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 		}
 		claimed, err := s.claimDeliveries(ctx, owner, opts.BatchSize, opts.LeaseTTL)
 		if err != nil {
@@ -122,15 +132,55 @@ func (s *Service) work(ctx context.Context, owner string) {
 		for _, record := range claimed {
 			s.deliverClaimed(ctx, record, owner)
 		}
+		if opts.BatchSize > 0 && len(claimed) >= opts.BatchSize {
+			drain = true
+		}
 	}
 }
 
-// claimDeliveries atomically leases due rows. A repeated or expired lease can
-// be reclaimed by another process; the CAS update ensures only one worker wins.
+// claimDeliveries atomically leases due rows. On Postgres it uses FOR UPDATE
+// SKIP LOCKED inside a transaction to avoid contention; on other dialects (such
+// as SQLite) it falls back to a compare-and-swap update.
 func (s *Service) claimDeliveries(ctx context.Context, owner string, batch int, ttl time.Duration) ([]Notification, error) {
 	now := time.Now().UTC()
 	where := "status = ? OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND lease_expires_at < ?)"
 	args := []any{"queued", "retryable", now, "sending", now}
+	lease := now.Add(ttl)
+
+	if s.db.Dialector != nil && s.db.Dialector.Name() == "postgres" {
+		var records []Notification
+		err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var locked []Notification
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+				Where(where, args...).Order("created_at ASC").Limit(batch).Find(&locked).Error; err != nil {
+				return err
+			}
+			if len(locked) == 0 {
+				return nil
+			}
+			ids := make([]string, len(locked))
+			for i := range locked {
+				ids[i] = locked[i].ID
+			}
+			if err := tx.Model(&Notification{}).Where("id IN ?", ids).Updates(map[string]any{
+				"status": "sending", "lease_owner": owner, "lease_expires_at": lease,
+				"next_attempt_at": nil, "attempt_count": gorm.Expr("attempt_count + 1"),
+			}).Error; err != nil {
+				return err
+			}
+			for i := range locked {
+				locked[i].Status = "sending"
+				locked[i].LeaseOwner = &owner
+				locked[i].LeaseExpiresAt = &lease
+				locked[i].NextAttemptAt = nil
+				locked[i].AttemptCount++
+			}
+			records = locked
+			return nil
+		})
+		return records, err
+	}
+
 	var ids []string
 	if err := s.db.WithContext(ctx).Model(&Notification{}).
 		Where(where, args...).Order("created_at ASC").Limit(batch).Pluck("id", &ids).Error; err != nil {
@@ -139,7 +189,6 @@ func (s *Service) claimDeliveries(ctx context.Context, owner string, batch int, 
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	lease := now.Add(ttl)
 	claimArgs := append([]any{}, args...)
 	claimArgs = append([]any{ids}, claimArgs...)
 	result := s.db.WithContext(ctx).Model(&Notification{}).
@@ -165,11 +214,15 @@ func (s *Service) deliverClaimed(ctx context.Context, record Notification, owner
 	var err error
 	switch record.Channel {
 	case "push":
+		if s.messenger == nil {
+			err = goerror.Keyed(http.StatusServiceUnavailable, goerror.NotifyFCMDisabled, nil)
+			break
+		}
 		var userID string
 		if record.UserID != nil {
 			userID = *record.UserID
 		}
-		tokens, listErr := s.ListDeviceTokens(userID)
+		tokens, listErr := s.listDeviceTokens(ctx, userID)
 		if listErr != nil {
 			err = listErr
 			break
@@ -178,15 +231,27 @@ func (s *Service) deliverClaimed(ctx context.Context, record Notification, owner
 			err = goerror.Keyed(http.StatusBadRequest, goerror.NotifyDeviceTokenInvalid, nil)
 			break
 		}
-		payload := PushPayload{Title: record.Title, Body: record.Body, Data: stringMap(record.Metadata)}
-		sendResult := s.sendToTokens(tokens, payload)
+		payload := pushPayloadFromRecord(record)
+		sendResult := s.sendToTokens(ctx, tokens, payload)
 		result = &sendResult
+		dead := s.deadTokens(sendResult)
+		if len(dead) > 0 {
+			if pruneErr := s.db.WithContext(ctx).Where("token IN ?", dead).Delete(&DeviceToken{}).Error; pruneErr != nil {
+				s.logger.ErrorContext(ctx, "failed to prune dead device tokens", "error", pruneErr)
+			} else {
+				s.logger.InfoContext(ctx, "pruned invalid device tokens", "count", len(dead))
+			}
+		}
 		if sendResult.FailureCount > 0 {
 			err = fmt.Errorf("%d delivery failure(s)", sendResult.FailureCount)
 		}
 	case "email":
-		payload := EmailPayload{To: []string{record.To}, Subject: record.Subject, Text: record.Body}
-		err = s.mailer.Send(payload)
+		if s.mailer == nil {
+			err = goerror.Keyed(http.StatusServiceUnavailable, goerror.NotifySMTPDisabled, nil)
+			break
+		}
+		payload := emailPayloadFromRecord(record)
+		err = sendEmailWithContext(ctx, s.mailer, payload)
 	default:
 		err = fmt.Errorf("unsupported notification channel")
 	}
@@ -211,19 +276,28 @@ func (s *Service) finishClaimed(ctx context.Context, record Notification, owner 
 			message = string(appErr.Key)
 		}
 	}
+	now := time.Now().UTC()
 	updates := map[string]any{
 		"status": status, "error": message,
 		"lease_owner": nil, "lease_expires_at": nil, "next_attempt_at": nil,
 	}
-	if status == "retryable" {
-		updates["next_attempt_at"] = time.Now().UTC().Add(deliveryBackoff(opts, record.AttemptCount))
+	var sentAt *time.Time
+	if status == "delivered" || status == "sent" || status == "dead-letter" {
+		sentAt = &now
+		updates["sent_at"] = now
 	}
+	if status == "retryable" {
+		nextAttempt := now.Add(deliveryBackoff(opts, record.AttemptCount))
+		updates["next_attempt_at"] = nextAttempt
+	}
+	var resultBody []byte
 	if result != nil {
 		body, marshalErr := json.Marshal(result)
 		if marshalErr != nil {
 			s.logger.ErrorContext(ctx, "go-notify: delivery result encoding failed", "error", marshalErr)
 			return
 		}
+		resultBody = body
 		updates["result_json"] = body
 	}
 	updated := s.db.WithContext(ctx).Model(&Notification{}).
@@ -234,33 +308,58 @@ func (s *Service) finishClaimed(ctx context.Context, record Notification, owner 
 		return
 	}
 	if updated.RowsAffected == 1 && status == "delivered" {
+		record.Status = status
+		record.Error = message
+		record.LeaseOwner = nil
+		record.LeaseExpiresAt = nil
+		record.NextAttemptAt = nil
+		if sentAt != nil {
+			record.SentAt = *sentAt
+		}
+		if resultBody != nil {
+			record.ResultJSON = resultBody
+		}
 		s.emitNotification(&record)
 	}
 }
 
 func deliveryBackoff(opts *WorkerOptions, attempt int) time.Duration {
-	shift := attempt
-	if shift > 10 {
-		shift = 10
+	base := opts.BaseBackoff
+	if base <= 0 {
+		base = 30 * time.Second
 	}
-	backoff := opts.BaseBackoff * time.Duration(1<<uint(shift))
-	if backoff > opts.MaxBackoff {
-		backoff = opts.MaxBackoff
+	maxBackoff := opts.MaxBackoff
+	if maxBackoff <= 0 {
+		maxBackoff = time.Hour
+	}
+	if base > maxBackoff {
+		base = maxBackoff
+	}
+	shift := attempt - 1
+	if shift < 0 {
+		shift = 0
+	}
+	if shift > 30 {
+		shift = 30
+	}
+	backoff := base
+	for i := 0; i < shift; i++ {
+		if backoff >= maxBackoff/2 {
+			backoff = maxBackoff
+			break
+		}
+		backoff *= 2
+	}
+	if backoff > maxBackoff {
+		backoff = maxBackoff
 	}
 	// Jitter spreads retries without a shared random source.
-	jitter := time.Duration(time.Now().UnixNano() % int64(backoff/2+1))
-	return backoff/2 + jitter
-}
-
-func stringMap(values map[string]any) map[string]string {
-	if len(values) == 0 {
-		return nil
+	half := backoff / 2
+	jitter := time.Duration(time.Now().UnixNano() % int64(half+1))
+	if jitter < 0 {
+		jitter = -jitter
 	}
-	result := make(map[string]string, len(values))
-	for key, value := range values {
-		result[key] = fmt.Sprint(value)
-	}
-	return result
+	return half + jitter
 }
 
 // ReplayDeadLetter explicitly requeues a terminal delivery with a fresh
@@ -296,7 +395,10 @@ func CleanupDeliveries(ctx context.Context, db *gorm.DB, retention time.Duration
 	}
 	var ids []string
 	err := db.WithContext(ctx).Model(&Notification{}).
-		Where("status IN ? AND sent_at < ?", []string{"delivered", "dead-letter", "sent"}, time.Now().UTC().Add(-retention)).
+		Where("status IN ? AND sent_at > ? AND sent_at < ?",
+			[]string{"delivered", "dead-letter", "sent"},
+			time.Unix(0, 0).UTC(),
+			time.Now().UTC().Add(-retention)).
 		Limit(batch).Pluck("id", &ids).Error
 	if err != nil || len(ids) == 0 {
 		return 0, err

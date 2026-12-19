@@ -46,15 +46,21 @@ func newRESTConnector(def PipeDefinition, secrets Secrets) (*restConnector, erro
 		allowedHosts: def.Source.Connection.AllowedHosts,
 	}
 	// SSRF guard: when an allowlist is configured, fail closed if the base URL host
-	// is not explicitly permitted.
+	// or any redirect target host is not explicitly permitted.
 	if len(c.allowedHosts) > 0 {
 		u, perr := url.Parse(c.baseURL)
 		if perr != nil {
 			return nil, keyed(http.StatusBadRequest, PipeConfigInvalid, map[string]any{"reason": "invalid baseUrl"})
 		}
-		if !contains(c.allowedHosts, u.Host) {
-			return nil, keyed(http.StatusForbidden, PipeSourceUnreachable, map[string]any{"reason": "host not in egress allowlist", "host": u.Host})
+		if err := c.validateHost(u); err != nil {
+			return nil, err
 		}
+	}
+	c.client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		return c.validateHost(req.URL)
 	}
 	if tp, ok := auth.(TLSConfigProvider); ok {
 		tlsCfg, terr := tp.TLSConfig(context.Background())
@@ -66,6 +72,20 @@ func newRESTConnector(def PipeDefinition, secrets Secrets) (*restConnector, erro
 		}
 	}
 	return c, nil
+}
+
+func (c *restConnector) validateHost(u *url.URL) error {
+	if len(c.allowedHosts) == 0 {
+		return nil
+	}
+	if u == nil || !contains(c.allowedHosts, u.Host) {
+		host := ""
+		if u != nil {
+			host = u.Host
+		}
+		return keyed(http.StatusForbidden, PipeSourceUnreachable, map[string]any{"reason": "host not in egress allowlist", "host": host})
+	}
+	return nil
 }
 
 func (c *restConnector) TestConnection(ctx context.Context) error {
@@ -110,25 +130,27 @@ func (c *restConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch
 			}
 			records, next, done, err := c.fetchPage(ctx, cursor, req.PageSize)
 			if err != nil {
-				ch <- Batch{Done: true, Err: err}
+				sendBatch(ctx, ch, Batch{Done: true, Err: err})
 				return
 			}
-			ch <- Batch{Records: records, NextCursor: next, Done: done}
+			if !sendBatch(ctx, ch, Batch{Records: records, NextCursor: next, Done: done}) {
+				return
+			}
 			if done {
 				return
 			}
 			// Hard guard: a cursor that does not advance terminates the pull. This
 			// prevents an infinite loop with a misconfigured/looping source.
 			if next == "" || next == cursor {
-				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-					map[string]any{"reason": "pagination cursor did not advance"})}
+				sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "pagination cursor did not advance"})})
 				return
 			}
 			cursor = next
 		}
 		// The page cap was reached: report truncation instead of silently ending.
-		ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeTruncated,
-			map[string]any{"reason": "page limit reached", "pages": maxPages})}
+		sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeTruncated,
+			map[string]any{"reason": "page limit reached", "pages": maxPages})})
 	}()
 	return ch, nil
 }

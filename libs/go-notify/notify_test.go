@@ -2,10 +2,12 @@ package go_notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -22,10 +24,14 @@ type fakeMessenger struct {
 	responses []*messaging.SendResponse
 	err       error
 	calls     []int
+	lastCtx   context.Context
+	messages  []*messaging.Message
 }
 
-func (f *fakeMessenger) SendEach(_ context.Context, messages []*messaging.Message) (*messaging.BatchResponse, error) {
+func (f *fakeMessenger) SendEach(ctx context.Context, messages []*messaging.Message) (*messaging.BatchResponse, error) {
+	f.lastCtx = ctx
 	f.calls = append(f.calls, len(messages))
+	f.messages = append(f.messages, messages...)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -461,5 +467,202 @@ type denyAuthorizer struct{}
 func (*denyAuthorizer) Require(string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.AbortWithStatus(http.StatusForbidden)
+	}
+}
+
+func TestNewDoesNotMutateCallerOptions(t *testing.T) {
+	ctrl := ControllerOptions{Enable: true}
+	sock := SocketOptions{Enable: true}
+	worker := WorkerOptions{Enabled: true}
+	if _, err := New(Options{DB: testDB(t), Controller: &ctrl, Socket: &sock, Worker: &worker}); err != nil {
+		t.Fatal(err)
+	}
+	if ctrl.Path != "" {
+		t.Fatalf("caller Controller.Path mutated to %q", ctrl.Path)
+	}
+	if sock.Path != "" || sock.TokenQueryParam != "" {
+		t.Fatalf("caller Socket mutated: %#v", sock)
+	}
+	if worker.PollInterval != 0 || worker.BatchSize != 0 || worker.MaxAttempts != 0 {
+		t.Fatalf("caller Worker mutated: %#v", worker)
+	}
+}
+
+func TestEventIdempotencyInProgressReturns425AndReclaimsExpired(t *testing.T) {
+	messenger := &fakeMessenger{}
+	mailer := &fakeMailer{}
+	service, err := New(Options{DB: testDB(t), Messenger: messenger, Mailer: mailer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RegisterDeviceToken("user-1", "tok-1", string(PlatformWeb), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	pushPayload := PushPayload{Title: "t", Body: "b"}
+	pushKey := notificationDedupeKey("evt-push-lock", "user-1", "push", "user-1")
+	future := time.Now().UTC().Add(time.Minute)
+	inFlightPush := Notification{
+		ID: newUUID(), UserID: stringPointer("user-1"), Channel: "push", Provider: "fcm",
+		EventID: "evt-push-lock", DedupeKey: &pushKey, PayloadHash: notificationPayloadHash(pushPayload),
+		Status: "sending", AttemptCount: 1, LeaseExpiresAt: &future,
+	}
+	if err := service.db.Create(&inFlightPush).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.PushWithEvent("user-1", "evt-push-lock", pushPayload); err == nil {
+		t.Fatal("in-flight PushWithEvent must return 425, not replay empty result")
+	} else if appErr, ok := goerror.As(err); !ok || appErr.StatusCode != http.StatusTooEarly || appErr.Key != goerror.IdempotencyInProgress {
+		t.Fatalf("PushWithEvent err = %#v, want 425 IDEMPOTENCY_IN_PROGRESS", err)
+	}
+
+	// Expire lease and ensure reclaim delivers.
+	past := time.Now().UTC().Add(-time.Minute)
+	_ = service.db.Model(&Notification{}).Where("id = ?", inFlightPush.ID).Update("lease_expires_at", past).Error
+	res, err := service.PushWithEvent("user-1", "evt-push-lock", pushPayload)
+	if err != nil || res.SuccessCount != 1 {
+		t.Fatalf("expired PushWithEvent reclaim = %#v, err = %v", res, err)
+	}
+
+	// Same check for EmailWithEvent.
+	emailPayload := EmailPayload{To: []string{"a@example.com"}, Subject: "s", Text: "b"}
+	emailKey := notificationDedupeKey("evt-email-lock", "user-1", "email", "a@example.com")
+	inFlightEmail := Notification{
+		ID: newUUID(), UserID: stringPointer("user-1"), Channel: "email", Provider: "smtp",
+		EventID: "evt-email-lock", DedupeKey: &emailKey, PayloadHash: notificationPayloadHash(emailPayload),
+		Status: "sending", AttemptCount: 1, LeaseExpiresAt: &future,
+	}
+	if err := service.db.Create(&inFlightEmail).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := service.EmailWithEvent(emailPayload, "user-1", "evt-email-lock"); err == nil {
+		t.Fatal("in-flight EmailWithEvent must return 425")
+	} else if appErr, ok := goerror.As(err); !ok || appErr.StatusCode != http.StatusTooEarly || appErr.Key != goerror.IdempotencyInProgress {
+		t.Fatalf("EmailWithEvent err = %#v, want 425 IDEMPOTENCY_IN_PROGRESS", err)
+	}
+}
+
+func TestPushWithEventPersistsFullMetadata(t *testing.T) {
+	service, err := New(Options{DB: testDB(t), Messenger: &fakeMessenger{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RegisterDeviceToken("user-1", "tok-1", string(PlatformWeb), ""); err != nil {
+		t.Fatal(err)
+	}
+	payload := PushPayload{
+		Title:       "Order Shipped",
+		Body:        "On the way",
+		ImageURL:    "https://img.example.com/box.png",
+		ClickAction: "https://app.example.com/orders/42",
+		Data:        map[string]string{"orderId": "42"},
+		Android:     map[string]any{"priority": "high"},
+		APNS:        map[string]any{"badge": float64(1)},
+	}
+	if _, err := service.PushWithEvent("user-1", "evt-meta", payload); err != nil {
+		t.Fatal(err)
+	}
+	record := notificationByEvent(t, service.db, "evt-meta")
+	reconstructed := pushPayloadFromRecord(record)
+	if !reflect.DeepEqual(reconstructed, payload) {
+		t.Fatalf("reconstructed = %#v, want %#v", reconstructed, payload)
+	}
+}
+
+func TestGatewayAuthFailureReturnsGoErrorEnvelope(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service, err := New(Options{
+		DB: testDB(t),
+		Socket: &SocketOptions{
+			Enable:    true,
+			Path:      "/notify/ws",
+			Authorize: func(token string) (string, error) { return "", errors.New("bad token") },
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	closeSockets := service.RegisterSocketWithContext(context.Background(), router.Group(""))
+	defer closeSockets()
+
+	for _, url := range []string{"/notify/ws", "/notify/ws?token=invalid"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s status = %d, want 401", url, rec.Code)
+		}
+		var body goerror.ErrorBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s invalid go-error envelope: %v (%s)", url, err, rec.Body.String())
+		}
+		if body.Status != "error" || body.Code != string(goerror.AuthUnauthorized) || body.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s body = %#v", url, body)
+		}
+	}
+}
+
+func TestGatewayGracefulClose(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service, err := New(Options{
+		DB: testDB(t),
+		Socket: &SocketOptions{
+			Enable:    true,
+			Path:      "/notify/ws",
+			Authorize: func(token string) (string, error) { return "user-1", nil },
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	closeSockets := service.RegisterSocketWithContext(context.Background(), router.Group(""))
+	srv := httptest.NewServer(router)
+	defer srv.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/notify/ws?token=ok", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	closeSockets()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("expected websocket close after closeSockets()")
+	}
+}
+
+type fakeContextMailer struct {
+	gotCtx context.Context
+	sent   []EmailPayload
+}
+
+func (f *fakeContextMailer) Send(payload EmailPayload) error {
+	return f.SendContext(context.Background(), payload)
+}
+
+func (f *fakeContextMailer) SendContext(ctx context.Context, payload EmailPayload) error {
+	f.gotCtx = ctx
+	f.sent = append(f.sent, payload)
+	return nil
+}
+
+func TestSendEmailWithContextUsesContextMailer(t *testing.T) {
+	type ctxKey string
+	ctx := context.WithValue(context.Background(), ctxKey("trace"), "abc")
+	cm := &fakeContextMailer{}
+	if err := sendEmailWithContext(ctx, cm, EmailPayload{To: []string{"a@example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	if cm.gotCtx == nil || cm.gotCtx.Value(ctxKey("trace")) != "abc" {
+		t.Fatalf("expected context to be propagated to SendContext, got %v", cm.gotCtx)
+	}
+	plain := &fakeMailer{}
+	if err := sendEmailWithContext(ctx, plain, EmailPayload{To: []string{"b@example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(plain.sent) != 1 {
+		t.Fatalf("fallback Send not called")
 	}
 }

@@ -74,7 +74,11 @@ type UploadOptions struct {
 }
 
 type ControllerOptions struct {
-	Enable      bool   // default true
+	// Enable is retained for configuration parity; existing callers pass
+	// &ControllerOptions{Path: "files"} without setting Enable: true, so
+	// RegisterRoutes mounts routes whenever Controller is non-nil. Set
+	// Options.Controller to nil to disable route registration.
+	Enable      bool
 	Path        string // default "files"
 	Permissions FilePermissions
 	Middleware  []gin.HandlerFunc // applied to the file route group

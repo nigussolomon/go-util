@@ -22,7 +22,7 @@ type File struct {
 	Key                  string         `gorm:"uniqueIndex" json:"key"`
 	URL                  string         `json:"url,omitempty"`
 	UserID               string         `gorm:"index;index:idx_files_user_created,priority:1;uniqueIndex:idx_files_upload_idempotency,priority:1" json:"userId"`
-	Status               string         `gorm:"index;default:pending" json:"status"`
+	Status               string         `gorm:"index;index:idx_files_status_updated,priority:1;default:pending" json:"status"`
 	UploadIdempotencyKey *string        `gorm:"size:128;uniqueIndex:idx_files_upload_idempotency,priority:2" json:"-"`
 	UploadRequestHash    string         `gorm:"size:64" json:"-"`
 	Metadata             map[string]any `gorm:"type:jsonb;serializer:json" json:"metadata,omitempty"`
@@ -31,7 +31,7 @@ type File struct {
 	ChecksumVerified     bool           `json:"checksumVerified"`
 	Tags                 string         `json:"tags,omitempty"`
 	CreatedAt            time.Time      `gorm:"index;index:idx_files_user_created,priority:2" json:"createdAt"`
-	UpdatedAt            time.Time      `json:"updatedAt"`
+	UpdatedAt            time.Time      `gorm:"index:idx_files_status_updated,priority:2" json:"updatedAt"`
 }
 
 func (File) TableName() string { return "files" }

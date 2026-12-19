@@ -57,7 +57,9 @@ const (
 
 // ControllerOptions configures the optional admin HTTP API.
 type ControllerOptions struct {
-	// Enable toggles route registration. Default true.
+	// Enable is reserved for explicit future gating; currently a non-nil
+	// Options.Controller enables route registration (matching existing callers
+	// and go-file). Set Options.Controller to nil to disable the admin API.
 	Enable bool
 	// Path is the router-group prefix. Default "pipes".
 	Path string

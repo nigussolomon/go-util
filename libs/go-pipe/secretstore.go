@@ -27,20 +27,29 @@ func (pipeSecret) TableName() string { return "pipe_secrets" }
 
 // secretStore persists encrypted secrets scoped by pipe.
 type secretStore struct {
-	db  *gorm.DB
-	key [32]byte
+	db   *gorm.DB
+	key  [32]byte
+	aead cipher.AEAD
 }
 
 func newSecretStore(db *gorm.DB, kek []byte) (*secretStore, error) {
 	key := sha256.Sum256(kek)
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
 	if err := db.AutoMigrate(&pipeSecret{}); err != nil {
 		return nil, err
 	}
-	return &secretStore{db: db, key: key}, nil
+	return &secretStore{db: db, key: key, aead: gcm}, nil
 }
 
 func (s *secretStore) Set(pipeID, key string, plaintext []byte) error {
-	encoded, err := encryptSecret(s.key[:], plaintext)
+	encoded, err := sealSecret(s.aead, plaintext)
 	if err != nil {
 		return err
 	}
@@ -57,7 +66,7 @@ func (s *secretStore) Get(pipeID, key string) ([]byte, error) {
 	if err := s.db.Where("pipe_id = ? AND key = ?", pipeID, key).First(&row).Error; err != nil {
 		return nil, err
 	}
-	return decryptSecret(s.key[:], string(row.Value))
+	return openSecret(s.aead, string(row.Value))
 }
 
 func (s *secretStore) Delete(pipeID, key string) error {
@@ -71,6 +80,25 @@ func (s *secretStore) List(pipeID string) ([]string, error) {
 	return keys, err
 }
 
+func sealSecret(gcm cipher.AEAD, plaintext []byte) (string, error) {
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plaintext, nil)), nil
+}
+
+func openSecret(gcm cipher.AEAD, encoded string) ([]byte, error) {
+	sealed, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, err
+	}
+	if len(sealed) < gcm.NonceSize() {
+		return nil, errSecretCiphertextShort
+	}
+	return gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
+}
+
 // encryptSecret / decryptSecret mirror the landing sink's AES-GCM scheme: base64
 // of nonce || ciphertext, with no JSON wrapping (a secret is raw bytes).
 func encryptSecret(key, plaintext []byte) (string, error) {
@@ -82,18 +110,10 @@ func encryptSecret(key, plaintext []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plaintext, nil)), nil
+	return sealSecret(gcm, plaintext)
 }
 
 func decryptSecret(key []byte, encoded string) ([]byte, error) {
-	sealed, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return nil, err
-	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -102,8 +122,5 @@ func decryptSecret(key []byte, encoded string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(sealed) < gcm.NonceSize() {
-		return nil, errSecretCiphertextShort
-	}
-	return gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
+	return openSecret(gcm, encoded)
 }

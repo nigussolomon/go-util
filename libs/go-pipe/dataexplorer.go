@@ -115,10 +115,14 @@ func checkReadOnlySQL(raw string) (string, error) {
 	if statement == "" {
 		return "", keyed(http.StatusBadRequest, PipeQueryRejected, map[string]any{"reason": "empty query"})
 	}
-	if strings.Contains(statement, ";") {
+	masked, ok := maskSQLLiterals(statement)
+	if !ok {
+		return "", keyed(http.StatusBadRequest, PipeQueryRejected, map[string]any{"reason": "unterminated string literal"})
+	}
+	if strings.Contains(masked, ";") {
 		return "", keyed(http.StatusBadRequest, PipeQueryRejected, map[string]any{"reason": "multiple statements are not allowed"})
 	}
-	upper := strings.ToUpper(statement)
+	upper := strings.ToUpper(masked)
 	if !strings.HasPrefix(upper, "SELECT") && !strings.HasPrefix(upper, "WITH") {
 		return "", keyed(http.StatusBadRequest, PipeQueryRejected, map[string]any{"reason": "only SELECT statements are allowed"})
 	}
@@ -133,16 +137,41 @@ func checkReadOnlySQL(raw string) (string, error) {
 	return statement, nil
 }
 
+// stripSQLComments removes -- and /* */ comments while preserving single-quoted
+// string literals and double-quoted identifiers verbatim.
 func stripSQLComments(s string) string {
 	var out strings.Builder
+	out.Grow(len(s))
 	for i := 0; i < len(s); {
+		if s[i] == '\'' || s[i] == '"' {
+			quote := s[i]
+			out.WriteByte(quote)
+			i++
+			for i < len(s) {
+				out.WriteByte(s[i])
+				if s[i] == quote {
+					if i+1 < len(s) && s[i+1] == quote {
+						out.WriteByte(s[i+1])
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
 		if i+1 < len(s) && s[i] == '-' && s[i+1] == '-' {
+			out.WriteByte(' ')
+			i += 2
 			for i < len(s) && s[i] != '\n' {
 				i++
 			}
 			continue
 		}
 		if i+1 < len(s) && s[i] == '/' && s[i+1] == '*' {
+			out.WriteByte(' ')
 			i += 2
 			for i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/') {
 				i++
@@ -160,12 +189,54 @@ func stripSQLComments(s string) string {
 	return out.String()
 }
 
-func (d *dataExplorer) ListTables(ctx context.Context) ([]TableInfo, error) {
-	statement := `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
-	if d.dialect != "sqlite" {
-		statement = `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`
+// maskSQLLiterals replaces the contents of single-quoted string literals with
+// empty quotes so keyword and semicolon checks ignore data values. It returns
+// false if a single-quoted literal is unterminated.
+func maskSQLLiterals(s string) (string, bool) {
+	var out strings.Builder
+	out.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] == '\'' {
+			out.WriteString("''")
+			i++
+			closed := false
+			for i < len(s) {
+				if s[i] == '\'' {
+					if i+1 < len(s) && s[i+1] == '\'' {
+						i += 2
+						continue
+					}
+					i++
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return "", false
+			}
+			continue
+		}
+		out.WriteByte(s[i])
+		i++
 	}
-	rows, done, err := d.query(ctx, statement)
+	return out.String(), true
+}
+
+func (d *dataExplorer) ListTables(ctx context.Context) ([]TableInfo, error) {
+	if d.dialect == "postgres" || d.dialect == "pgx" {
+		if out, err := d.listTablesPostgresEstimated(ctx); err == nil {
+			return out, nil
+		}
+	}
+	schema := d.schemaName()
+	statement := `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
+	var args []any
+	if d.dialect != "sqlite" {
+		statement = `SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name`
+		args = []any{schema}
+	}
+	rows, done, err := d.query(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -179,8 +250,12 @@ func (d *dataExplorer) ListTables(ctx context.Context) ([]TableInfo, error) {
 		}
 		names = append(names, name)
 	}
+	err = rows.Err()
 	rows.Close()
 	done()
+	if err != nil {
+		return nil, err
+	}
 
 	out := make([]TableInfo, 0, len(names))
 	for _, name := range names {
@@ -191,7 +266,7 @@ func (d *dataExplorer) ListTables(ctx context.Context) ([]TableInfo, error) {
 		} else if d.ns != nil && d.ns.schema != "" {
 			countStatement = fmt.Sprintf(`SELECT COUNT(*) FROM %s`, d.ns.table(name))
 		} else {
-			countStatement = fmt.Sprintf(`SELECT COUNT(*) FROM public.%s`, quoteIdent(name))
+			countStatement = fmt.Sprintf(`SELECT COUNT(*) FROM %s.%s`, quoteIdent(schema), quoteIdent(name))
 		}
 		crows, cdone, err := d.query(ctx, countStatement)
 		if err != nil {
@@ -203,6 +278,33 @@ func (d *dataExplorer) ListTables(ctx context.Context) ([]TableInfo, error) {
 		crows.Close()
 		cdone()
 		out = append(out, info)
+	}
+	return out, nil
+}
+
+func (d *dataExplorer) listTablesPostgresEstimated(ctx context.Context) ([]TableInfo, error) {
+	const q = `SELECT t.table_name, GREATEST(COALESCE(c.reltuples, 0), 0)::bigint
+FROM information_schema.tables t
+LEFT JOIN pg_namespace n ON n.nspname = t.table_schema
+LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name AND c.relkind IN ('r', 'p', 'v', 'm')
+WHERE t.table_schema = $1
+ORDER BY t.table_name`
+	rows, done, err := d.query(ctx, q, d.schemaName())
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	defer rows.Close()
+	out := make([]TableInfo, 0)
+	for rows.Next() {
+		var info TableInfo
+		if err := rows.Scan(&info.Name, &info.EstimatedRows); err != nil {
+			return nil, err
+		}
+		out = append(out, info)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -270,7 +372,11 @@ func (d *dataExplorer) Rows(ctx context.Context, table string, limit, offset int
 	if identRE.MatchString(orderBy) {
 		statement += fmt.Sprintf(` ORDER BY %s %s`, quoteIdent(orderBy), order)
 	}
-	statement += ` LIMIT ? OFFSET ?`
+	if d.dialect != "sqlite" {
+		statement += ` LIMIT $1 OFFSET $2`
+	} else {
+		statement += ` LIMIT ? OFFSET ?`
+	}
 	return d.execute(ctx, statement, limit, offset)
 }
 
@@ -327,11 +433,15 @@ func sqlValue(v any) any {
 	return v
 }
 
-func (d *dataExplorer) schemaLiteral() string {
+func (d *dataExplorer) schemaName() string {
 	if d.ns != nil && d.ns.schema != "" {
-		return quoteLiteral(d.ns.schema)
+		return d.ns.schema
 	}
-	return "'public'"
+	return "public"
+}
+
+func (d *dataExplorer) schemaLiteral() string {
+	return quoteLiteral(d.schemaName())
 }
 
 // quoteLiteral quotes a value for inclusion in a fixed, server-built SQL string.

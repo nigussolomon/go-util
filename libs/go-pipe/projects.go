@@ -63,17 +63,29 @@ func (s *projectStore) get(ctx context.Context, id string) (*Project, error) {
 }
 
 func (s *projectStore) list(ctx context.Context) ([]ProjectInfo, error) {
-	var projects []Project
-	if err := s.db.WithContext(ctx).Order("name asc").Find(&projects).Error; err != nil {
+	type row struct {
+		ID          string
+		Name        string
+		Description string
+		Color       string
+		PipeCount   int64
+	}
+	var rows []row
+	err := s.db.WithContext(ctx).
+		Model(&Project{}).
+		Select("pipe_projects.id, pipe_projects.name, pipe_projects.description, pipe_projects.color, COUNT(pipe_definitions.id) AS pipe_count").
+		Joins("LEFT JOIN pipe_definitions ON pipe_definitions.project_id = pipe_projects.id").
+		Group("pipe_projects.id, pipe_projects.name, pipe_projects.description, pipe_projects.color").
+		Order("pipe_projects.name asc").
+		Scan(&rows).Error
+	if err != nil {
 		return nil, err
 	}
-	out := make([]ProjectInfo, 0, len(projects))
-	for _, p := range projects {
-		var count int64
-		s.db.WithContext(ctx).Model(&pipeModel{}).Where("project_id = ?", p.ID).Count(&count)
-		out = append(out, ProjectInfo{
-			ID: p.ID, Name: p.Name, Description: p.Description, Color: p.Color, PipeCount: int(count),
-		})
+	out := make([]ProjectInfo, len(rows))
+	for i, r := range rows {
+		out[i] = ProjectInfo{
+			ID: r.ID, Name: r.Name, Description: r.Description, Color: r.Color, PipeCount: int(r.PipeCount),
+		}
 	}
 	return out, nil
 }

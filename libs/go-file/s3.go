@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -46,7 +47,16 @@ func NewS3Service(opts S3Options) (*S3Service, error) {
 	if opts.HTTPClient != nil {
 		loadOpts = append(loadOpts, config.WithHTTPClient(opts.HTTPClient))
 	} else {
-		loadOpts = append(loadOpts, config.WithHTTPClient(&http.Client{Timeout: 30 * time.Second}))
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.DialContext = (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext
+		transport.TLSHandshakeTimeout = 10 * time.Second
+		transport.ResponseHeaderTimeout = 30 * time.Second
+		transport.IdleConnTimeout = 90 * time.Second
+		transport.ExpectContinueTimeout = 1 * time.Second
+		loadOpts = append(loadOpts, config.WithHTTPClient(&http.Client{Transport: transport}))
 	}
 
 	cfg, err := config.LoadDefaultConfig(context.Background(), loadOpts...)

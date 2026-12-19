@@ -3,6 +3,7 @@ package gopipe
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -61,12 +62,16 @@ func New(opts Options) (*Engine, error) {
 	}, nil
 }
 
-// Close flushes the async audit sink.
+// Close flushes the async audit sink and closes cached SQLite namespace handles.
 func (e *Engine) Close() error {
+	var auditErr, nsErr error
 	if c, ok := e.auditSink.(interface{ Close(context.Context) error }); ok {
-		return c.Close(context.Background())
+		auditErr = c.Close(context.Background())
 	}
-	return nil
+	if e.namespaces != nil {
+		nsErr = e.namespaces.Close()
+	}
+	return errors.Join(auditErr, nsErr)
 }
 
 // Register validates and persists a pipe definition (version-stamped, disabled).
@@ -418,6 +423,7 @@ func (e *Engine) runStream(ctx context.Context, pipeID, runID, pipeName string, 
 		if err != nil {
 			return stats, err
 		}
+		items := make([]upsertItem, 0, len(processed))
 		for i, record := range processed {
 			row, idVal, err := projectMapping(sd, map[string]any(record))
 			if err != nil {
@@ -430,17 +436,19 @@ func (e *Engine) runStream(ctx context.Context, pipeID, runID, pipeName string, 
 				aud.Record(ctx, "record.rejected", "pipe:"+pipeName, extID, http.StatusBadRequest)
 				continue
 			}
-			extID := toString(idVal)
-			if uerr := sk.Upsert(ctx, row, idVal); uerr != nil {
-				stats.Failed++
-				_ = q.write(ctx, pipeID, runID, extID, uerr.Error(), row)
-				aud.Record(ctx, "record.failed", "pipe:"+pipeName, extID, http.StatusInternalServerError)
-				continue
-			}
-			stats.Written++
-			if sd.Policy.Audit.RecordLevelSuccess {
+			items = append(items, upsertItem{row: row, idVal: idVal, extID: toString(idVal)})
+		}
+		written, failures := sk.UpsertBatch(ctx, items)
+		stats.Written += len(written)
+		if sd.Policy.Audit.RecordLevelSuccess {
+			for _, extID := range written {
 				aud.Record(ctx, "record.written", "pipe:"+pipeName, extID, http.StatusOK)
 			}
+		}
+		for _, f := range failures {
+			stats.Failed++
+			_ = q.write(ctx, pipeID, runID, f.extID, f.err.Error(), f.row)
+			aud.Record(ctx, "record.failed", "pipe:"+pipeName, f.extID, http.StatusInternalServerError)
 		}
 		req.Cursor = batch.NextCursor
 	}
@@ -483,9 +491,11 @@ func streamLevels(streams []StreamDef) [][]StreamDef {
 }
 
 // handleOrphans applies the declared parent-filter semantics to each child
-// stream after all parents have landed.
+// stream after all parents have landed. It uses SQL NOT EXISTS so parent key
+// sets are never materialized in memory or constrained by bind-parameter limits.
 func (e *Engine) handleOrphans(ctx context.Context, ns *namespace, def PipeDefinition, streams []StreamDef,
 	q *quarantine, pipeID, runID string, aud *Auditor) error {
+	const orphanBatchSize = 500
 	for _, s := range streams {
 		if s.Orphans == "" || s.Orphans == OrphansTolerate {
 			continue
@@ -503,33 +513,42 @@ func (e *Engine) handleOrphans(ctx context.Context, ns *namespace, def PipeDefin
 			if parentKey == "" {
 				continue
 			}
-			parentTable := ns.gormTable(parent.Mapping.Target.Table)
-			var valid []string
-			if err := ns.db.WithContext(ctx).Table(parentTable).Pluck(parentKey, &valid).Error; err != nil {
-				return err
-			}
-			childTable := ns.gormTable(s.Mapping.Target.Table)
-			key := ref.Key
-			var orphans []map[string]any
-			if len(valid) == 0 {
-				if err := ns.db.WithContext(ctx).Table(childTable).Find(&orphans).Error; err != nil {
-					return err
-				}
-			} else if err := ns.db.WithContext(ctx).Table(childTable).Where(key+" NOT IN ?", valid).Find(&orphans).Error; err != nil {
-				return err
-			}
-			if len(orphans) == 0 {
-				continue
-			}
+			parentSQL := ns.table(parent.Mapping.Target.Table)
+			childSQL := ns.table(s.Mapping.Target.Table)
+			orphanCond := fmt.Sprintf(
+				"NOT EXISTS (SELECT 1 FROM %s __p WHERE __p.%s = %s.%s)",
+				parentSQL, quoteIdent(parentKey), childSQL, quoteIdent(ref.Key),
+			)
 			switch s.Orphans {
 			case OrphansFlag:
-				for _, row := range orphans {
-					_ = q.write(ctx, pipeID, runID, toString(row[ref.Key]), "orphaned_reference", row)
+				flagged := false
+				for offset := 0; ; offset += orphanBatchSize {
+					var batch []map[string]any
+					if err := ns.db.WithContext(ctx).
+						Table(ns.gormTable(s.Mapping.Target.Table)).
+						Where(orphanCond).
+						Limit(orphanBatchSize).
+						Offset(offset).
+						Find(&batch).Error; err != nil {
+						return err
+					}
+					if len(batch) == 0 {
+						break
+					}
+					flagged = true
+					for _, row := range batch {
+						_ = q.write(ctx, pipeID, runID, toString(row[ref.Key]), "orphaned_reference", row)
+					}
+					if len(batch) < orphanBatchSize {
+						break
+					}
 				}
-				aud.Record(ctx, "record.orphaned", "pipe:"+def.Name, pipeID, http.StatusBadRequest)
+				if flagged {
+					aud.Record(ctx, "record.orphaned", "pipe:"+def.Name, pipeID, http.StatusBadRequest)
+				}
 			case OrphansCascade:
-				sqlText := fmt.Sprintf("DELETE FROM %s WHERE %s NOT IN ?", ns.table(s.Mapping.Target.Table), quoteIdent(ref.Key))
-				if err := ns.db.WithContext(ctx).Exec(sqlText, valid).Error; err != nil {
+				sqlText := fmt.Sprintf("DELETE FROM %s WHERE %s", childSQL, orphanCond)
+				if err := ns.db.WithContext(ctx).Exec(sqlText).Error; err != nil {
 					return err
 				}
 			}

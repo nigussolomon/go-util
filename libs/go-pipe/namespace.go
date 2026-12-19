@@ -2,6 +2,7 @@ package gopipe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,13 +65,13 @@ type namespaceManager struct {
 	enabled bool
 
 	mu  sync.Mutex
-	dbs map[string]*gorm.DB
+	dbs map[string]*namespace
 }
 
 func newNamespaceManager(root *gorm.DB, dir string, enabled bool) *namespaceManager {
 	return &namespaceManager{
 		root: root, dialect: root.Dialector.Name(), dir: dir,
-		enabled: enabled, dbs: map[string]*gorm.DB{},
+		enabled: enabled, dbs: map[string]*namespace{},
 	}
 }
 
@@ -82,8 +83,8 @@ func (m *namespaceManager) For(ctx context.Context, pipeID string) (*namespace, 
 	key := namespaceKey(pipeID)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if db, ok := m.dbs[key]; ok {
-		return &namespace{id: key, db: db, dialect: m.dialect}, nil
+	if ns, ok := m.dbs[key]; ok {
+		return &namespace{id: ns.id, db: ns.db, schema: ns.schema, dialect: ns.dialect}, nil
 	}
 
 	if m.dialect == "sqlite" {
@@ -100,8 +101,9 @@ func (m *namespaceManager) For(ctx context.Context, pipeID string) (*namespace, 
 		if err != nil {
 			return nil, err
 		}
-		m.dbs[key] = db
-		return &namespace{id: key, db: db, dialect: m.dialect}, nil
+		ns := &namespace{id: key, db: db, dialect: m.dialect}
+		m.dbs[key] = ns
+		return &namespace{id: ns.id, db: ns.db, schema: ns.schema, dialect: ns.dialect}, nil
 	}
 
 	// Schema-based drivers: create a schema in the root database and qualify
@@ -110,8 +112,9 @@ func (m *namespaceManager) For(ctx context.Context, pipeID string) (*namespace, 
 	if err := m.root.WithContext(ctx).Exec(fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", quoteIdent(schema))).Error; err != nil {
 		return nil, err
 	}
-	m.dbs[key] = m.root
-	return &namespace{id: key, db: m.root, schema: schema, dialect: m.dialect}, nil
+	ns := &namespace{id: key, db: m.root, schema: schema, dialect: m.dialect}
+	m.dbs[key] = ns
+	return &namespace{id: ns.id, db: ns.db, schema: ns.schema, dialect: ns.dialect}, nil
 }
 
 // Drop removes a pipe's data plane. It is the full-refresh seam: every landing
@@ -122,24 +125,56 @@ func (m *namespaceManager) Drop(ctx context.Context, pipeID string) error {
 	}
 	key := namespaceKey(pipeID)
 	m.mu.Lock()
-	db, ok := m.dbs[key]
+	ns, ok := m.dbs[key]
 	delete(m.dbs, key)
 	m.mu.Unlock()
 
-	if !ok {
-		return nil
-	}
 	if m.dialect == "sqlite" {
-		if sqlDB, err := db.DB(); err == nil {
-			_ = sqlDB.Close()
+		if ok && ns != nil && ns.db != nil && ns.db != m.root {
+			if sqlDB, err := ns.db.DB(); err == nil {
+				_ = sqlDB.Close()
+			}
 		}
 		if m.dir != "" {
-			return os.Remove(filepath.Join(m.dir, "pipe_"+key+".db"))
+			if err := os.Remove(filepath.Join(m.dir, "pipe_"+key+".db")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 		return nil
 	}
 	schema := "pipe_" + key
+	if ok && ns != nil && ns.schema != "" {
+		schema = ns.schema
+	}
 	return m.root.WithContext(ctx).Exec(fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", quoteIdent(schema))).Error
+}
+
+// Close closes all cached SQLite namespace database handles without closing the
+// shared root database.
+func (m *namespaceManager) Close() error {
+	m.mu.Lock()
+	dbs := m.dbs
+	m.dbs = map[string]*namespace{}
+	m.mu.Unlock()
+
+	var errs []error
+	for _, ns := range dbs {
+		if ns == nil || ns.db == nil || ns.db == m.root {
+			continue
+		}
+		if m.dialect != "sqlite" {
+			continue
+		}
+		sqlDB, err := ns.db.DB()
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := sqlDB.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // List returns the pipe ids that currently have a namespace.

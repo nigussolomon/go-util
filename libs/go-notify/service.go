@@ -47,42 +47,52 @@ func New(opts Options) (*Service, error) {
 		return nil, fmt.Errorf("go-notify: DB is required")
 	}
 	if opts.Controller == nil {
-		opts.Controller = &ControllerOptions{Enable: true}
+		ctrl := ControllerOptions{Enable: true, Path: "notify"}
+		opts.Controller = &ctrl
+	} else {
+		ctrl := *opts.Controller
+		if ctrl.Path == "" {
+			ctrl.Path = "notify"
+		}
+		opts.Controller = &ctrl
 	}
-	if opts.Controller.Path == "" {
-		opts.Controller.Path = "notify"
-	}
-	if opts.Socket != nil && opts.Socket.Path == "" {
-		opts.Socket.Path = "/notify/ws"
-	}
-	if opts.Socket != nil && opts.Socket.TokenQueryParam == "" {
-		opts.Socket.TokenQueryParam = "token"
+	if opts.Socket != nil {
+		socket := *opts.Socket
+		if socket.Path == "" {
+			socket.Path = "/notify/ws"
+		}
+		if socket.TokenQueryParam == "" {
+			socket.TokenQueryParam = "token"
+		}
+		opts.Socket = &socket
 	}
 	if opts.AdminPermission == "" {
 		opts.AdminPermission = "admin.access"
 	}
 	if opts.Worker != nil {
-		if opts.Worker.PollInterval <= 0 {
-			opts.Worker.PollInterval = 5 * time.Second
+		worker := *opts.Worker
+		if worker.PollInterval <= 0 {
+			worker.PollInterval = 5 * time.Second
 		}
-		if opts.Worker.BatchSize <= 0 {
-			opts.Worker.BatchSize = 20
+		if worker.BatchSize <= 0 {
+			worker.BatchSize = 20
 		}
-		if opts.Worker.Concurrency <= 0 {
-			opts.Worker.Concurrency = 2
+		if worker.Concurrency <= 0 {
+			worker.Concurrency = 2
 		}
-		if opts.Worker.MaxAttempts <= 0 {
-			opts.Worker.MaxAttempts = 5
+		if worker.MaxAttempts <= 0 {
+			worker.MaxAttempts = 5
 		}
-		if opts.Worker.LeaseTTL <= 0 {
-			opts.Worker.LeaseTTL = notificationLease
+		if worker.LeaseTTL <= 0 {
+			worker.LeaseTTL = notificationLease
 		}
-		if opts.Worker.BaseBackoff <= 0 {
-			opts.Worker.BaseBackoff = 30 * time.Second
+		if worker.BaseBackoff <= 0 {
+			worker.BaseBackoff = 30 * time.Second
 		}
-		if opts.Worker.MaxBackoff <= 0 {
-			opts.Worker.MaxBackoff = time.Hour
+		if worker.MaxBackoff <= 0 {
+			worker.MaxBackoff = time.Hour
 		}
+		opts.Worker = &worker
 	}
 	if opts.Classifier == nil {
 		opts.Classifier = defaultDeliveryErrorClassifier
@@ -174,8 +184,12 @@ func (s *Service) UnregisterDeviceToken(userID, token string) (bool, error) {
 }
 
 func (s *Service) ListDeviceTokens(userID string) ([]DeviceToken, error) {
+	return s.listDeviceTokens(context.Background(), userID)
+}
+
+func (s *Service) listDeviceTokens(ctx context.Context, userID string) ([]DeviceToken, error) {
 	var tokens []DeviceToken
-	err := s.db.Where("user_id = ?", userID).Order("created_at ASC").Find(&tokens).Error
+	err := s.db.WithContext(ctx).Where("user_id = ?", userID).Order("created_at ASC").Find(&tokens).Error
 	return tokens, err
 }
 
@@ -200,7 +214,7 @@ func (s *Service) PushWithEvent(userID, eventID string, payload PushPayload) (Se
 	}
 	input := notificationInput{
 		UserID: &userID, Channel: "push", Provider: "fcm",
-		Title: payload.Title, Body: payload.Body, Metadata: payload.Data,
+		Title: payload.Title, Body: payload.Body, Metadata: pushMetadata(payload),
 	}
 	reservation, err := s.reserveNotification(eventID, userID, "push", userID, notificationPayloadHash(payload), input, "sending")
 	if err != nil {
@@ -217,7 +231,7 @@ func (s *Service) PushWithEvent(userID, eventID string, payload PushPayload) (Se
 		}
 		return result, nil
 	}
-	result = s.sendToTokens(tokens, payload)
+	result = s.sendToTokens(context.Background(), tokens, payload)
 	status := "delivered"
 	if result.FailureCount > 0 {
 		status = "retryable"
@@ -247,7 +261,7 @@ func (s *Service) push(userID string, payload PushPayload) (SendPushResult, erro
 		s.logger.Warn(message)
 		_, recordErr := s.recordNotification(notificationInput{
 			UserID: &userID, Channel: "push", Provider: "fcm",
-			Title: payload.Title, Body: payload.Body, Metadata: payload.Data,
+			Title: payload.Title, Body: payload.Body, Metadata: pushMetadata(payload),
 			Status: "failed", Error: message,
 		})
 		return SendPushResult{}, recordErr
@@ -256,10 +270,10 @@ func (s *Service) push(userID string, payload PushPayload) (SendPushResult, erro
 		return SendPushResult{}, goerror.Keyed(503, goerror.NotifyFCMDisabled, nil)
 	}
 
-	result := s.sendToTokens(tokens, payload)
+	result := s.sendToTokens(context.Background(), tokens, payload)
 	_, recordErr := s.recordNotification(notificationInput{
 		UserID: &userID, Channel: "push", Provider: "fcm",
-		Title: payload.Title, Body: payload.Body, Metadata: payload.Data,
+		Title: payload.Title, Body: payload.Body, Metadata: pushMetadata(payload),
 		Result: &result,
 	})
 	if recordErr != nil {
@@ -282,15 +296,18 @@ func (s *Service) PushToToken(token string, payload PushPayload) (SendPushResult
 	if s.messenger == nil {
 		return SendPushResult{}, goerror.Keyed(503, goerror.NotifyFCMDisabled, nil)
 	}
-	result := s.sendToTokens([]DeviceToken{{Token: token}}, payload)
+	result := s.sendToTokens(context.Background(), []DeviceToken{{Token: token}}, payload)
 	_, err := s.recordNotification(notificationInput{
 		Channel: "push", Provider: "fcm", Title: payload.Title,
-		Body: payload.Body, To: token, Metadata: payload.Data, Result: &result,
+		Body: payload.Body, To: token, Metadata: pushMetadata(payload), Result: &result,
 	})
 	return result, err
 }
 
-func (s *Service) sendToTokens(tokens []DeviceToken, payload PushPayload) SendPushResult {
+func (s *Service) sendToTokens(ctx context.Context, tokens []DeviceToken, payload PushPayload) SendPushResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	results := make([]PushResult, 0, len(tokens))
 	successCount := 0
 	for start := 0; start < len(tokens); start += fcmBatchLimit {
@@ -303,7 +320,7 @@ func (s *Service) sendToTokens(tokens []DeviceToken, payload PushPayload) SendPu
 		for _, token := range chunk {
 			messages = append(messages, buildMessage(token.Token, payload))
 		}
-		batch, err := s.messenger.SendEach(context.Background(), messages)
+		batch, err := s.messenger.SendEach(ctx, messages)
 		if err != nil {
 			message := err.Error()
 			for _, token := range chunk {
@@ -362,6 +379,7 @@ func (s *Service) EmailWithEvent(payload EmailPayload, userID, eventID string) e
 		UserID: nullableString(userID), Channel: "email", Provider: "smtp",
 		Title: payload.Subject, Subject: payload.Subject,
 		Body: firstNonEmpty(payload.Text, payload.HTML), To: to,
+		Metadata: emailMetadata(payload),
 	}
 	reservation, err := s.reserveNotification(eventID, userID, "email", to, notificationPayloadHash(payload), input, "sending")
 	if err != nil {
@@ -390,6 +408,7 @@ func (s *Service) email(payload EmailPayload, userID string) error {
 		UserID: nullableString(userID), Channel: "email", Provider: "smtp",
 		Title: payload.Subject, Subject: payload.Subject,
 		Body: firstNonEmpty(payload.Text, payload.HTML), To: to, Status: "sent",
+		Metadata: emailMetadata(payload),
 	}
 	if err := s.mailer.Send(payload); err != nil {
 		input.Status = "failed"
@@ -449,7 +468,7 @@ type notificationInput struct {
 	To       string
 	Status   string
 	Error    string
-	Metadata map[string]string
+	Metadata map[string]any
 	Result   *SendPushResult
 }
 
@@ -465,15 +484,11 @@ func (s *Service) recordNotification(input notificationInput) (*Notification, er
 	if errMessage == "" && input.Result != nil && input.Result.FailureCount > 0 {
 		errMessage = fmt.Sprintf("%d delivery(ies) failed", input.Result.FailureCount)
 	}
-	metadata := make(map[string]any, len(input.Metadata))
-	for key, value := range input.Metadata {
-		metadata[key] = value
-	}
 	record := &Notification{
 		ID: newUUID(), UserID: input.UserID, Channel: input.Channel,
 		Provider: input.Provider, Title: input.Title, Body: input.Body,
 		Subject: input.Subject, To: input.To, Status: status, Error: errMessage,
-		Metadata: metadata, SentAt: time.Now().UTC(),
+		Metadata: cloneMetadata(input.Metadata), SentAt: time.Now().UTC(),
 	}
 	if err := s.db.Create(record).Error; err != nil {
 		return nil, err
@@ -482,6 +497,157 @@ func (s *Service) recordNotification(input notificationInput) (*Notification, er
 		s.hub.EmitToUser(*record.UserID, NotificationCreatedEvent, record)
 	}
 	return record, nil
+}
+
+const pushEnvelopeKey = "_push"
+
+func cloneMetadata(src map[string]any) map[string]any {
+	if len(src) == 0 {
+		return map[string]any{}
+	}
+	dst := make(map[string]any, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
+}
+
+func pushMetadata(payload PushPayload) map[string]any {
+	meta := make(map[string]any, len(payload.Data)+1)
+	for k, v := range payload.Data {
+		meta[k] = v
+	}
+	envelope := map[string]any{}
+	if payload.ImageURL != "" {
+		envelope["imageUrl"] = payload.ImageURL
+	}
+	if payload.ClickAction != "" {
+		envelope["clickAction"] = payload.ClickAction
+	}
+	if len(payload.Android) > 0 {
+		envelope["android"] = payload.Android
+	}
+	if len(payload.APNS) > 0 {
+		envelope["apns"] = payload.APNS
+	}
+	if len(envelope) > 0 {
+		meta[pushEnvelopeKey] = envelope
+	}
+	return meta
+}
+
+func pushPayloadFromRecord(record Notification) PushPayload {
+	payload := PushPayload{Title: record.Title, Body: record.Body}
+	if len(record.Metadata) == 0 {
+		return payload
+	}
+	data := make(map[string]string, len(record.Metadata))
+	for k, v := range record.Metadata {
+		if k == pushEnvelopeKey {
+			if envelope, ok := v.(map[string]any); ok {
+				if imageURL, ok := envelope["imageUrl"].(string); ok {
+					payload.ImageURL = imageURL
+				}
+				if clickAction, ok := envelope["clickAction"].(string); ok {
+					payload.ClickAction = clickAction
+				}
+				if android, ok := envelope["android"].(map[string]any); ok {
+					payload.Android = android
+				}
+				if apns, ok := envelope["apns"].(map[string]any); ok {
+					payload.APNS = apns
+				}
+			}
+			continue
+		}
+		data[k] = fmt.Sprint(v)
+	}
+	if len(data) > 0 {
+		payload.Data = data
+	}
+	return payload
+}
+
+func emailMetadata(payload EmailPayload) map[string]any {
+	meta := map[string]any{}
+	if len(payload.To) > 0 {
+		to := make([]string, len(payload.To))
+		copy(to, payload.To)
+		meta["to"] = to
+	}
+	if len(payload.CC) > 0 {
+		cc := make([]string, len(payload.CC))
+		copy(cc, payload.CC)
+		meta["cc"] = cc
+	}
+	if len(payload.BCC) > 0 {
+		bcc := make([]string, len(payload.BCC))
+		copy(bcc, payload.BCC)
+		meta["bcc"] = bcc
+	}
+	if payload.ReplyTo != "" {
+		meta["replyTo"] = payload.ReplyTo
+	}
+	if payload.Text != "" {
+		meta["text"] = payload.Text
+	}
+	if payload.HTML != "" {
+		meta["html"] = payload.HTML
+	}
+	return meta
+}
+
+func emailPayloadFromRecord(record Notification) EmailPayload {
+	payload := EmailPayload{Subject: record.Subject}
+	meta := record.Metadata
+	payload.To = stringSlice(meta["to"])
+	if len(payload.To) == 0 && strings.TrimSpace(record.To) != "" {
+		for _, part := range strings.Split(record.To, ",") {
+			if addr := strings.TrimSpace(part); addr != "" {
+				payload.To = append(payload.To, addr)
+			}
+		}
+	}
+	payload.CC = stringSlice(meta["cc"])
+	payload.BCC = stringSlice(meta["bcc"])
+	if replyTo, ok := meta["replyTo"].(string); ok {
+		payload.ReplyTo = replyTo
+	}
+	if text, ok := meta["text"].(string); ok {
+		payload.Text = text
+	}
+	if html, ok := meta["html"].(string); ok {
+		payload.HTML = html
+	}
+	if payload.Text == "" && payload.HTML == "" {
+		payload.Text = record.Body
+	}
+	return payload
+}
+
+func stringSlice(value any) []string {
+	switch typed := value.(type) {
+	case []string:
+		if len(typed) == 0 {
+			return nil
+		}
+		out := make([]string, len(typed))
+		copy(out, typed)
+		return out
+	case []any:
+		if len(typed) == 0 {
+			return nil
+		}
+		out := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if s, ok := item.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 func nullableString(value string) *string {

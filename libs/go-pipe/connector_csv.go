@@ -88,10 +88,15 @@ func (c *csvConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch,
 		defer close(ch)
 		emitted := false
 		for idx, open := range c.openers {
+			select {
+			case <-ctx.Done():
+				return
+			default:
+			}
 			rc, err := open(ctx)
 			if err != nil {
-				ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-					map[string]any{"reason": "operation failed"})}
+				sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+					map[string]any{"reason": "operation failed"})})
 				return
 			}
 			// Enforce the size cap before handing bytes to the CSV parser.
@@ -107,8 +112,8 @@ func (c *csvConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch,
 				h, err := reader.Read()
 				if err != nil {
 					rc.Close()
-					ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-						map[string]any{"reason": "cannot read csv header"})}
+					sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+						map[string]any{"reason": "cannot read csv header"})})
 					return
 				}
 				header = h
@@ -127,8 +132,8 @@ func (c *csvConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch,
 				}
 				if err != nil {
 					rc.Close()
-					ch <- Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
-						map[string]any{"reason": "cannot parse csv row"})}
+					sendBatch(ctx, ch, Batch{Done: true, Err: keyed(http.StatusBadGateway, PipeSourceUnreachable,
+						map[string]any{"reason": "cannot parse csv row"})})
 					return
 				}
 				m := make(RawRecord, len(record))
@@ -145,19 +150,25 @@ func (c *csvConnector) Read(ctx context.Context, req ReadRequest) (<-chan Batch,
 				}
 				batch = append(batch, m)
 				if len(batch) >= req.PageSize {
-					ch <- Batch{Records: batch, Done: false}
+					if !sendBatch(ctx, ch, Batch{Records: batch, Done: false}) {
+						rc.Close()
+						return
+					}
 					emitted = true
 					batch = make([]RawRecord, 0, req.PageSize)
 				}
 			}
 			if len(batch) > 0 {
-				ch <- Batch{Records: batch, Done: last}
+				if !sendBatch(ctx, ch, Batch{Records: batch, Done: last}) {
+					rc.Close()
+					return
+				}
 				emitted = true
 			}
 			rc.Close()
 		}
 		if !emitted {
-			ch <- Batch{Done: true}
+			sendBatch(ctx, ch, Batch{Done: true})
 		}
 	}()
 	return ch, nil

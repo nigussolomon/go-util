@@ -2,10 +2,14 @@ package go_notify
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"time"
 
 	mail "github.com/wneessen/go-mail"
 )
+
+const defaultSMTPTimeout = 30 * time.Second
 
 type smtpMailer struct {
 	client *mail.Client
@@ -16,7 +20,10 @@ func newMailer(opts *SMTPOptions) (Mailer, error) {
 	if opts.Host == "" || opts.Port <= 0 || opts.From.Address == "" {
 		return nil, fmt.Errorf("go-notify: smtp.enabled requires host + port + from.address")
 	}
-	clientOpts := []mail.Option{mail.WithPort(opts.Port)}
+	clientOpts := []mail.Option{
+		mail.WithPort(opts.Port),
+		mail.WithTimeout(defaultSMTPTimeout),
+	}
 	if opts.Secure {
 		clientOpts = append(clientOpts, mail.WithTLSPolicy(mail.TLSMandatory))
 	}
@@ -35,33 +42,48 @@ func newMailer(opts *SMTPOptions) (Mailer, error) {
 }
 
 func (m *smtpMailer) Send(payload EmailPayload) error {
+	return m.SendContext(context.Background(), payload)
+}
+
+func (m *smtpMailer) SendContext(ctx context.Context, payload EmailPayload) error {
+	msg, err := m.buildMessage(payload)
+	if err != nil {
+		return err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return m.client.DialAndSendWithContext(ctx, msg)
+}
+
+func (m *smtpMailer) buildMessage(payload EmailPayload) (*mail.Msg, error) {
 	msg := mail.NewMsg()
 	if m.from.Name != "" {
 		if err := msg.FromFormat(m.from.Name, m.from.Address); err != nil {
-			return err
+			return nil, err
 		}
 	} else if err := msg.From(m.from.Address); err != nil {
-		return err
+		return nil, err
 	}
 	if len(payload.To) == 0 {
-		return fmt.Errorf("go-notify: email requires at least one recipient")
+		return nil, fmt.Errorf("go-notify: email requires at least one recipient")
 	}
 	if err := msg.To(payload.To...); err != nil {
-		return err
+		return nil, err
 	}
 	if len(payload.CC) > 0 {
 		if err := msg.Cc(payload.CC...); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if len(payload.BCC) > 0 {
 		if err := msg.Bcc(payload.BCC...); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if payload.ReplyTo != "" {
 		if err := msg.ReplyTo(payload.ReplyTo); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	msg.Subject(payload.Subject)
@@ -87,8 +109,15 @@ func (m *smtpMailer) Send(payload EmailPayload) error {
 			options = append(options, mail.WithFileContentID(attachment.CID))
 		}
 		if err := msg.AttachReader(name, bytes.NewReader(attachment.Content), options...); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return m.client.DialAndSend(msg)
+	return msg, nil
+}
+
+func sendEmailWithContext(ctx context.Context, mailer Mailer, payload EmailPayload) error {
+	if cm, ok := mailer.(ContextMailer); ok {
+		return cm.SendContext(ctx, payload)
+	}
+	return mailer.Send(payload)
 }

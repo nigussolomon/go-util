@@ -92,13 +92,15 @@ func (e *Engine) hList(c *gin.Context) {
 // never land a partial definition.
 const defaultMaxUploadBytes = 1 << 20 // 1 MiB
 
-func (e *Engine) hUpload(c *gin.Context) {
-	max := e.opts.MaxUploadBytes
-	if max <= 0 {
-		max = defaultMaxUploadBytes
+func (e *Engine) maxUploadBytes() int64 {
+	if e.opts.MaxUploadBytes > 0 {
+		return e.opts.MaxUploadBytes
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max)
-	body, err := c.GetRawData()
+	return defaultMaxUploadBytes
+}
+
+func (e *Engine) hUpload(c *gin.Context) {
+	body, err := readCappedBody(c, e.maxUploadBytes())
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -151,7 +153,7 @@ func (e *Engine) hGetDefinition(c *gin.Context) {
 // hUpdateDefinition validates and stores a replacement definition in place. The
 // version is bumped and the current enabled/disabled status is preserved.
 func (e *Engine) hUpdateDefinition(c *gin.Context) {
-	body, err := readCappedBody(c, defaultMaxUploadBytes)
+	body, err := readCappedBody(c, e.maxUploadBytes())
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -222,11 +224,16 @@ func (e *Engine) hGetRun(c *gin.Context) {
 }
 
 // explorerFor scopes data reads to a pipe's namespace when ?pipeId is supplied.
-// Without it, the legacy shared data plane is used.
+// Without it, the legacy shared data plane is used. Non-existent pipe IDs are
+// rejected before touching the namespace manager so callers cannot trigger
+// unbounded namespace creation.
 func (e *Engine) explorerFor(c *gin.Context) (*dataExplorer, error) {
 	pipeID := c.Query("pipeId")
 	if pipeID == "" {
 		return e.data, nil
+	}
+	if _, err := e.control.getPipeModel(c.Request.Context(), pipeID); err != nil {
+		return nil, err
 	}
 	ns, err := e.namespaces.For(c.Request.Context(), pipeID)
 	if err != nil {
@@ -286,8 +293,13 @@ func (e *Engine) hDataRows(c *gin.Context) {
 }
 
 func (e *Engine) hDataQuery(c *gin.Context) {
-	body, err := readCappedBody(c, defaultMaxUploadBytes)
+	body, err := readCappedBody(c, e.maxUploadBytes())
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "query too large"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "unreadable body"})
 		return
 	}
@@ -334,8 +346,7 @@ func (e *Engine) hCreateProject(c *gin.Context) {
 		Description string `json:"description"`
 		Color       string `json:"color"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+	if !e.bindCappedJSON(c, &body) {
 		return
 	}
 	project, err := e.CreateProject(c.Request.Context(), body.Name, body.Description, body.Color)
@@ -367,8 +378,7 @@ func (e *Engine) hUpdateProject(c *gin.Context) {
 		Description string `json:"description"`
 		Color       string `json:"color"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+	if !e.bindCappedJSON(c, &body) {
 		return
 	}
 	project, err := e.UpdateProject(c.Request.Context(), c.Param("id"), body.Name, body.Description, body.Color)
@@ -391,8 +401,7 @@ func (e *Engine) hAssignPipe(c *gin.Context) {
 	var body struct {
 		ProjectID string `json:"projectId"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+	if !e.bindCappedJSON(c, &body) {
 		return
 	}
 	pipe, err := e.AssignPipe(c.Request.Context(), c.Param("id"), body.ProjectID)
@@ -418,6 +427,24 @@ func readCappedBody(c *gin.Context, max int64) ([]byte, error) {
 	return c.GetRawData()
 }
 
+func (e *Engine) bindCappedJSON(c *gin.Context, dst any) bool {
+	body, err := readCappedBody(c, e.maxUploadBytes())
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request body too large"})
+			return false
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "unreadable body"})
+		return false
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return false
+	}
+	return true
+}
+
 // hSetSecret stores a secret for one pipe. The plaintext never leaves this
 // handler except encrypted into the control-plane store; only the key name is
 // audited.
@@ -436,7 +463,7 @@ func (e *Engine) hSetSecret(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "secret key is required"})
 		return
 	}
-	body, err := readCappedBody(c, defaultMaxUploadBytes)
+	body, err := readCappedBody(c, e.maxUploadBytes())
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {

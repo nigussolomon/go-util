@@ -3,9 +3,11 @@ package go_notify
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
+	"firebase.google.com/go/v4/messaging"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
 	"gorm.io/gorm"
 )
@@ -174,5 +176,177 @@ func TestCleanupDeliveriesIsBounded(t *testing.T) {
 	}
 	if remaining != 1 {
 		t.Fatalf("remaining = %d, want 1", remaining)
+	}
+}
+
+func TestWorkerDeliversFullEmailPayload(t *testing.T) {
+	mailer := &fakeMailer{}
+	service := workerService(t, mailer, &WorkerOptions{Enabled: true, PollInterval: 10 * time.Millisecond, Concurrency: 1})
+	want := EmailPayload{
+		To:      []string{"a@example.com", "b@example.com"},
+		CC:      []string{"cc@example.com"},
+		BCC:     []string{"bcc@example.com"},
+		ReplyTo: "reply@example.com",
+		Subject: "rich email",
+		Text:    "plain body",
+		HTML:    "<p>html body</p>",
+	}
+	if err := service.EnqueueEmailWithEvent(want, "user-1", "event-rich-email"); err != nil {
+		t.Fatal(err)
+	}
+	record := notificationByEvent(t, service.db, "event-rich-email")
+	if record.AttemptCount != 0 {
+		t.Fatalf("queued AttemptCount = %d, want 0", record.AttemptCount)
+	}
+	worker := service.StartWorkers()
+	delivered := waitForNotificationStatus(t, service.db, record.ID, "delivered")
+	if err := worker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if delivered.AttemptCount != 1 {
+		t.Fatalf("first delivered AttemptCount = %d, want 1", delivered.AttemptCount)
+	}
+	if delivered.SentAt.IsZero() {
+		t.Fatal("delivered SentAt must be set")
+	}
+	if len(mailer.sent) != 1 || !reflect.DeepEqual(mailer.sent[0], want) {
+		t.Fatalf("delivered email = %#v, want %#v", mailer.sent, want)
+	}
+}
+
+func TestWorkerDeliversPushPrunesDeadTokensAndEmitsUpdatedRecord(t *testing.T) {
+	messenger := &fakeMessenger{responses: []*messaging.SendResponse{
+		{Success: true}, {Error: fcmError{code: "messaging/registration-token-not-registered"}},
+	}}
+	hub := &fakeHub{}
+	service, err := New(Options{
+		DB: testDB(t), Messenger: messenger, Hub: hub,
+		Worker: &WorkerOptions{Enabled: true, PollInterval: 10 * time.Millisecond, Concurrency: 1, MaxAttempts: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RegisterDeviceToken("user-1", "good-tok", string(PlatformWeb), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RegisterDeviceToken("user-1", "dead-tok", string(PlatformWeb), ""); err != nil {
+		t.Fatal(err)
+	}
+	payload := PushPayload{
+		Title:       "Alert",
+		Body:        "Check this",
+		ImageURL:    "https://img.example.com/a.png",
+		ClickAction: "https://app.example.com/a",
+		Data:        map[string]string{"k": "v"},
+	}
+	if err := service.EnqueuePushWithEvent("user-1", "evt-push-worker", payload); err != nil {
+		t.Fatal(err)
+	}
+	record := notificationByEvent(t, service.db, "evt-push-worker")
+	claimed, err := service.claimDeliveries(context.Background(), "w1", 5, time.Minute)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("claimed = %#v, %v", claimed, err)
+	}
+	service.deliverClaimed(context.Background(), claimed[0], "w1")
+	tokens, _ := service.ListDeviceTokens("user-1")
+	if len(tokens) != 1 || tokens[0].Token != "good-tok" {
+		t.Fatalf("dead token was not pruned in worker: %#v", tokens)
+	}
+	if len(messenger.messages) == 0 || messenger.messages[0].Data["k"] != "v" ||
+		messenger.messages[0].Notification.ImageURL != payload.ImageURL {
+		t.Fatalf("push metadata lost in worker: %#v", messenger.messages)
+	}
+	if messenger.lastCtx == nil {
+		t.Fatal("expected context to be passed to messenger.SendEach")
+	}
+
+	// Test emitted record reflects delivered status and non-zero SentAt.
+	messenger.responses = []*messaging.SendResponse{{Success: true}}
+	if err := service.EnqueuePushWithEvent("user-1", "evt-push-ok", payload); err != nil {
+		t.Fatal(err)
+	}
+	_ = notificationByEvent(t, service.db, "evt-push-ok")
+	claimed2, err := service.claimDeliveries(context.Background(), "w2", 5, time.Minute)
+	if err != nil || len(claimed2) != 1 {
+		t.Fatalf("claimed2 = %#v, %v", claimed2, err)
+	}
+	service.deliverClaimed(context.Background(), claimed2[0], "w2")
+	if len(hub.events) != 1 {
+		t.Fatalf("hub events = %#v, want 1", hub.events)
+	}
+	emitted, ok := hub.events[0].payload.(*Notification)
+	if !ok || emitted.Status != "delivered" || emitted.SentAt.IsZero() {
+		t.Fatalf("emitted stale notification: %#v", hub.events[0].payload)
+	}
+	_ = record
+}
+
+func TestWorkerNilProvidersDeadLetterCleanly(t *testing.T) {
+	service, err := New(Options{DB: testDB(t), Worker: &WorkerOptions{MaxAttempts: 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		channel string
+		wantErr string
+	}{
+		{channel: "push", wantErr: string(goerror.NotifyFCMDisabled)},
+		{channel: "email", wantErr: string(goerror.NotifySMTPDisabled)},
+	} {
+		rec := Notification{
+			ID: newUUID(), Channel: tc.channel, Status: "sending",
+			AttemptCount: 1, LeaseOwner: stringPointer("w"),
+		}
+		if err := service.db.Create(&rec).Error; err != nil {
+			t.Fatal(err)
+		}
+		service.deliverClaimed(context.Background(), rec, "w")
+		var got Notification
+		if err := service.db.First(&got, "id = ?", rec.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != "dead-letter" || got.Error != tc.wantErr || got.SentAt.IsZero() {
+			t.Fatalf("%s got = %#v, want dead-letter/%s with SentAt", tc.channel, got, tc.wantErr)
+		}
+	}
+}
+
+func TestCleanupDeliveriesSkipsZeroSentAt(t *testing.T) {
+	service := workerService(t, &fakeMailer{}, &WorkerOptions{})
+	zero := Notification{ID: newUUID(), Status: "delivered"} // SentAt is zero time
+	if err := service.db.Create(&zero).Error; err != nil {
+		t.Fatal(err)
+	}
+	removed, err := CleanupDeliveries(context.Background(), service.db, 7*24*time.Hour, 10)
+	if err != nil || removed != 0 {
+		t.Fatalf("CleanupDeliveries deleted zero-SentAt row: removed=%d err=%v", removed, err)
+	}
+}
+
+func TestDeliveryBackoffShiftAndOverflowSafety(t *testing.T) {
+	opts := &WorkerOptions{BaseBackoff: 10 * time.Second, MaxBackoff: time.Hour}
+	first := deliveryBackoff(opts, 1)
+	if first < 5*time.Second || first > 10*time.Second {
+		t.Fatalf("attempt 1 backoff = %v, want [5s, 10s]", first)
+	}
+	second := deliveryBackoff(opts, 2)
+	if second < 10*time.Second || second > 20*time.Second {
+		t.Fatalf("attempt 2 backoff = %v, want [10s, 20s]", second)
+	}
+	huge := deliveryBackoff(opts, 1000)
+	if huge < 30*time.Minute || huge > time.Hour {
+		t.Fatalf("attempt 1000 backoff = %v, want [30m, 1h]", huge)
+	}
+}
+
+func TestNotificationIndexesExist(t *testing.T) {
+	db := testDB(t)
+	if !db.Migrator().HasIndex(&Notification{}, "idx_notifications_user_created") {
+		t.Fatal("missing composite index idx_notifications_user_created")
+	}
+	for _, field := range []string{"Status", "NextAttemptAt", "LeaseExpiresAt", "SentAt"} {
+		if !db.Migrator().HasIndex(&Notification{}, field) {
+			t.Fatalf("missing index on Notification.%s", field)
+		}
 	}
 }
