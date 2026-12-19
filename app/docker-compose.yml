@@ -22,7 +22,6 @@ services:
       - prometheus_data:/prometheus
     ports:
       - "${PROMETHEUS_PORT:-9090}:9090"
-
   postgres:
     image: postgres:16
     restart: unless-stopped

@@ -2,8 +2,7 @@
 
 Read `skill.md` in this directory for the full contract.
 
-- Application services are constructed in `internal/app/registry.go`; process-level
-  middleware and telemetry providers may be initialized in `app.go`.
+- Services are constructed in `internal/app/registry.go` — never in `app.go`.
 - Routes live in `internal/routes/<group>.go` — never in a controller.
 - One folder per controller under `internal/app/modules/<name>/`: service,
   controller, and `<name>.dto.go` in separate files.
@@ -11,9 +10,9 @@ Read `skill.md` in this directory for the full contract.
 - Add modules from hand-written Go models with `./tools/gen module ./models/<name>.go`;
   never hand-write a controller, service, route, or DTO file.
 - Library option builders live in `internal/app/util-config/`.
-- `go-notify` is available as `libs/go-notify` but the demo app does not wire it;
-  generated projects add it with `--with-notify` and configure it in
-  `internal/app/util-config/config_notify.go`. Never hand-write notify routes.
+- Notification features come from `go-notify`; enable with `--with-notify` and
+  configure only in `internal/app/util-config/config_notify.go`. Never
+  hand-write notify routes in a generated project.
 - `internal/app/modules/*` must not import `internal/routes` or `internal/app`.
 - Swagger annotations stay in the controller file.
 - Regenerate, don't hand-edit: `go.sum` and `docs/docs.go` are tool output.
@@ -21,7 +20,7 @@ Read `skill.md` in this directory for the full contract.
 - Client is Bun-only: apps consume `@workspace/api`, `@workspace/auth`, `@workspace/ui`, and `@workspace/schemas`.
 - No direct `fetch` in apps; all integrations are RTK Query slices in `packages/api`.
 - Sessions are httpOnly cookies; never store tokens in JS or `localStorage`.
-- The sidebar config lives in `clients/apps/admin/src/config/sidebar.tsx`; keep the dashboard page empty.
+- The sidebar config lives in `clients/apps/web/src/config/sidebar.tsx`; keep the dashboard page empty.
 - Admin pages use the shared `DataTable`; put column config in pages, server search in `@workspace/api`.
 - Zod schemas in `clients/packages/schemas` are generated; never hand-edit them.
 - When adding a module: service → controller → registry field → route file.

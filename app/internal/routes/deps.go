@@ -11,6 +11,7 @@ import (
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
+	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
 	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 	"gorm.io/gorm"
 )
@@ -24,8 +25,10 @@ type Deps struct {
 	Prometheus  *goaudit.PrometheusClient
 	Posts       *posts.Controller
 	Files       *gofile.Service
+	Notify      *gonotify.Service
 	Pipe        *gopipe.Engine
 	Permissions map[string]string
+	Generated   GeneratedDeps
 }
 
 // requireOrPass applies a permission check when one was resolved; otherwise it
@@ -45,7 +48,9 @@ func Register(router *gin.Engine, d Deps) {
 	registerBase(router, api, d)
 	registerAuth(api, d)
 	registerPosts(api, d)
+	registerGeneratedModules(api, d)
 	registerFiles(api, d)
+	registerNotify(api, d)
 	registerPipes(api, d)
 	registerAudit(api, d)
 	registerSwagger(router, d)

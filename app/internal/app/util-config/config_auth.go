@@ -16,6 +16,7 @@ func AuthPermissionRegistry() *goauth.PermissionRegistry {
 	return &goauth.PermissionRegistry{Resources: []goauth.PermissionResource{
 		{Resource: "posts", Permissions: []string{"read", "create", "update", "delete", "audit", "changeStatus", "submit", "approve", "reject"}},
 		{Resource: "files", Permissions: []string{"create", "read", "delete"}},
+		{Resource: "notify", Permissions: []string{"devices", "push", "email", "history", "mine"}},
 	}}
 }
 
@@ -68,11 +69,11 @@ func NewAuthService(
 		Impersonation:      impersonationOptions(cfg),
 		PortalAccess:       portalAccessOptions(cfg),
 		Cookies: &goauth.CookieOptions{
-			AccessName:  "gopipe_access",
-			RefreshName: "gopipe_refresh",
+			AccessName:  "go_util_demo_access",
+			RefreshName: "go_util_demo_refresh",
 			Path:        "/",
 			Domain:      cfg.CookieDomain,
-			Secure:      cfg.AppEnv == "production",
+			Secure:      cfg.AppEnv != "dev" && cfg.AppEnv != "development",
 		},
 		MeFields: []string{"name", "email"},
 		RegisterHooks: goauth.RegisterHooks{

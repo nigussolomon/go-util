@@ -9,7 +9,7 @@ import { useAuth } from "./context"
 export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string } = {}) {
   const { login, mfaRequired, mfaIdentifier, completeMfa, cancelMfa } = useAuth()
   const { data: authConfig } = useGetAuthConfigQuery()
-  const [email, setEmail] = useState("admin@example.com")
+  const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)

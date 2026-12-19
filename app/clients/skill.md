@@ -74,7 +74,9 @@ Password reset uses `useRequestPasswordResetMutation` and
 - `baseQueryWithReauth` wraps `fetchBaseQuery`: on `401` it calls
   `/auth/refresh` once (single-flight `refreshPromise`), retries the original
   request, and reports failure through `setAuthFailureHandler`.
-- Login/refresh/register are **auth probes** — they never trigger a refresh.
+- Auth probes (`/auth/login`, `/auth/refresh`, `/auth/register`,
+  `/auth/otp/login`, `/auth/verify`, `/auth/mfa/recover`,
+  `/auth/password-reset/reset`, `/auth/logout`) never trigger a refresh.
   `markSessionInvalid()` opens the gate so failed sessions stop retrying;
   `markSessionValid()` resets it after login/logout.
 - `store.ts` configures the reducer/middleware and calls `setupListeners`.
@@ -85,7 +87,7 @@ Password reset uses `useRequestPasswordResetMutation` and
 Tag types: `Auth`, `User`, `Role`, `Permission`, `Post`, `File`, `Pipe`,
 `Project`, `Audit`, `Notification`.
 
-When the server enables go-notify (`/api/notify/*`), add RTK Query endpoints in
+When `--with-notify` is enabled (`/api/notify/*`), add RTK Query endpoints in
 `packages/api/src/endpoints/notify.ts` and invalidate `Notification`. The
 optional WebSocket stream (`/api/notify/ws`) must be wrapped in a hook inside
 `@workspace/api`; apps never open sockets or call `/api/notify/*` directly.
@@ -282,11 +284,12 @@ Exports `cn` only — use it for conditional class names.
 
 ## 6. `@workspace/theme` and config
 
-- `ThemeProvider` (`apps/admin/src/components/theme-provider.tsx`) handles
-  `light`/`dark`/`system`, the `D` shortcut, and the user-popup toggle. Use
-  `useTheme()`.
-- `applyTheme` / `currentTheme` from `@workspace/theme` set `data-theme` and
-  persist under `THEME_KEY`.
+- `ThemeProvider` (`packages/auth/src/ThemeProvider.tsx`) handles
+  `light`/`dark`/`system`, the configured toggle shortcut (default `D`), and
+  the user-popup toggle. Use `useTheme()`. It sets both the `.light`/`.dark`
+  class and `data-theme` and reads `clientConfig.theme.storageKey`.
+- `applyTheme` / `currentTheme` from `@workspace/theme` keep pre-mount DOM
+  state in sync under the same `storageKey` (`THEME_KEY` defaults to `"theme"`).
 - `client.config.json` at the monorepo root is the editable source for brand +
   defaults. `apps/admin/src/config/client-config.ts` loads it (`resolveJsonModule`)
   and exports typed `clientConfig`, `applyClientConfig()` (called once in
@@ -336,10 +339,13 @@ these pages into an app.
 ### Registration
 
 `RegisterPage` (packages/auth) + `RegisterForm` (packages/ui) call the
-`register` mutation, then sign in. The web portal exposes it at `/register`.
-Verification is opt-in via `VERIFICATION_ENABLED=false` (the demo default), so
-registration completes immediately. When enabled, registration returns no
-tokens and `RegisterPage` shows a code step before signing in.
+`register` mutation; the backend sets httpOnly session cookies directly, so
+`RegisterPage` calls `markSessionValid()` and `validateSession()` instead of a
+redundant login. The web portal exposes it at `/register`. Verification is
+opt-in via `VERIFICATION_ENABLED=false` (the demo default), so registration
+completes immediately. When enabled, registration returns no tokens and
+`RegisterPage` shows a code step before calling `markSessionValid()` and
+`validateSession()`.
 
 ### Impersonation
 

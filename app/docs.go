@@ -38,3 +38,6 @@ import (
 
 //	@tag.name        posts
 //	@tag.description CRUD posts (go-crud demo: list, create, status pipeline, approval).
+
+//	@tag.name        notify
+//	@tag.description Push notifications, SMTP email, and delivery history.

@@ -19,6 +19,7 @@ func registerBase(router *gin.Engine, api *gin.RouterGroup, d Deps) {
 		}
 		info["swagger"] = "/swagger/index.html"
 		info["pipes"] = "/api/pipes/ui/"
+		info["notify"] = "/api/notify"
 		c.JSON(http.StatusOK, info)
 	})
 	api.GET("/health", func(c *gin.Context) {

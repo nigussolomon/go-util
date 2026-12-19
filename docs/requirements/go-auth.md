@@ -118,8 +118,7 @@ uses the application database and requires `MigrateRateLimit`; keys are hashed
 before storage and logs. `CleanupExpiredRateLimits` reclaims expired counters
 in bounded batches. `OnStoreError: StoreErrorClosed` denies with the generic
 401 instead of failing open when a configured store is unavailable. Per-principal
-limits are planned in
-[`docs/implementation/auth-rate-limits/`](../implementation/auth-rate-limits/README.md).
+limits are configured via `RateLimitOptions.PrincipalLimits`.
 
 ### `LoginAttemptOptions` (per-account lockout)
 

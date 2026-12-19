@@ -68,7 +68,12 @@ function isAuthProbe(url: string) {
   return (
     url.startsWith("/auth/login") ||
     url.startsWith("/auth/refresh") ||
-    url.startsWith("/auth/register")
+    url.startsWith("/auth/register") ||
+    url.startsWith("/auth/otp/login") ||
+    url.startsWith("/auth/verify") ||
+    url.startsWith("/auth/mfa/recover") ||
+    url.startsWith("/auth/password-reset/reset") ||
+    url.startsWith("/auth/logout")
   )
 }
 

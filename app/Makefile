@@ -18,8 +18,7 @@ client-check:
 
 # Generate Zod schemas from every *.dto.go file.
 zod:
-	./tools/gen zod --out ./clients/packages/schemas --dir ./internal/app/modules
-
+	./tools/gen zod --out ./clients/packages/schemas/src --dir ./internal/app/modules
 dev-up:
 	docker compose up -d
 

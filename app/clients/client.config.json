@@ -1,10 +1,10 @@
 {
   "app": {
-    "name": "Acme Admin",
-    "tagline": "Workspace administration console",
+    "name": "go-util demo API",
+    "tagline": "go-util demo API workspace",
     "version": "1.0.0",
-    "supportUrl": "https://example.com/support",
-    "docsUrl": "https://example.com/docs"
+    "supportUrl": "",
+    "docsUrl": ""
   },
   "formatting": {
     "locale": "en-US",
@@ -13,7 +13,7 @@
   },
   "theme": {
     "defaultTheme": "system",
-    "storageKey": "acme.theme",
+    "storageKey": "go-util-demo.theme",
     "primaryColor": "#0d9488",
     "radius": "0.5rem",
     "themeToggleShortcut": "D"
@@ -41,7 +41,7 @@
     "loadingMessage": "Loading\u2026"
   },
   "phone": {
-    "defaultCountry": "ET",
+    "defaultCountry": "US",
     "visibleCountryCount": 5,
     "restrictCountry": null
   },
@@ -71,7 +71,7 @@
     {
       "id": "admin",
       "name": "Admin Portal",
-      "url": "http://admin.example.com:5199",
+      "url": "http://localhost:5199",
       "permission": "admin.access",
       "roleTypes": [
         "system"
@@ -80,25 +80,11 @@
     {
       "id": "web",
       "name": "Web Portal",
-      "url": "http://web.example.com:5200",
+      "url": "http://localhost:5200",
       "permission": "portal.web.access",
       "roleTypes": [
         "user"
       ]
-    },
-    {
-      "id": "business",
-      "name": "Business Portal",
-      "url": "http://business.example.com:5199",
-      "permission": "portal.business.access",
-      "roleTypes": []
-    },
-    {
-      "id": "support",
-      "name": "Support Portal",
-      "url": "http://support.example.com:5199",
-      "permission": "portal.support.access",
-      "roleTypes": []
     }
   ]
 }

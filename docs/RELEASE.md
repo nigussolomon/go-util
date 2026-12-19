@@ -8,14 +8,17 @@ before publishing, because an untagged `v0.0.0` local path cannot be resolved by
 
 ## Publishing order
 
-`go-error` has no internal deps. `go-auth`, `go-crud`, and `go-file` all depend on
-`go-error`. `go-file` depends only on `go-error`. Tag in dependency order so each
-module's `go.mod` can point at a real, resolvable version of its prerequisites:
+Tag in dependency order so each module's `go.mod` can point at a real, resolvable
+version of its prerequisites:
 
-1. `go-error`
-2. `go-auth`
-3. `go-crud`
-4. `go-file`
+1. `libs/go-error` (no internal deps)
+2. `libs/go-audit` (no internal deps)
+3. `libs/go-auth` (depends on `go-error`, `go-audit`)
+4. `libs/go-crud` (depends on `go-error`, `go-audit`)
+5. `libs/go-file` (depends on `go-error`)
+6. `libs/go-notify` (depends on `go-error`)
+7. `libs/go-pipe` (depends on `go-error`, `go-audit`)
+8. `cmd/go-util-gen` (generator wrapper & embedded templates referencing the released library version)
 
 The demo app (`app/`) is not published; it keeps its local `replace` directives and
 is intended to run from this workspace.
@@ -23,33 +26,40 @@ is intended to run from this workspace.
 ## Steps per module
 
 ```bash
-cd libs/go-error
+cd libs/<module>
 
 # 1. Remove local replace lines from go.mod
-#    (keep everything else; the require entries now point at the next version)
-#    Example: delete `replace github.com/nigussolomon/go-<x> => ../go-<x>`
+#    (keep everything else; update internal require entries to the new tag)
 
 # 2. Tidy so go.mod/go.sum reference published versions of prerequisites
 go mod tidy
 
-# 3. Tag and push
-VERSION=v1.0.0
-git tag ${VERSION}
-git push origin ${VERSION}
+# 3. Tag and push (module-scoped tag matching Go module subpath rules)
+VERSION=v0.1.17
+git tag libs/<module>/${VERSION}
+git push origin libs/<module>/${VERSION}
+```
 
-# 4. Repeat for go-auth, go-crud, go-file (each must require the just-tagged
-#    prerequisite versions, e.g. `go get github.com/nigussolomon/go-util/libs/go-error@v1.0.0`)
+For the generator after all library tags are pushed:
+
+```bash
+# Ensure default libsVersion in cmd/go-util-gen matches ${VERSION}
+GEN_VERSION=v0.1.48
+git tag cmd/go-util-gen/${GEN_VERSION}
+git push origin cmd/go-util-gen/${GEN_VERSION}
 ```
 
 ## After tagging
 
-- `go get github.com/nigussolomon/go-util/libs/go-crud@v1.0.0` resolves cleanly because its
-  `go.mod` now references published tags, not local paths.
+- `go get github.com/nigussolomon/go-util/libs/go-crud@v0.1.17` resolves cleanly
+  because its `go.mod` references published tags, not local paths.
+- Standalone projects created with `go-util-gen new` (without `--local-libs-dir`)
+  resolve the newly tagged library APIs directly.
 - The `app/` module intentionally keeps local `replace` directives — it is a
   workspace demo, not a published module.
 
 ## Versioning note
 
-All modules are declared with `go 1.25` (required by `golang.org/x/net`). Bumping
-a prerequisite's version means a consuming module should `go get` the new tag; the
-local `replace` directives are only for monorepo development.
+All modules are declared with `go 1.25` or newer (required by `golang.org/x/net`).
+Bumping a prerequisite's version means a consuming module should `go get` the new
+tag; the local `replace` directives are only for monorepo development.

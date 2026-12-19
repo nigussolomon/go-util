@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react"
 import {
+  api,
+  useAppDispatch,
   useGetMeQuery,
   useGetPermissionsQuery,
   useGetImpersonationStatusQuery,
@@ -22,7 +24,7 @@ import {
 } from "@workspace/api"
 
 export type AuthStatus = "checking" | "in" | "out"
-export type AuthUser = { id?: string; email?: string; name?: string }
+export type AuthUser = { id?: string; email?: string; name?: string; phone?: string }
 
 type AuthContextValue = {
   status: AuthStatus
@@ -30,6 +32,7 @@ type AuthContextValue = {
   permissions: string[]
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  clearSession: () => void
   validateSession: () => Promise<boolean>
   hasPermission: (permission: string) => boolean
   mfaRequired: boolean
@@ -51,7 +54,14 @@ function extractPermissions(payload: unknown): string[] {
   return []
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({
+  children,
+  impersonationEnabled = true,
+}: {
+  children: ReactNode
+  impersonationEnabled?: boolean
+}) {
+  const dispatch = useAppDispatch()
   const [status, setStatus] = useState<AuthStatus>("checking")
   const [mfaRequired, setMfaRequired] = useState(false)
   const [mfaIdentifier, setMfaIdentifier] = useState("")
@@ -60,24 +70,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [startRequest] = useStartImpersonationMutation()
   const [stopRequest] = useStopImpersonationMutation()
   const [logoutRequest] = useLogoutMutation()
-  const { data: me, isLoading: meLoading, isError: meError, refetch } = useGetMeQuery()
+  const {
+    data: me,
+    isLoading: meLoading,
+    isFetching: meFetching,
+    isError: meError,
+    refetch,
+  } = useGetMeQuery()
   const { data: perms } = useGetPermissionsQuery(undefined, {
     skip: status !== "in",
   })
   const { data: impersonationData, refetch: refetchImpersonation } =
-    useGetImpersonationStatusQuery(undefined, { skip: status !== "in" })
-  const impersonation = impersonationData?.data?.active
-    ? impersonationData.data
-    : null
+    useGetImpersonationStatusQuery(undefined, {
+      skip: status !== "in" || !impersonationEnabled,
+    })
+  const impersonation =
+    impersonationEnabled && impersonationData?.data?.active
+      ? impersonationData.data
+      : null
 
   useEffect(() => {
-    if (meLoading) return
+    if (meLoading || meFetching) return
     if (meError || !me?.data) {
       setStatus("out")
       return
     }
     setStatus("in")
-  }, [me, meLoading, meError])
+  }, [me, meLoading, meFetching, meError])
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -117,24 +136,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (userId: string | number, portal: string) => {
       const result = await startRequest({ userId, portal }).unwrap()
       setStatus("checking")
-      await refetchImpersonation()
+      if (impersonationEnabled) await refetchImpersonation()
       return result.data?.url ?? "/"
     },
-    [startRequest, refetchImpersonation],
+    [startRequest, impersonationEnabled, refetchImpersonation],
   )
 
   const stopImpersonation = useCallback(async () => {
     const result = await stopRequest().unwrap()
     setStatus("checking")
-    await refetchImpersonation()
+    if (impersonationEnabled) await refetchImpersonation()
     return result.data?.url ?? "/"
-  }, [stopRequest, refetchImpersonation])
+  }, [stopRequest, impersonationEnabled, refetchImpersonation])
+
+  const clearSession = useCallback(() => {
+    markSessionInvalid()
+    dispatch(api.util.resetApiState())
+    setStatus("out")
+  }, [dispatch])
 
   const logout = useCallback(async () => {
     await logoutRequest().unwrap().catch(() => undefined)
-    markSessionInvalid()
-    setStatus("out")
-  }, [logoutRequest])
+    clearSession()
+  }, [logoutRequest, clearSession])
 
   // Re-check the cookie session; used on navigation and after auth failures.
   const validateSession = useCallback(async () => {
@@ -169,12 +193,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      status, user: me?.data ?? null, permissions, login, logout, validateSession,
+      status, user: me?.data ?? null, permissions, login, logout, clearSession, validateSession,
       hasPermission, mfaRequired, mfaIdentifier, completeMfa, cancelMfa,
       impersonating: !!impersonation, impersonation,
       startImpersonation, stopImpersonation,
     }),
-    [status, me, permissions, login, logout, validateSession, hasPermission,
+    [status, me, permissions, login, logout, clearSession, validateSession, hasPermission,
       mfaRequired, mfaIdentifier, completeMfa, cancelMfa, impersonation,
       startImpersonation, stopImpersonation],
   )

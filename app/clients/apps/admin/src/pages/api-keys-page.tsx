@@ -244,7 +244,14 @@ export function ApiKeysPage() {
                 {createdKey}
               </code>
               <DialogFooter>
-                <Button onClick={() => setCreatedKey(null)}>Done</Button>
+                <Button
+                  onClick={() => {
+                    setCreatedKey(null)
+                    setFormOpen(false)
+                  }}
+                >
+                  Done
+                </Button>
               </DialogFooter>
             </div>
           ) : (

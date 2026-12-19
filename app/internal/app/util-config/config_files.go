@@ -29,6 +29,7 @@ func NewFileService(cfg config.Config, db *gorm.DB, authService *goauth.Service)
 			MaxUserBytes:      cfg.FileMaxUserBytes,
 		},
 		Controller: &gofile.ControllerOptions{
+			Enable:     true,
 			Path:       "files",
 			Middleware: []gin.HandlerFunc{authService.JWTMiddleware()},
 			Permissions: gofile.FilePermissions{

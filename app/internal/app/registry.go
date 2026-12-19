@@ -9,6 +9,7 @@ import (
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
+	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
 	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 	"gorm.io/gorm"
 )
@@ -25,8 +26,10 @@ type Registry struct {
 	Auth         *goauth.Service
 	Posts        *posts.Controller
 	Files        *gofile.Service
+	Notify       *gonotify.Service
 	Pipe         *gopipe.Engine
 	Permissions  map[string]string
+	Generated    *GeneratedModules
 }
 
 // NewRegistry registers all services and controllers in one place, mirroring
@@ -39,6 +42,7 @@ func NewRegistry(
 	deliverOTP, deliverReset func(goauth.OTPDelivery) error,
 ) (*Registry, error) {
 	permissionRegistry := utilconfig.AuthPermissionRegistry()
+	registerGeneratedPermissions(permissionRegistry)
 
 	auditService := gocrud.NewAuditService(db)
 	auditSink := utilconfig.NewAuditSink(auditService)
@@ -50,7 +54,12 @@ func NewRegistry(
 	postService := posts.NewService(db, auditService, cfg.RequireCreateIdempotency)
 	postController := posts.NewController(postService)
 	postPermissions := posts.BuildPermissions(permissionRegistry)
+	generated := newGeneratedModules(db, auditService, permissionRegistry, cfg.RequireCreateIdempotency)
 	files, err := utilconfig.NewFileService(cfg, db, auth)
+	if err != nil {
+		return nil, err
+	}
+	notify, err := utilconfig.NewNotifyService(cfg, db, auth)
 	if err != nil {
 		return nil, err
 	}
@@ -70,8 +79,10 @@ func NewRegistry(
 		Auth:         auth,
 		Posts:        postController,
 		Files:        files,
+		Notify:       notify,
 		Pipe:         pipe,
 		Permissions:  postPermissions,
+		Generated:    generated,
 	}, nil
 }
 

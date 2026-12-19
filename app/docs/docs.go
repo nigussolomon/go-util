@@ -4163,6 +4163,10 @@ const docTemplate = `{
         {
             "description": "CRUD posts (go-crud demo: list, create, status pipeline, approval).",
             "name": "posts"
+        },
+        {
+            "description": "Push notifications, SMTP email, and delivery history.",
+            "name": "notify"
         }
     ]
 }`

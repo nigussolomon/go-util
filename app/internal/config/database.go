@@ -11,6 +11,7 @@ import (
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
+	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
 
 	"github.com/nigussolomon/go-util-demo/internal/model"
 )
@@ -57,6 +58,9 @@ func Migrate(cfg Config, db *gorm.DB) error {
 	if err := db.AutoMigrate(&model.Post{}); err != nil {
 		return err
 	}
+	if err := migrateGeneratedModules(db); err != nil {
+		return err
+	}
 	if err := goauth.AutoMigrate(db); err != nil {
 		return err
 	}
@@ -71,5 +75,8 @@ func Migrate(cfg Config, db *gorm.DB) error {
 			return err
 		}
 	}
-	return gofile.Migrate(db)
+	if err := gofile.Migrate(db); err != nil {
+		return err
+	}
+	return gonotify.Migrate(db)
 }

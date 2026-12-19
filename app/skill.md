@@ -222,22 +222,19 @@ protected by route permissions. Allowed MIME types and max size come from
 bounded cleanup job removes their objects and metadata; `FILE_MAX_PENDING_PER_USER`
 and `FILE_MAX_USER_BYTES` enforce per-user quotas (0 = unlimited). Rejections
 use the generic `FILE_TOO_LARGE` 413.
-
 ### go-notify
 
-Available as `libs/go-notify` and in generated projects with `--with-notify`
-(`features.notify`); the demo app does not wire it. It sends FCM push and SMTP
+Available with `--with-notify` (`features.notify`). It sends FCM push and SMTP
 email, persists device tokens and notification history, and can stream
 `notification:created` over a WebSocket.
 
-Generated projects configure it in `util-config/config_notify.go`.
-`NOTIFY_ENABLED` exposes `/api/notify/*`; FCM needs `FCM_PROJECT_ID`,
-`FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`; SMTP needs `SMTP_HOST`, `SMTP_PORT`,
-`SMTP_FROM_ADDRESS` (plus optional `SMTP_USER`/`SMTP_PASS`/`SMTP_FROM_NAME`).
-Endpoints: devices (POST/GET/DELETE), push, email, history, mine. History and
-mine are always scoped to the current user. Socket streaming is opt-in in the
-library via `socket.authorize` or a `TokenVerifier`; the generated wiring
-leaves it off.
+Configured in `util-config/config_notify.go`. `NOTIFY_ENABLED` exposes
+`/api/notify/*`; FCM needs `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`,
+`FCM_PRIVATE_KEY`; SMTP needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_ADDRESS`
+(plus optional `SMTP_USER`/`SMTP_PASS`/`SMTP_FROM_NAME`). Endpoints: devices
+(POST/GET/DELETE), push, email, history, mine. History and mine are always
+scoped to the current user. Socket streaming is opt-in in the library via
+`socket.authorize` or a `TokenVerifier`; the generated wiring leaves it off.
 ### go-pipe
 
 Configured in `util-config/config_pipe.go`. go-pipe is **read-only pull**:
@@ -308,7 +305,7 @@ Rules:
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME. Optional
   features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-swagger`.
-- `./tools/gen` is pinned to `v0.1.47` and runs the generator without
+- `./tools/gen` is pinned to `v0.1.48` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.

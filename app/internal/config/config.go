@@ -22,6 +22,8 @@ type Config struct {
 	PrometheusURL            string
 	EnableSwagger            bool
 	SeedDemoData             bool
+	SeedAdminEmail           string
+	SeedAdminPassword        string
 	EnablePipe               bool
 	RequireCreateIdempotency bool
 	// RateLimitStore selects the shared limiter backend: "memory" (default,
@@ -56,6 +58,25 @@ type Config struct {
 	S3AccessKey      string
 	S3SecretKey      string
 	S3PublicURL      string
+
+	// Notification settings. FCM/SMTP providers are enabled by the presence
+	// of their credentials; the HTTP surface is controlled by NotifyEnabled.
+	NotifyEnabled   bool
+	FCMProjectID    string
+	FCMClientEmail  string
+	FCMPrivateKey   string
+	SMTPHost        string
+	SMTPPort        int
+	SMTPUser        string
+	SMTPPass        string
+	SMTPFromName    string
+	SMTPFromAddress string
+	// NotifyWorkersEnabled opts the generated project into the durable delivery
+	// pool. Bounds are validated at startup.
+	NotifyWorkersEnabled    bool
+	NotifyWorkerConcurrency int
+	NotifyWorkerPollSeconds int
+	NotifyWorkerMaxAttempts int
 
 	// DisableRateLimit and CodeCaptureFile are populated ONLY in builds compiled
 	// with `-tags e2e` (see config_e2e.go). Production builds always keep them
@@ -140,6 +161,8 @@ func Load() (Config, error) {
 		PrometheusURL:            env("PROMETHEUS_URL", "http://localhost:9090"),
 		EnableSwagger:            os.Getenv("ENABLE_SWAGGER") == "true" || isDev,
 		SeedDemoData:             os.Getenv("SEED_DEMO_DATA") == "true" || isDev,
+		SeedAdminEmail:           os.Getenv("SEED_ADMIN_EMAIL"),
+		SeedAdminPassword:        os.Getenv("SEED_ADMIN_PASSWORD"),
 		EnablePipe:               os.Getenv("ENABLE_PIPE") != "false",
 		RequireCreateIdempotency: os.Getenv("REQUIRE_CREATE_IDEMPOTENCY") == "true",
 		RateLimitStore:           env("AUTH_RATE_LIMIT_STORE", "memory"),
@@ -162,6 +185,20 @@ func Load() (Config, error) {
 		S3AccessKey:              os.Getenv("AWS_ACCESS_KEY_ID"),
 		S3SecretKey:              os.Getenv("AWS_SECRET_ACCESS_KEY"),
 		S3PublicURL:              os.Getenv("S3_PUBLIC_URL"),
+		NotifyEnabled:            os.Getenv("NOTIFY_ENABLED") == "true",
+		FCMProjectID:             os.Getenv("FCM_PROJECT_ID"),
+		FCMClientEmail:           os.Getenv("FCM_CLIENT_EMAIL"),
+		FCMPrivateKey:            os.Getenv("FCM_PRIVATE_KEY"),
+		SMTPHost:                 os.Getenv("SMTP_HOST"),
+		SMTPPort:                 intEnv("SMTP_PORT", 587),
+		SMTPUser:                 os.Getenv("SMTP_USER"),
+		SMTPPass:                 os.Getenv("SMTP_PASS"),
+		SMTPFromName:             os.Getenv("SMTP_FROM_NAME"),
+		SMTPFromAddress:          os.Getenv("SMTP_FROM_ADDRESS"),
+		NotifyWorkersEnabled:     os.Getenv("NOTIFY_WORKERS_ENABLED") == "true",
+		NotifyWorkerConcurrency:  intEnv("NOTIFY_WORKER_CONCURRENCY", 2),
+		NotifyWorkerPollSeconds:  intEnv("NOTIFY_WORKER_POLL_SECONDS", 5),
+		NotifyWorkerMaxAttempts:  intEnv("NOTIFY_WORKER_MAX_ATTEMPTS", 5),
 		SessionMulti:             os.Getenv("SESSION_MULTI") == "true",
 		PasswordResetEnabled:     os.Getenv("PASSWORD_RESET_ENABLED") == "true",
 		VerificationEnabled:      os.Getenv("VERIFICATION_ENABLED") == "true",
@@ -211,6 +248,10 @@ func Load() (Config, error) {
 	}
 	if cfg.FileMaxPendingPerUser < 0 || cfg.FileMaxUserBytes < 0 {
 		return Config{}, errors.New("config: file quotas must not be negative")
+	}
+	if cfg.NotifyWorkersEnabled && (cfg.NotifyWorkerConcurrency <= 0 ||
+		cfg.NotifyWorkerPollSeconds <= 0 || cfg.NotifyWorkerMaxAttempts <= 0) {
+		return Config{}, errors.New("config: notify worker bounds must be positive when enabled")
 	}
 
 	if isDev {

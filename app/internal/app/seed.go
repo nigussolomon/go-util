@@ -8,6 +8,7 @@ import (
 
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
 
+	"github.com/nigussolomon/go-util-demo/internal/config"
 	"github.com/nigussolomon/go-util-demo/internal/model"
 )
 
@@ -17,21 +18,33 @@ type SeedResult struct {
 	UserRoleID  uint
 }
 
-// Seed is idempotent: it creates demo roles, an admin user, and role links.
-func Seed(db *gorm.DB) (SeedResult, error) {
+// Seed is idempotent: it always converges roles and permissions. The demo
+// admin@example.com / password123 account is created ONLY when SEED_DEMO_DATA=true.
+// Outside dev, set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to bootstrap an
+// initial admin account.
+func Seed(cfg config.Config, db *gorm.DB) (SeedResult, error) {
 	adminPermissions := []string{
 		"admin.access", "onboarding.start", "onboarding.complete",
 		"posts.read", "posts.create", "posts.update", "posts.delete", "posts.audit",
 		"posts.changeStatus", "posts.submit", "posts.approve", "posts.reject",
-		"files.create", "files.read", "files.delete", "profile.edit",
-		"admin.impersonate", "users.manage", "audit.read", "accessControl.read",
-		"files.read", "files.write", "portal.business.access", "portal.support.access",
+		"files.create", "files.read", "files.delete",
+		"profile.edit", "admin.impersonate", "users.manage", "audit.read", "accessControl.read",
+		"notify.devices", "notify.push", "notify.email", "notify.history", "notify.mine",
 	}
+	adminPermissions = append(adminPermissions, GeneratedAdminPermissions()...)
+
 	userPermissions := []string{
 		"posts.read", "posts.create", "posts.update", "posts.delete", "posts.submit",
-		"files.create", "files.read", "files.delete", "profile.edit",
+		"files.create", "files.read", "files.delete",
+		"profile.edit",
+		"notify.devices", "notify.push", "notify.history", "notify.mine",
 	}
-	apiPermissions := []string{"files.create", "files.read", "posts.read"}
+	userPermissions = append(userPermissions, GeneratedUserPermissions()...)
+
+	apiPermissions := []string{
+		"files.create", "files.read",
+		"posts.read",
+	}
 
 	adminRole := goauth.Role{Name: "admin", Description: "Full administrative access", Type: string(goauth.RoleTypeSystem)}
 	if err := db.Where(goauth.Role{Name: "admin"}).FirstOrCreate(&adminRole).Error; err != nil {
@@ -66,23 +79,33 @@ func Seed(db *gorm.DB) (SeedResult, error) {
 		return SeedResult{}, err
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.DefaultCost)
-	if err != nil {
-		return SeedResult{}, err
+	adminEmail := cfg.SeedAdminEmail
+	adminPassword := cfg.SeedAdminPassword
+	adminName := "Admin"
+	if adminEmail == "" && cfg.SeedDemoData {
+		adminEmail = "admin@example.com"
+		adminPassword = "password123"
+		adminName = "Demo Admin"
 	}
-	admin := model.User{Email: "admin@example.com", Name: "Demo Admin"}
-	if err := db.Where(model.User{Email: admin.Email}).
-		Attrs(model.User{
-			Password:   string(hash),
-			UserFields: goauth.UserFields{IsActive: true, IsVerified: true},
-		}).
-		FirstOrCreate(&admin).Error; err != nil {
-		return SeedResult{}, err
-	}
-	adminID := fmt.Sprint(admin.ID)
-	if err := db.Where(goauth.UserRole{UserID: adminID, RoleID: adminRole.ID}).
-		FirstOrCreate(&goauth.UserRole{UserID: adminID, RoleID: adminRole.ID}).Error; err != nil {
-		return SeedResult{}, err
+	if adminEmail != "" && adminPassword != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(adminPassword), bcrypt.DefaultCost)
+		if err != nil {
+			return SeedResult{}, err
+		}
+		admin := model.User{Email: adminEmail, Name: adminName}
+		if err := db.Where(model.User{Email: admin.Email}).
+			Attrs(model.User{
+				Password:   string(hash),
+				UserFields: goauth.UserFields{IsActive: true, IsVerified: true},
+			}).
+			FirstOrCreate(&admin).Error; err != nil {
+			return SeedResult{}, err
+		}
+		adminID := fmt.Sprint(admin.ID)
+		if err := db.Where(goauth.UserRole{UserID: adminID, RoleID: adminRole.ID}).
+			FirstOrCreate(&goauth.UserRole{UserID: adminID, RoleID: adminRole.ID}).Error; err != nil {
+			return SeedResult{}, err
+		}
 	}
 
 	return SeedResult{AdminRoleID: adminRole.ID, UserRoleID: userRole.ID}, nil

@@ -209,11 +209,21 @@ export function UsersPage() {
             title={row.isActive ? "Deactivate user" : "Activate user"}
             aria-label={row.isActive ? "Deactivate user" : "Activate user"}
             disabled={isFetching}
-            onClick={() =>
-              row.isActive
-                ? void deactivate(row.id)
-                : void activate(row.id)
-            }
+            onClick={() => {
+              const action = row.isActive ? deactivate(row.id) : activate(row.id)
+              void action
+                .unwrap()
+                .then(() =>
+                  toast.success(row.isActive ? "User deactivated" : "User activated"),
+                )
+                .catch(() =>
+                  toast.error(
+                    row.isActive
+                      ? "Could not deactivate user"
+                      : "Could not activate user",
+                  ),
+                )
+            }}
           >
             <HugeiconsIcon
               icon={row.isActive ? UserRemove01Icon : UserAdd01Icon}
@@ -227,7 +237,12 @@ export function UsersPage() {
             title={`Delete ${row.name ?? row.email}`}
             aria-label={`Delete ${row.name ?? row.email}`}
             disabled={isFetching}
-            onClick={() => void deleteUser(row.id).then(() => toast.success("User deleted")).catch(() => toast.error("Could not delete user"))}
+            onClick={() =>
+              void deleteUser(row.id)
+                .unwrap()
+                .then(() => toast.success("User deleted"))
+                .catch(() => toast.error("Could not delete user"))
+            }
           >
             <HugeiconsIcon icon={TrashIcon} strokeWidth={2} className="size-4" />
           </Button>
