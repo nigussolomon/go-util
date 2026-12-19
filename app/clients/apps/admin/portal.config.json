@@ -93,6 +93,16 @@
             "go-util-demo-admin"
           ],
           "permission": "admin.access"
+        },
+        {
+          "title": "Bots",
+          "url": "/api/bots/ui/",
+          "icon": "BotIcon",
+          "external": true,
+          "workspaces": [
+            "go-util-demo-admin"
+          ],
+          "permission": "admin.access"
         }
       ]
     },

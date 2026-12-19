@@ -27,6 +27,7 @@ export type HealthResponse = {
   status: string
   features?: {
     pipes?: boolean
+    bots?: boolean
   }
 }
 

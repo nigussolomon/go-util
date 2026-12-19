@@ -97,6 +97,7 @@ const ROUTE_FEATURES: Record<string, keyof ClientConfig["features"]> = {
   "/observability": "observability",
   "/files": "fileUpload",
   "/api/pipes/ui/": "pipes",
+  "/api/bots/ui/": "bots",
 }
 
 /** Feature flags can hide an admin area without touching routes or pages. */

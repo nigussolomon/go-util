@@ -6,6 +6,7 @@ use (
 	./e2e
 	./libs/go-audit
 	./libs/go-auth
+	./libs/go-bot
 	./libs/go-crud
 	./libs/go-error
 	./libs/go-file

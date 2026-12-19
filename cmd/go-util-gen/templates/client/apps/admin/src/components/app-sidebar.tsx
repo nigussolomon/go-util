@@ -36,14 +36,16 @@ export function AppSidebar({
   const { workspaceId } = useWorkspace()
   const { canRoute } = useRouteAccess()
   const { data: health } = useGetHealthQuery(undefined, {
-    skip: clientConfig.features.pipes === false,
+    skip: clientConfig.features.pipes === false && clientConfig.features.bots === false,
   })
   const pipesDisabledAtRuntime = health?.features?.pipes === false
+  const botsDisabledAtRuntime = health?.features?.bots === false
   const sections = config.sections
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => {
         if (item.url === "/api/pipes/ui/" && pipesDisabledAtRuntime) return false
+        if (item.url === "/api/bots/ui/" && botsDisabledAtRuntime) return false
         const scope = (item as { workspaces?: string[] }).workspaces
         if (!canRoute(item.url)) return false
         return !scope || scope.length === 0 || scope.includes(workspaceId)

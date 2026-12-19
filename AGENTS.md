@@ -16,6 +16,7 @@ libs/go-crud        generic GORM CRUD, ownership, pipelines, audit
 libs/go-file        S3-compatible files and presigned URLs
 libs/go-notify      email, push, notification history and streaming
 libs/go-pipe        source connectors, transforms, durable pipeline runs
+libs/go-bot         multi-bot webhooks, durable update queue, management API and UI
 app/                runnable demo/reference API
 app/clients/        demo Bun/Vite admin and user portals
 cmd/go-util-gen/    project generator and source templates
@@ -68,8 +69,10 @@ Run additional gates when relevant:
 ```bash
 make e2e            # API/auth/CRUD/file black-box behavior
 make e2e-pipe       # go-pipe integration behavior
+make e2e-bot        # go-bot webhook/queue/RBAC black-box behavior
 make swagger-check  # changed annotations or routes
 make ui-check       # changed go-pipe UI source/assets
+make bot-ui-check   # changed go-bot UI source/assets
 ```
 
 For client changes, use Bun only:
@@ -110,6 +113,8 @@ Never include `.opencode/` or local environment files in commits.
   delivery state.
 - `go-pipe` owns connector execution, checkpoints, leases, backpressure, and
   idempotent landing writes.
+- `go-bot` owns multi-bot webhook verification, durable update ingestion and
+  deduplication, encrypted token storage, management/ops API, and embedded UI.
 - `go-audit` observes actions and requests; it must not become the owner of
   business workflows.
 

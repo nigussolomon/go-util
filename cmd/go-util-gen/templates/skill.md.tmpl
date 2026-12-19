@@ -24,6 +24,9 @@ Public entry points:
 [[- if .Feature.Pipes ]]
 - `GET /api/pipes/ui/` — embedded go-pipe admin console
 [[- end ]]
+[[- if .Feature.Bots ]]
+- `GET /api/bots/ui/` — embedded go-bot console (enable with `ENABLE_BOT=true`)
+[[- end ]]
 - `GET /api/observability/metrics` — admin-only Prometheus-backed metrics
 
 ## Layout
@@ -329,7 +332,7 @@ copies a frozen template and needs no network.
 ## Generated project tools
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME. Optional
-  features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-swagger`.
+  features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-bots`, `--with-swagger`.
 - `./tools/gen` is pinned to `[[ .GenVersion ]]` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
@@ -366,6 +369,9 @@ builds, runs, and watches source files in dev mode. `make dev-up`, `dev-down`,
 [[- end ]]
 [[- if .Feature.Pipes ]]
 - pipes: yes (go-pipe + embedded UI)
+[[- end ]]
+[[- if .Feature.Bots ]]
+- bots: yes (go-bot + embedded UI; set ENABLE_BOT=true to activate)
 [[- end ]]
 [[- if .Feature.Swagger ]]
 - swagger: yes

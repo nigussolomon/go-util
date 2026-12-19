@@ -36,13 +36,13 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("go-util-gen", flag.ContinueOnError)
 	var (
 		module, title, libsVersion, genVersion, localLibsDir, db, preset, out, manifest string
-		withAuth, withFiles, withNotify, withPipes, withSwagger                         bool
+		withAuth, withFiles, withNotify, withPipes, withBots, withSwagger               bool
 		force, dryRun, demo, noGit, noClient                                            bool
 	)
 	fs.StringVar(&module, "module", "", "Go module path (default github.com/example/NAME)")
 	fs.StringVar(&title, "title", "", "Swagger/README title (default derived from NAME)")
-	fs.StringVar(&libsVersion, "libs-version", "v0.1.17", "version for go-util library requirements")
-	fs.StringVar(&genVersion, "gen-version", "v0.1.48", "generator version pinned in the generated project wrapper")
+	fs.StringVar(&libsVersion, "libs-version", "v0.1.18", "version for go-util library requirements")
+	fs.StringVar(&genVersion, "gen-version", "v0.1.49", "generator version pinned in the generated project wrapper")
 	fs.StringVar(&localLibsDir, "local-libs-dir", "", "emit replace directives to this directory instead of versions")
 	fs.StringVar(&db, "db", "postgres", "postgres|sqlite")
 	fs.StringVar(&preset, "preset", "", "full|minimal feature preset")
@@ -52,6 +52,7 @@ func run(args []string) error {
 	fs.BoolVar(&withFiles, "with-files", false, "include go-file")
 	fs.BoolVar(&withNotify, "with-notify", false, "include go-notify")
 	fs.BoolVar(&withPipes, "with-pipes", false, "include go-pipe")
+	fs.BoolVar(&withBots, "with-bots", false, "include go-bot")
 	fs.BoolVar(&withSwagger, "with-swagger", false, "include Swagger UI")
 	fs.BoolVar(&force, "force", false, "overwrite existing files")
 	fs.BoolVar(&dryRun, "dry-run", false, "list files without writing")
@@ -141,6 +142,9 @@ func run(args []string) error {
 	}
 	if changed["with-pipes"] {
 		project.Feature.Pipes = withPipes
+	}
+	if changed["with-bots"] {
+		project.Feature.Bots = withBots
 	}
 	if changed["with-swagger"] {
 		project.Feature.Swagger = withSwagger

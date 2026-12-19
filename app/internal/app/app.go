@@ -152,6 +152,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		Files:       registry.Files,
 		Notify:      registry.Notify,
 		Pipe:        registry.Pipe,
+		Bot:         registry.Bot,
 	})
 
 	cleanupOnErr = false

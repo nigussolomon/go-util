@@ -39,6 +39,7 @@ var (
 	abuseURL  string // rate-limit + lockout ON server (abuse suite)
 	multiURL  string // multi-session server (session-policy suite)
 	verifyURL string // verification-enabled server (email verification suite)
+	botURL    string // go-bot-enabled server
 
 	ginLogPath     string // captured stdout/stderr of the bulk server (route table)
 	codeCaptureDir string // dir holding the per-run code-capture file
@@ -72,6 +73,7 @@ func TestMain(m *testing.M) {
 	killListenersOnPort(18081)
 	killListenersOnPort(18082)
 	killListenersOnPort(18083)
+	killListenersOnPort(18084)
 	cleanupStaleBinaries()
 
 	http.DefaultClient.Timeout = 30 * time.Second
@@ -86,12 +88,20 @@ func TestMain(m *testing.M) {
 	var stopVerify func()
 	verifyURL, stopVerify = startServerWithEnv(18083, true, filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-gin-verify-%d.log", os.Getpid())),
 		[]string{"VERIFICATION_ENABLED=true"})
+	var stopBot func()
+	botURL, stopBot = startServerWithEnv(18084, true, filepath.Join(os.TempDir(), fmt.Sprintf("go-util-e2e-gin-bot-%d.log", os.Getpid())),
+		[]string{
+			"ENABLE_BOT=true",
+			"BOT_TOKEN_ENCRYPTION_KEY=" + envOr("E2E_BOT_KEY", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="),
+			"BOT_WEBHOOK_BASE_URL=http://localhost:18084/api",
+		})
 
 	code := m.Run()
 	stopBulk()
 	stopAbuse()
 	stopMulti()
 	stopVerify()
+	stopBot()
 	_ = os.RemoveAll(codeCaptureDir)
 	os.Exit(code)
 }

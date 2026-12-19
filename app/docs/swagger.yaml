@@ -512,6 +512,16 @@ definitions:
     - IDEMPOTENCY_RESPONSE_TOO_LARGE
     - DB_DUPLICATE_ENTRY
     - DB_QUERY_FAILED
+    - BOT_SLUG_CONFLICT
+    - BOT_DISABLED
+    - BOT_SECRET_MISMATCH
+    - BOT_QUEUE_UNAVAILABLE
+    - BOT_UPDATE_NOT_FOUND
+    - BOT_INVALID_TRANSITION
+    - BOT_PAYLOAD_TOO_LARGE
+    - BOT_SEND_FAILED
+    - BOT_RATE_LIMITED
+    - BOT_AUDIT_UNAVAILABLE
     type: string
     x-enum-varnames:
     - InternalError
@@ -555,6 +565,16 @@ definitions:
     - IdempotencyResponseTooLarge
     - DBDuplicateEntry
     - DBQueryFailed
+    - BotSlugConflict
+    - BotDisabled
+    - BotSecretMismatch
+    - BotQueueUnavailable
+    - BotUpdateNotFound
+    - BotInvalidTransition
+    - BotPayloadTooLarge
+    - BotSendFailed
+    - BotRateLimited
+    - BotAuditUnavailable
   gofile.ConfirmUploadDTO:
     properties:
       fileId:

@@ -3833,7 +3833,17 @@ const docTemplate = `{
                 "IDEMPOTENCY_STORE_UNAVAILABLE",
                 "IDEMPOTENCY_RESPONSE_TOO_LARGE",
                 "DB_DUPLICATE_ENTRY",
-                "DB_QUERY_FAILED"
+                "DB_QUERY_FAILED",
+                "BOT_SLUG_CONFLICT",
+                "BOT_DISABLED",
+                "BOT_SECRET_MISMATCH",
+                "BOT_QUEUE_UNAVAILABLE",
+                "BOT_UPDATE_NOT_FOUND",
+                "BOT_INVALID_TRANSITION",
+                "BOT_PAYLOAD_TOO_LARGE",
+                "BOT_SEND_FAILED",
+                "BOT_RATE_LIMITED",
+                "BOT_AUDIT_UNAVAILABLE"
             ],
             "x-enum-varnames": [
                 "InternalError",
@@ -3876,7 +3886,17 @@ const docTemplate = `{
                 "IdempotencyStoreUnavailable",
                 "IdempotencyResponseTooLarge",
                 "DBDuplicateEntry",
-                "DBQueryFailed"
+                "DBQueryFailed",
+                "BotSlugConflict",
+                "BotDisabled",
+                "BotSecretMismatch",
+                "BotQueueUnavailable",
+                "BotUpdateNotFound",
+                "BotInvalidTransition",
+                "BotPayloadTooLarge",
+                "BotSendFailed",
+                "BotRateLimited",
+                "BotAuditUnavailable"
             ]
         },
         "gofile.ConfirmUploadDTO": {

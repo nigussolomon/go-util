@@ -54,6 +54,10 @@ func skipped(rel string, p Project) bool {
 		return true
 	case !p.Feature.Pipes && rel == "internal/routes/pipes.go.tmpl":
 		return true
+	case !p.Feature.Bots && rel == "internal/app/util-config/config_bot.go.tmpl":
+		return true
+	case !p.Feature.Bots && rel == "internal/routes/bot.go.tmpl":
+		return true
 	case !p.Feature.Swagger && rel == "internal/routes/swagger.go.tmpl":
 		return true
 	case !p.Feature.Swagger && (rel == "docs.go.tmpl" || rel == "docs/docs.go.tmpl"):
@@ -113,13 +117,13 @@ func Generate(p Project, outDir string, force, dryRun bool) ([]string, error) {
 		return nil, err
 	}
 	if p.LibsVersion == "" {
-		p.LibsVersion = "v0.1.17"
+		p.LibsVersion = "v0.1.18"
 	}
 	if p.DB == "" {
 		p.DB = "postgres"
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.48"
+		p.GenVersion = "v0.1.49"
 	}
 	var files []string
 	err := fs.WalkDir(templateFS, "templates", func(path string, d fs.DirEntry, err error) error {

@@ -11,6 +11,9 @@ import (
 	"github.com/gin-gonic/gin"
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+[[- if .Feature.Bots ]]
+	gobot "github.com/nigussolomon/go-util/libs/go-bot"
+[[- end ]]
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 [[- if .Feature.Files ]]
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
@@ -43,6 +46,9 @@ type Deps struct {
 [[- end ]]
 [[- if .Feature.Pipes ]]
 	Pipe        *gopipe.Engine
+[[- end ]]
+[[- if .Feature.Bots ]]
+	Bot         *gobot.Service
 [[- end ]]
 [[- if .Feature.CRUD ]]
 	Permissions map[string]string
@@ -78,6 +84,9 @@ func Register(router *gin.Engine, d Deps) {
 [[- end ]]
 [[- if .Feature.Pipes ]]
 	registerPipes(api, d)
+[[- end ]]
+[[- if .Feature.Bots ]]
+	registerBots(api, d)
 [[- end ]]
 	registerAudit(api, d)
 [[- if .Feature.Swagger ]]

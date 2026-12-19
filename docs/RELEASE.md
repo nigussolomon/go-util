@@ -18,7 +18,8 @@ version of its prerequisites:
 5. `libs/go-file` (depends on `go-error`)
 6. `libs/go-notify` (depends on `go-error`)
 7. `libs/go-pipe` (depends on `go-error`, `go-audit`)
-8. `cmd/go-util-gen` (generator wrapper & embedded templates referencing the released library version)
+8. `libs/go-bot` (depends on `go-error`, `go-audit`)
+9. `cmd/go-util-gen` (generator wrapper & embedded templates referencing the released library version)
 
 The demo app (`app/`) is not published; it keeps its local `replace` directives and
 is intended to run from this workspace.
@@ -35,7 +36,7 @@ cd libs/<module>
 go mod tidy
 
 # 3. Tag and push (module-scoped tag matching Go module subpath rules)
-VERSION=v0.1.17
+VERSION=v0.1.18
 git tag libs/<module>/${VERSION}
 git push origin libs/<module>/${VERSION}
 ```
@@ -44,14 +45,14 @@ For the generator after all library tags are pushed:
 
 ```bash
 # Ensure default libsVersion in cmd/go-util-gen matches ${VERSION}
-GEN_VERSION=v0.1.48
+GEN_VERSION=v0.1.49
 git tag cmd/go-util-gen/${GEN_VERSION}
 git push origin cmd/go-util-gen/${GEN_VERSION}
 ```
 
 ## After tagging
 
-- `go get github.com/nigussolomon/go-util/libs/go-crud@v0.1.17` resolves cleanly
+- `go get github.com/nigussolomon/go-util/libs/go-crud@v0.1.18` resolves cleanly
   because its `go.mod` references published tags, not local paths.
 - Standalone projects created with `go-util-gen new` (without `--local-libs-dir`)
   resolve the newly tagged library APIs directly.

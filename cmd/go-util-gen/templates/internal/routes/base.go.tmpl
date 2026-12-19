@@ -28,6 +28,11 @@ func registerBase(router *gin.Engine, api *gin.RouterGroup, d Deps) {
 [[- if .Feature.Notify ]]
 		info["notify"] = "/api/notify"
 [[- end ]]
+[[- if .Feature.Bots ]]
+		if d.Bot != nil {
+			info["bots"] = "/api/bots/ui/"
+		}
+[[- end ]]
 		c.JSON(http.StatusOK, info)
 	})
 	api.GET("/health", func(c *gin.Context) {
@@ -43,10 +48,15 @@ func registerBase(router *gin.Engine, api *gin.RouterGroup, d Deps) {
 [[- if .Feature.Pipes ]]
 		pipesEnabled = d.Pipe != nil
 [[- end ]]
+		botsEnabled := false
+[[- if .Feature.Bots ]]
+		botsEnabled = d.Bot != nil
+[[- end ]]
 		c.JSON(http.StatusOK, gin.H{
 			"status": "ok",
 			"features": gin.H{
 				"pipes": pipesEnabled,
+				"bots":  botsEnabled,
 			},
 		})
 	})

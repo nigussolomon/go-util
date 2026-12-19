@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"github.com/nigussolomon/go-util-demo/internal/app/modules/posts"
 	utilconfig "github.com/nigussolomon/go-util-demo/internal/app/util-config"
 	"github.com/nigussolomon/go-util-demo/internal/config"
 
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gobot "github.com/nigussolomon/go-util/libs/go-bot"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
 	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
@@ -28,6 +30,9 @@ type Registry struct {
 	Files        *gofile.Service
 	Notify       *gonotify.Service
 	Pipe         *gopipe.Engine
+	Bot          *gobot.Service
+	botCancel    context.CancelFunc
+	botDone      chan struct{}
 	Permissions  map[string]string
 	Generated    *GeneratedModules
 }
@@ -70,24 +75,46 @@ func NewRegistry(
 			return nil, err
 		}
 	}
+	var bot *gobot.Service
+	if cfg.EnableBot {
+		bot, err = utilconfig.NewBotService(cfg, db, auth, auditService)
+		if err != nil {
+			return nil, err
+		}
+	}
 
-	return &Registry{
+	registry := &Registry{
 		Config:       cfg,
 		DB:           db,
 		AuditService: auditService,
 		AuditSink:    auditSink,
 		Auth:         auth,
+		Bot:          bot,
 		Posts:        postController,
 		Files:        files,
 		Notify:       notify,
 		Pipe:         pipe,
 		Permissions:  postPermissions,
 		Generated:    generated,
-	}, nil
+	}
+	if registry.Bot != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		registry.botCancel = cancel
+		registry.botDone = make(chan struct{})
+		go func() {
+			defer close(registry.botDone)
+			_ = registry.Bot.RunWorker(ctx)
+		}()
+	}
+	return registry, nil
 }
 
-// Close drains the async audit sink and the go-pipe engine in the right order.
+// Close drains the bot worker, async audit sink, and go-pipe engine in order.
 func (r *Registry) Close() error {
+	if r.botCancel != nil {
+		r.botCancel()
+		<-r.botDone
+	}
 	if r.Pipe != nil {
 		if err := r.Pipe.Close(); err != nil {
 			return err

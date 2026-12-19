@@ -17,7 +17,7 @@ func fullProject() Project {
 		LibsVersion:  "v0.1.0",
 		LocalLibsDir: "../libs",
 		DB:           "postgres",
-		Feature:      Feature{Auth: true, Files: true, Notify: true, Pipes: true, Swagger: true},
+		Feature:      Feature{Auth: true, Files: true, Notify: true, Pipes: true, Bots: true, Swagger: true},
 	}
 }
 
@@ -50,6 +50,8 @@ func TestGenerateMinimal(t *testing.T) {
 		"internal/app/modules/posts/post.controller.go",
 		"internal/routes/posts.go", "internal/routes/swagger.go",
 		"internal/app/util-config/config_pipe.go",
+		"internal/app/util-config/config_bot.go",
+		"internal/routes/bot.go",
 		"internal/routes/notify.go", "internal/app/util-config/config_notify.go",
 	} {
 		if contains(files, unwanted) {
@@ -62,6 +64,9 @@ func TestGenerateMinimal(t *testing.T) {
 	}
 	if strings.Contains(string(data), "github.com/nigussolomon/go-util/libs/go-pipe") {
 		t.Error("minimal go.mod should not require go-pipe")
+	}
+	if strings.Contains(string(data), "github.com/nigussolomon/go-util/libs/go-bot") {
+		t.Error("minimal go.mod should not require go-bot")
 	}
 	if !strings.Contains(string(data), "replace github.com/nigussolomon/go-util/libs/go-auth") {
 		t.Error("local-libs-dir should emit replace directives")
@@ -78,7 +83,8 @@ func TestGenerateFull(t *testing.T) {
 	}
 	for _, want := range []string{
 		"internal/app/modules/.gitkeep",
-		"internal/routes/files.go", "internal/routes/notify.go", "internal/routes/pipes.go", "internal/routes/swagger.go",
+		"internal/routes/files.go", "internal/routes/notify.go", "internal/routes/pipes.go", "internal/routes/bot.go", "internal/routes/swagger.go",
+		"internal/app/util-config/config_bot.go",
 		"docs/docs.go", "Makefile",
 	} {
 		if !contains(files, want) {
@@ -231,6 +237,17 @@ func TestGenerateFull(t *testing.T) {
 	}
 	if !strings.Contains(string(envExample), "NOTIFY_WORKERS_ENABLED") {
 		t.Error("generated .env.example is missing notify worker settings")
+	}
+	if !strings.Contains(string(envExample), "ENABLE_BOT") ||
+		!strings.Contains(string(envExample), "BOT_TOKEN_ENCRYPTION_KEY") {
+		t.Error("generated .env.example is missing go-bot settings")
+	}
+	goModFull, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(goModFull), "github.com/nigussolomon/go-util/libs/go-bot") {
+		t.Error("full go.mod should require go-bot")
 	}
 	clientAPI, err := os.ReadFile(filepath.Join(dir, "clients/packages/api/src/api.ts"))
 	if err != nil {
@@ -759,6 +776,9 @@ type Widget struct {
 	if !manifest.Feature.Notify {
 		t.Fatal("loadManifest dropped features.notify")
 	}
+	if !manifest.Feature.Bots {
+		t.Fatal("loadManifest dropped features.bots")
+	}
 }
 
 func TestDryRunWithoutNoGitDoesNotFail(t *testing.T) {
@@ -1063,6 +1083,72 @@ func TestAdminSidebarPipelinesLinkFeatureFlag(t *testing.T) {
 			}
 			if !found {
 				t.Error("portal.config.json missing /api/pipes/ui/ navigation item")
+			}
+		})
+	}
+}
+
+func TestAdminSidebarBotsLinkFeatureFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		withBots bool
+	}{
+		{name: "with_bots", withBots: true},
+		{name: "without_bots", withBots: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := fullProject()
+			p.Feature.Bots = tc.withBots
+			p.Client.Enabled = true
+			if _, err := Generate(p, dir, false, false); err != nil {
+				t.Fatal(err)
+			}
+
+			clientCfgRaw, err := os.ReadFile(filepath.Join(dir, "clients", "client.config.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var clientCfg struct {
+				Features map[string]bool `json:"features"`
+			}
+			if err := json.Unmarshal(clientCfgRaw, &clientCfg); err != nil {
+				t.Fatalf("client.config.json invalid JSON: %v", err)
+			}
+			if got := clientCfg.Features["bots"]; got != tc.withBots {
+				t.Errorf("features.bots = %v, want %v", got, tc.withBots)
+			}
+
+			portalCfgRaw, err := os.ReadFile(filepath.Join(dir, "clients", "apps", "admin", "portal.config.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var portalCfg struct {
+				Navigation []struct {
+					Items []struct {
+						Title      string `json:"title"`
+						URL        string `json:"url"`
+						External   bool   `json:"external"`
+						Permission string `json:"permission"`
+					} `json:"items"`
+				} `json:"navigation"`
+			}
+			if err := json.Unmarshal(portalCfgRaw, &portalCfg); err != nil {
+				t.Fatalf("portal.config.json invalid JSON: %v", err)
+			}
+			var found bool
+			for _, section := range portalCfg.Navigation {
+				for _, item := range section.Items {
+					if item.URL == "/api/bots/ui/" {
+						found = true
+						if !item.External || item.Permission != "admin.access" {
+							t.Errorf("unexpected bots item: %+v", item)
+						}
+					}
+				}
+			}
+			if !found {
+				t.Error("portal.config.json missing /api/bots/ui/ navigation item")
 			}
 		})
 	}

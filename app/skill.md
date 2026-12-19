@@ -22,6 +22,7 @@ Public entry points:
 - `GET /api/health` — health check
 - `GET /swagger/index.html` — Swagger UI (bearer token persists in dev)
 - `GET /api/pipes/ui/` — embedded go-pipe admin console
+- `GET /api/bots/ui/` — embedded go-bot console (enable with `ENABLE_BOT=true`)
 - `GET /api/observability/metrics` — admin-only Prometheus-backed metrics
 
 ## Layout
@@ -304,8 +305,8 @@ Rules:
 ## Generated project tools
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME. Optional
-  features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-swagger`.
-- `./tools/gen` is pinned to `v0.1.48` and runs the generator without
+  features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-bots`, `--with-swagger`.
+- `./tools/gen` is pinned to `v0.1.49` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.
@@ -331,6 +332,7 @@ builds, runs, and watches source files in dev mode. `make dev-up`, `dev-down`,
 - example entity: yes (posts module)
 - files: yes (go-file)
 - pipes: yes (go-pipe + embedded UI)
+- bots: yes (go-bot + embedded UI; set ENABLE_BOT=true to activate)
 - swagger: yes
 
 - **Publish an upstream issue for workarounds.** If a change needs a workaround

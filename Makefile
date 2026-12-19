@@ -1,4 +1,4 @@
-MODULES := ./libs/go-error ./libs/go-audit ./libs/go-auth ./libs/go-crud ./libs/go-file ./libs/go-notify ./libs/go-pipe ./app ./cmd/go-util-gen
+MODULES := ./libs/go-error ./libs/go-audit ./libs/go-auth ./libs/go-bot ./libs/go-crud ./libs/go-file ./libs/go-notify ./libs/go-pipe ./app ./cmd/go-util-gen
 
 # e2e harness connection defaults (override to match your local/CI infra).
 POSTGRES_USER      ?= postgres
@@ -11,7 +11,7 @@ MINIO_PORT         ?= 9000
 S3_BUCKET          ?= go-util
 E2E_S3_ENDPOINT   ?= http://localhost:$(MINIO_PORT)
 
-.PHONY: build test vet fmt fmt-check security-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe ui-build ui-check gen gen-check
+.PHONY: build test vet fmt fmt-check security-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe e2e-bot ui-build ui-check bot-ui-build bot-ui-check gen gen-check
 
 # Run a go command once per workspace module. `./...` is not resolvable from the
 # workspace root (no module there), so each module is entered explicitly.
@@ -103,6 +103,12 @@ e2e: e2e-reset
 e2e-pipe:
 	cd libs/go-pipe && go test -tags e2e ./e2e/... -count=1 -timeout 300s
 
+# Black-box verification gate for go-bot: real demo binary, Postgres, durable
+# webhook routing, deduplication, RBAC management, and secret rotation.
+e2e-bot: e2e-reset
+	cd e2e && E2E_DB_DSN="host=localhost user=$(POSTGRES_USER) password=$(POSTGRES_PASSWORD) dbname=$(POSTGRES_DB) port=$(POSTGRES_PORT) sslmode=disable" \
+	  go test -count=1 -timeout 600s -run '^TestBot' ./...
+
 # Build the embedded go-pipe React UI into libs/go-pipe/webui (committed output).
 ui-build:
 	cd libs/go-pipe/ui && npm ci && npm run build
@@ -115,6 +121,17 @@ ui-check:
 	cp -R libs/go-pipe/webui/. "$$tmp/"; \
 	$(MAKE) ui-build; \
 	diff -r "$$tmp" libs/go-pipe/webui || { echo "webui is stale - run 'make ui-build'"; exit 1; }
+
+# Build the embedded go-bot React UI into libs/go-bot/webui (committed output).
+bot-ui-build:
+	cd libs/go-bot/ui && npm ci && npm run build
+
+# Fail if the committed go-bot webui output is stale relative to its source.
+bot-ui-check:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cp -R libs/go-bot/webui/. "$$tmp/"; \
+	$(MAKE) bot-ui-build; \
+	diff -r "$$tmp" libs/go-bot/webui || { echo "go-bot webui is stale - run 'make bot-ui-build'"; exit 1; }
 
 # Regenerate the demo app from the go-util-gen templates (single source of truth).
 # go.mod/go.sum and docs/docs.go are tool output and are normalized afterwards.

@@ -11,20 +11,26 @@ import (
 )
 
 type Config struct {
-	AppEnv                   string
-	Port                     string
-	Debug                    bool
-	LogLevel                 string
-	LogFormat                string
-	LogSource                bool
-	OTELServiceName          string
-	OTELExporterEndpoint     string
-	PrometheusURL            string
-	EnableSwagger            bool
-	SeedDemoData             bool
-	SeedAdminEmail           string
-	SeedAdminPassword        string
-	EnablePipe               bool
+	AppEnv               string
+	Port                 string
+	Debug                bool
+	LogLevel             string
+	LogFormat            string
+	LogSource            bool
+	OTELServiceName      string
+	OTELExporterEndpoint string
+	PrometheusURL        string
+	EnableSwagger        bool
+	SeedDemoData         bool
+	SeedAdminEmail       string
+	SeedAdminPassword    string
+	EnablePipe           bool
+	EnableBot            bool
+	// BotTokenKey is a base64-encoded 16/24/32 byte AES key. go-bot fails closed
+	// when go-bot is enabled and this key is missing or invalid.
+	BotTokenKey              string
+	BotWebhookBaseURL        string
+	BotSendAllowlist         string
 	RequireCreateIdempotency bool
 	// RateLimitStore selects the shared limiter backend: "memory" (default,
 	// per process) or "gorm" (shared through the application database).
@@ -169,6 +175,10 @@ func Load() (Config, error) {
 		SeedAdminEmail:           os.Getenv("SEED_ADMIN_EMAIL"),
 		SeedAdminPassword:        os.Getenv("SEED_ADMIN_PASSWORD"),
 		EnablePipe:               os.Getenv("ENABLE_PIPE") != "false",
+		EnableBot:                os.Getenv("ENABLE_BOT") == "true",
+		BotTokenKey:              os.Getenv("BOT_TOKEN_ENCRYPTION_KEY"),
+		BotWebhookBaseURL:        os.Getenv("BOT_WEBHOOK_BASE_URL"),
+		BotSendAllowlist:         os.Getenv("BOT_SEND_ALLOWLIST"),
 		RequireCreateIdempotency: os.Getenv("REQUIRE_CREATE_IDEMPOTENCY") == "true",
 		RateLimitStore:           env("AUTH_RATE_LIMIT_STORE", "memory"),
 		RateLimitOnStoreError:    env("AUTH_RATE_LIMIT_ON_STORE_ERROR", "open"),

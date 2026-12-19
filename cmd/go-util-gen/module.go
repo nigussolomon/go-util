@@ -164,6 +164,8 @@ func loadManifest(path string) (Project, error) {
 				p.Feature.Notify = enabled
 			case "pipes":
 				p.Feature.Pipes = enabled
+			case "bots":
+				p.Feature.Bots = enabled
 			case "swagger":
 				p.Feature.Swagger = enabled
 			}

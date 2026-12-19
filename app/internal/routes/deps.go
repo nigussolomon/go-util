@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gobot "github.com/nigussolomon/go-util/libs/go-bot"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
 	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
@@ -28,6 +29,7 @@ type Deps struct {
 	Files       *gofile.Service
 	Notify      *gonotify.Service
 	Pipe        *gopipe.Engine
+	Bot         *gobot.Service
 	Permissions map[string]string
 	Generated   GeneratedDeps
 }
@@ -53,6 +55,7 @@ func Register(router *gin.Engine, d Deps) {
 	registerFiles(api, d)
 	registerNotify(api, d)
 	registerPipes(api, d)
+	registerBots(api, d)
 	registerAudit(api, d)
 	registerSwagger(router, d)
 }

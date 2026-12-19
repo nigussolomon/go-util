@@ -13,6 +13,7 @@ type Feature struct {
 	Files   bool `yaml:"files"`
 	Notify  bool `yaml:"notify"`
 	Pipes   bool `yaml:"pipes"`
+	Bots    bool `yaml:"bots"`
 	Swagger bool `yaml:"swagger"`
 }
 
@@ -78,7 +79,7 @@ func (p Project) validate() error {
 		return fmt.Errorf("--module is required")
 	}
 	if p.LibsVersion == "" {
-		p.LibsVersion = "v0.1.17"
+		p.LibsVersion = "v0.1.18"
 	}
 	if p.DB == "" {
 		p.DB = "postgres"
@@ -87,7 +88,7 @@ func (p Project) validate() error {
 		return fmt.Errorf("unknown --db %q", p.DB)
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.48"
+		p.GenVersion = "v0.1.49"
 	}
 	return nil
 }
@@ -99,7 +100,7 @@ func (p *Project) applyPreset(name string) error {
 	case "":
 		return nil
 	case "full":
-		p.Feature = Feature{Auth: true, Files: true, Notify: true, Pipes: true, Swagger: true}
+		p.Feature = Feature{Auth: true, Files: true, Notify: true, Pipes: true, Bots: true, Swagger: true}
 	case "minimal":
 		p.Feature = Feature{Auth: true}
 	default:

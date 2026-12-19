@@ -25,6 +25,8 @@ Pass `DATABASE_DSN=:memory:` to run without Docker. When `SEED_DEMO_DATA=true`
 | `/api/notify` | go-notify | device tokens, push, email, history, mine, optional WebSocket |
 | `/api/pipes` | go-pipe | definitions, runs, projects, secrets, read-only data explorer |
 | `/api/pipes/ui/` | go-pipe | embedded admin console (public assets, JWT-gated data API) |
+| `/api/webhook/telegram/:slug` | go-bot | public Telegram webhook (per-bot secret token) |
+| `/api/bots/ui/` | go-bot | embedded bot console (one-time secrets, queue ops, audit) |
 | `/api/auditlogs` | app | global admin-only audit trail (all entities, incl. auth) |
 | `/api/health` | app | health check |
 

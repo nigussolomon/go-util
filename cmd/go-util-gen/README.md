@@ -13,7 +13,7 @@ You don't need to know the internals of `go-util` to get started. Pick a preset,
 Run directly with `go run` (no global install needed):
 
 ```bash
-go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.48 new \
+go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.49 new \
   --preset full \
   --module github.com/your-org/my-app \
   --title "My App" \
@@ -23,7 +23,7 @@ go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.48 new \
 Or install the CLI once:
 
 ```bash
-go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.48
+go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.49
 go-util-gen new --preset full --module github.com/your-org/my-app my-app
 ```
 
@@ -50,6 +50,7 @@ make client-dev
 - **Web portal:** `http://localhost:5200`
 - **Swagger UI:** `http://localhost:3000/swagger/index.html`
 - **go-pipe UI** *(also linked under **Pipelines** in the Admin sidebar)*: `http://localhost:5199/api/pipes/ui/`
+- **go-bot UI** *(also linked under **Bots** in the Admin sidebar when `ENABLE_BOT=true`)*: `http://localhost:5199/api/bots/ui/`
 - **Dev admin login** *(when `SEED_DEMO_DATA=true`, default in dev)*: `admin@example.com` / `password123`
 
 ---
@@ -65,6 +66,7 @@ Every generated app includes:
   - **Files (`go-file`)**: S3/MinIO presigned uploads, checksum verification, per-user quotas, abandoned upload cleanup, and entity attachments.
   - **Notifications (`go-notify`)**: FCM push, SMTP email (also wired for auth OTP/reset emails when SMTP is configured), durable background workers, and WebSocket streaming.
   - **Data Pipelines (`go-pipe`)**: Declarative REST/DB/CSV connectors, transforms, isolated pipe namespaces, and an embedded Pipelines UI.
+  - **Bots (`go-bot`)**: Multi-bot webhook routing, durable update queue, encrypted tokens, management/ops API, and an embedded Bots UI.
   - **Swagger (`--with-swagger`)**: Merged OpenAPI 2.0 docs at `/swagger/index.html`.
   - **Client Monorepo (included by default)**: Bun + Turborepo workspace with `apps/admin`, `apps/web`, and shared `@workspace/api` (RTK Query), `@workspace/auth`, `@workspace/schemas` (Zod), `@workspace/ui` (shadcn/ui), and `@workspace/theme`.
 
@@ -90,8 +92,8 @@ Every generated project includes a pinned wrapper at `./tools/gen` so teammates 
 
 | Preset | Included features |
 |---|---|
-| `--preset full` | Auth, Files (`go-file`), Notifications (`go-notify`), Pipelines (`go-pipe`), Swagger, and Client monorepo |
-| `--preset minimal` | Auth, Audit/Observability, and Client monorepo (no Files, Notify, Pipes, or Swagger) |
+| `--preset full` | Auth, Files (`go-file`), Notifications (`go-notify`), Pipelines (`go-pipe`), Bots (`go-bot`), Swagger, and Client monorepo |
+| `--preset minimal` | Auth, Audit/Observability, and Client monorepo (no Files, Notify, Pipes, Bots, or Swagger) |
 | *(no preset)* | Same as `minimal`; compose any individual `--with-*` flags |
 
 Individual `--with-*` flags always override the preset, so you can do e.g. `--preset full --with-pipes=false` or `--preset minimal --with-files --with-swagger`.
@@ -107,6 +109,7 @@ Individual `--with-*` flags always override the preset, so you can do e.g. `--pr
 | `--with-files` | `false` (`true` in `full`) | Include `go-file` (S3/MinIO uploads, quotas, cleanup) |
 | `--with-notify` | `false` (`true` in `full`) | Include `go-notify` (FCM push, SMTP email, durable workers) |
 | `--with-pipes` | `false` (`true` in `full`) | Include `go-pipe` (data pipelines + embedded UI + Admin sidebar link) |
+| `--with-bots` | `false` (`true` in `full`) | Include `go-bot` (multi-bot webhooks + embedded ops UI) |
 | `--with-swagger` | `false` (`true` in `full`) | Include Swagger UI at `/swagger/index.html` |
 | `--no-client` | `false` | Skip generating the `clients/` Bun/Vite monorepo |
 | `--out` | `<NAME>` | Output directory |
@@ -114,8 +117,8 @@ Individual `--with-*` flags always override the preset, so you can do e.g. `--pr
 | `--dry-run` | `false` | Print files that would be created without writing anything |
 | `--no-git` | `false` | Skip `git init` and the initial commit |
 | `--manifest` | `""` | Regenerate from an existing `go-util-gen.yaml` |
-| `--libs-version` | `v0.1.17` | Version pinned for `go-util` libraries in `go.mod` |
-| `--gen-version` | `v0.1.48` | Generator version pinned in `./tools/gen` |
+| `--libs-version` | `v0.1.18` | Version pinned for `go-util` libraries in `go.mod` |
+| `--gen-version` | `v0.1.49` | Generator version pinned in `./tools/gen` |
 | `--local-libs-dir` | `""` | Emit local `replace` directives pointing to a local `go-util/libs` checkout |
 
 ### Common Recipes
@@ -254,7 +257,7 @@ my-app/
 │   │   ├── registry.go               # Service & controller construction
 │   │   ├── registry_modules_gen.go   # Auto-generated module wiring (DO NOT EDIT)
 │   │   ├── seed.go                   # Idempotent role & bootstrap admin seeding
-│   │   ├── util-config/              # Per-library configuration (auth, files, notify, pipe)
+│   │   ├── util-config/              # Per-library configuration (auth, bot, files, notify, pipe)
 │   │   └── modules/<resource>/       # Generated DTOs, service, controller per resource
 │   └── routes/
 │       ├── deps.go                   # Route dependencies & registration

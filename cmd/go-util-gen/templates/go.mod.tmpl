@@ -21,6 +21,9 @@ require (
 [[- if .Feature.Pipes ]]
 	github.com/nigussolomon/go-util/libs/go-pipe [[ .LibsVersion ]]
 [[- end ]]
+[[- if .Feature.Bots ]]
+	github.com/nigussolomon/go-util/libs/go-bot [[ .LibsVersion ]]
+[[- end ]]
 [[- if .Feature.Swagger ]]
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
@@ -120,6 +123,10 @@ replace github.com/nigussolomon/go-util/libs/go-notify => [[ .LocalLibsDir ]]/go
 [[- if .Feature.Pipes ]]
 
 replace github.com/nigussolomon/go-util/libs/go-pipe => [[ .LocalLibsDir ]]/go-pipe
+[[- end ]]
+[[- if .Feature.Bots ]]
+
+replace github.com/nigussolomon/go-util/libs/go-bot => [[ .LocalLibsDir ]]/go-bot
 [[- end ]]
 [[- end ]]
 

@@ -24,6 +24,7 @@ idiomatically in Go + Gin + GORM.
 | `go-audit` | Request/response capture, secret redaction, structured logs, OpenTelemetry metrics, and audit enrichment | [`libs/go-audit/README.md`](./libs/go-audit/README.md) |
 | `go-notify` | FCM push, SMTP email, device tokens, delivery history, and WebSocket streaming | [`docs/requirements/go-notify.md`](./docs/requirements/go-notify.md) |
 | `go-pipe` | REST/DB/CSV connectors, transforms, idempotent landing, quarantine, runs, and action-only audit | [`docs/requirements/go-pipe.md`](./docs/requirements/go-pipe.md) |
+| `go-bot` | Multi-bot webhook routing, durable update queue, encrypted tokens, management/ops API, and embedded UI | [`docs/requirements/go-bot.md`](./docs/requirements/go-bot.md) |
 
 The packages are designed to be used together in one Gin app, but each is
 independently installable. Only `go-error` is a required dependency of the others.
@@ -176,6 +177,7 @@ go-util/
 ├── libs/go-audit   # request/response/client capture + secret redaction
 ├── libs/go-notify  # email, push, notification history and streaming
 ├── libs/go-pipe    # connectors, transforms, runs, quarantine and audit
+├── libs/go-bot     # multi-bot webhook routing, durable update queue, management API and UI
 ├── app/            # runnable demo API, client, and local observability stack
 ├── cmd/go-util-gen # project generator and frozen application/client templates
 ├── e2e/            # black-box verification module

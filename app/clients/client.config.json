@@ -62,6 +62,7 @@
     "userManagement": true,
     "fileUpload": true,
     "pipes": true,
+    "bots": true,
     "mfa": true,
     "securityQuestions": true,
     "socialLogin": true,
