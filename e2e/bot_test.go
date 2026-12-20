@@ -68,9 +68,12 @@ func TestBotManagementRBACAndRotation(t *testing.T) {
 		t.Fatalf("GET /api/bots/%s leaked one-time webhook secret: %s", bot.id, raw)
 	}
 
-	code, _, _ = botReq(http.MethodGet, "/api/bots/"+bot.id+"/audit", token, "")
-	if code != http.StatusNotImplemented {
-		t.Fatalf("audit without reader = %d, want 501", code)
+	code, audit, _ := botReq(http.MethodGet, "/api/bots/"+bot.id+"/audit", token, "")
+	if code != http.StatusOK {
+		t.Fatalf("audit with demo reader = %d, want 200: %#v", code, audit)
+	}
+	if _, ok := audit["records"]; !ok {
+		t.Fatalf("audit response missing records: %#v", audit)
 	}
 
 	code, rotated, _ := botReq(http.MethodPost, "/api/bots/"+bot.id+"/rotate-secret", token, "{}")
