@@ -66,7 +66,7 @@ func TestBaselineCreatesMissingTablesAndRecordsVersion(t *testing.T) {
 	steps := []Step{{
 		Version:     1,
 		Name:        "baseline",
-		Fingerprint: "v0.1.19",
+		Fingerprint: "v0.1.20",
 		Up:          func(tx *gorm.DB) error { return Baseline(tx, &thing{}) },
 	}}
 	if err := Run(context.Background(), db, "unit", steps); err != nil {
@@ -88,7 +88,7 @@ func TestBaselineOnExistingSchemaIsANoOp(t *testing.T) {
 	steps := []Step{{
 		Version:     1,
 		Name:        "baseline",
-		Fingerprint: "v0.1.19",
+		Fingerprint: "v0.1.20",
 		Up:          func(tx *gorm.DB) error { return Baseline(tx, &thing{}) },
 	}}
 	if err := Run(context.Background(), db, "unit", steps); err != nil {

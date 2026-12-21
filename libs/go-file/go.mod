@@ -10,8 +10,8 @@ require (
 	github.com/aws/smithy-go v1.28.11
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
-	github.com/nigussolomon/go-util/libs/go-error v0.1.1
-	github.com/nigussolomon/go-util/libs/go-migrate v0.0.0
+	github.com/nigussolomon/go-util/libs/go-error v0.1.19
+	github.com/nigussolomon/go-util/libs/go-migrate v0.1.20
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
 )
@@ -70,5 +70,3 @@ require (
 	modernc.org/memory v1.5.0 // indirect
 	modernc.org/sqlite v1.23.1 // indirect
 )
-
-replace github.com/nigussolomon/go-util/libs/go-migrate => ../go-migrate

@@ -1,14 +1,14 @@
 module github.com/nigussolomon/go-util/libs/go-notify
 
-go 1.26.0
+go 1.26.10
 
 require (
 	firebase.google.com/go/v4 v4.23.0
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/gorilla/websocket v1.5.3
-	github.com/nigussolomon/go-util/libs/go-error v0.1.16
-	github.com/nigussolomon/go-util/libs/go-migrate v0.0.0
+	github.com/nigussolomon/go-util/libs/go-error v0.1.19
+	github.com/nigussolomon/go-util/libs/go-migrate v0.1.20
 	github.com/wneessen/go-mail v0.8.2
 	google.golang.org/api v0.311.0
 	gorm.io/driver/sqlite v1.6.0
@@ -84,12 +84,12 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/arch v0.22.0 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/appengine/v2 v2.0.6 // indirect
 	google.golang.org/genproto v0.0.0-20261110000943-09e21b237f2c // indirect
@@ -102,5 +102,3 @@ require (
 	modernc.org/memory v1.5.0 // indirect
 	modernc.org/sqlite v1.23.1 // indirect
 )
-
-replace github.com/nigussolomon/go-util/libs/go-migrate => ../go-migrate

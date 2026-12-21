@@ -16,7 +16,7 @@ var migrationSteps = []migrate.Step{
 	{
 		Version:     1,
 		Name:        "baseline",
-		Fingerprint: "v0.1.19",
+		Fingerprint: "v0.1.20",
 		Up: func(db *gorm.DB) error {
 			return migrate.Baseline(db, &File{}, &Attachment{})
 		},

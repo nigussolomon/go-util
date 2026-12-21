@@ -37,7 +37,7 @@ cd libs/<module>
 go mod tidy
 
 # 3. Tag and push (module-scoped tag matching Go module subpath rules)
-VERSION=v0.1.19
+VERSION=v0.1.20
 git tag libs/<module>/${VERSION}
 git push origin libs/<module>/${VERSION}
 ```
@@ -46,14 +46,14 @@ For the generator after all library tags are pushed:
 
 ```bash
 # Ensure default libsVersion in cmd/go-util-gen matches ${VERSION}
-GEN_VERSION=v0.1.52
+GEN_VERSION=v0.1.53
 git tag cmd/go-util-gen/${GEN_VERSION}
 git push origin cmd/go-util-gen/${GEN_VERSION}
 ```
 
 ## After tagging
 
-- `go get github.com/nigussolomon/go-util/libs/go-crud@v0.1.19` resolves cleanly
+- `go get github.com/nigussolomon/go-util/libs/go-crud@v0.1.20` resolves cleanly
   because its `go.mod` references published tags, not local paths.
 - Standalone projects created with `go-util-gen new` (without `--local-libs-dir`)
   resolve the newly tagged library APIs directly.
