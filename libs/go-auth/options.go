@@ -66,6 +66,7 @@ type Options struct {
 	OTP           *OTPOptions
 	Impersonation *ImpersonationOptions
 	OAuth         *OAuthOptions
+	Telegram      *TelegramOptions
 	PasswordReset *PasswordResetOptions
 	Verification  *VerificationOptions
 	Onboarding    *OnboardingOptions

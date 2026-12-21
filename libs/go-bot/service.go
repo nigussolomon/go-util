@@ -386,6 +386,34 @@ func (s *Service) Send(ctx context.Context, slug string, msg OutboundMessage) er
 	return nil
 }
 
+// TelegramToken decrypts the stored Telegram token for a bot. This is an
+// identity-verifier seam: callers such as go-auth may verify Telegram Mini App
+// initData without duplicating or storing bot tokens in auth configuration.
+func (s *Service) TelegramToken(ctx context.Context, botID string) (string, error) {
+	if strings.TrimSpace(botID) == "" {
+		return "", invalid("bot id is required")
+	}
+	bot, err := s.store.Get(ctx, botID)
+	if err != nil {
+		return "", err
+	}
+	if bot.Channel != ChannelTelegram {
+		return "", invalid("bot is not Telegram")
+	}
+	if !bot.Enabled {
+		return "", goerror.Keyed(http.StatusConflict, goerror.BotDisabled, nil)
+	}
+	ciphertext, err := s.store.TokenCipherText(ctx, bot.ID)
+	if err != nil {
+		return "", err
+	}
+	token, err := s.cipher.Decrypt(ctx, bot.ID, ciphertext)
+	if err != nil {
+		return "", err
+	}
+	return string(token), nil
+}
+
 // QueueStatus returns bounded counts and the oldest waiting age for a bot.
 func (s *Service) QueueStatus(ctx context.Context, id string) (*QueueStatus, error) {
 	if strings.TrimSpace(id) == "" {

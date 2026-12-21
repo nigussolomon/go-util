@@ -27,6 +27,7 @@ var migrationSteps = []migrate.Step{
 				&Session{},
 				&SecurityAnswer{},
 				&OAuthAccount{},
+				&TelegramAccount{},
 				&Impersonation{},
 			)
 		},

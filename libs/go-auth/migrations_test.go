@@ -19,6 +19,7 @@ var baselineModels = []any{
 	&Session{},
 	&SecurityAnswer{},
 	&OAuthAccount{},
+	&TelegramAccount{},
 	&Impersonation{},
 }
 

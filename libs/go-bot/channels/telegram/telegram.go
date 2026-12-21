@@ -6,11 +6,15 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -52,6 +56,83 @@ type CallbackQuery struct {
 	ID      string   `json:"id"`
 	Data    string   `json:"data,omitempty"`
 	Message *Message `json:"message,omitempty"`
+}
+
+// MiniAppIdentity is the verified subset of Telegram Mini App initData.
+type MiniAppIdentity struct {
+	TelegramUserID string
+	Username       string
+	FirstName      string
+	LastName       string
+	AuthDate       time.Time
+}
+
+// VerifyMiniAppInitData verifies Telegram WebApp initData against the plaintext
+// bot token. It is deliberately exposed from the Telegram channel package, not
+// from core go-bot or go-auth.
+func VerifyMiniAppInitData(botToken, initData string, ttl time.Duration) (*MiniAppIdentity, error) {
+	if botToken == "" || initData == "" || len(initData) > 16<<10 {
+		return nil, fmt.Errorf("telegram: invalid Mini App initData")
+	}
+	values, err := url.ParseQuery(initData)
+	if err != nil {
+		return nil, fmt.Errorf("telegram: invalid Mini App initData")
+	}
+	hash := values.Get("hash")
+	if hash == "" {
+		return nil, fmt.Errorf("telegram: missing initData hash")
+	}
+	values.Del("hash")
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+values.Get(key))
+	}
+	authUnix, err := strconv.ParseInt(values.Get("auth_date"), 10, 64)
+	if err != nil || authUnix <= 0 {
+		return nil, fmt.Errorf("telegram: invalid auth_date")
+	}
+	authAt := time.Unix(authUnix, 0).UTC()
+	now := time.Now().UTC()
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	if authAt.After(now.Add(time.Minute)) || authAt.Before(now.Add(-ttl)) {
+		return nil, fmt.Errorf("telegram: stale initData")
+	}
+	var user struct {
+		ID        int64  `json:"id"`
+		Username  string `json:"username"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	}
+	if raw := values.Get("user"); raw == "" {
+		return nil, fmt.Errorf("telegram: missing user")
+	} else if err := json.Unmarshal([]byte(raw), &user); err != nil || user.ID <= 0 {
+		return nil, fmt.Errorf("telegram: invalid user")
+	}
+	provided, err := hex.DecodeString(hash)
+	if err != nil {
+		return nil, fmt.Errorf("telegram: invalid hash")
+	}
+	secretMac := hmac.New(sha256.New, []byte("WebAppData"))
+	secretMac.Write([]byte(botToken))
+	checkMac := hmac.New(sha256.New, secretMac.Sum(nil))
+	checkMac.Write([]byte(strings.Join(parts, "\n")))
+	if !hmac.Equal(provided, checkMac.Sum(nil)) {
+		return nil, fmt.Errorf("telegram: initData signature mismatch")
+	}
+	return &MiniAppIdentity{
+		TelegramUserID: strconv.FormatInt(user.ID, 10),
+		Username:       user.Username,
+		FirstName:      user.FirstName,
+		LastName:       user.LastName,
+		AuthDate:       authAt,
+	}, nil
 }
 
 // Adapter implements gobot.ChannelAdapter for Telegram.

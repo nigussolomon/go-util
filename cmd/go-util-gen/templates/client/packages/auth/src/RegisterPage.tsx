@@ -1,6 +1,12 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 
-import { markSessionValid, useRegisterMutation, useVerifyMutation } from "@workspace/api"
+import {
+  markSessionValid,
+  useGetAuthConfigQuery,
+  useRegisterMutation,
+  useTelegramVerifyMutation,
+  useVerifyMutation,
+} from "@workspace/api"
 import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { RegisterForm } from "@workspace/ui/components/register-form"
@@ -10,6 +16,8 @@ export function RegisterPage({ loginHref = "/" }: { loginHref?: string }) {
   const { validateSession } = useAuth()
   const [register, { isLoading: registering }] = useRegisterMutation()
   const [verify, { isLoading: verifying }] = useVerifyMutation()
+  const [telegramVerify] = useTelegramVerifyMutation()
+  const { data: authConfig } = useGetAuthConfigQuery()
   const [email, setEmail] = useState("")
   const [name, setName] = useState("")
   const [password, setPassword] = useState("")
@@ -17,6 +25,20 @@ export function RegisterPage({ loginHref = "/" }: { loginHref?: string }) {
   const [code, setCode] = useState("")
   const [needsVerification, setNeedsVerification] = useState(false)
   const [error, setError] = useState("")
+  const [telegramLinkToken, setTelegramLinkToken] = useState("")
+
+  useEffect(() => {
+    const telegram = (window as unknown as { Telegram?: { WebApp?: { initData?: string } } }).Telegram
+    const initData = telegram?.WebApp?.initData
+    if (!initData) return
+    telegramVerify({ initData })
+      .unwrap()
+      .then((result) => {
+        const token = result?.data?.linkToken
+        if (token) setTelegramLinkToken(token)
+      })
+      .catch(() => setError("Could not verify your Telegram identity"))
+  }, [telegramVerify])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -26,7 +48,12 @@ export function RegisterPage({ loginHref = "/" }: { loginHref?: string }) {
       return
     }
     try {
-      const result = (await register({ email, password, name: name || undefined }).unwrap()) as {
+      const result = (await register({
+        email,
+        password,
+        name: name || undefined,
+        telegramLinkToken: telegramLinkToken || undefined,
+      }).unwrap()) as {
         data?: { accessToken?: string }
       }
       // Verification is opt-in: when enabled, registration returns no tokens
@@ -99,6 +126,10 @@ export function RegisterPage({ loginHref = "/" }: { loginHref?: string }) {
         error={error}
         busy={registering}
         loginHref={loginHref}
+        googleEnabled={authConfig?.data?.googleEnabled ?? false}
+        googleAuthUrl={telegramLinkToken
+          ? `/api/auth/oauth/google?telegramLinkToken=${encodeURIComponent(telegramLinkToken)}`
+          : "/api/auth/oauth/google"}
         onSubmit={submit}
       />
     </div>

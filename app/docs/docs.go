@@ -1291,6 +1291,125 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/auth/telegram/link": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "authentication"
+                ],
+                "summary": "Link Telegram identity",
+                "parameters": [
+                    {
+                        "description": "Telegram initData",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/goauth.telegramInitDataRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/telegram/login": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "authentication"
+                ],
+                "summary": "Login from Telegram Mini App",
+                "parameters": [
+                    {
+                        "description": "Telegram initData",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/goauth.telegramInitDataRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/goerror.AppError"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/telegram/verify": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "authentication"
+                ],
+                "summary": "Verify Telegram Mini App initData",
+                "parameters": [
+                    {
+                        "description": "Telegram initData",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/goauth.telegramInitDataRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/goerror.AppError"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/update-password": {
             "post": {
                 "security": [
@@ -3944,6 +4063,10 @@ const docTemplate = `{
                     "type": "string",
                     "minLength": 8,
                     "example": "Password123!"
+                },
+                "telegramLinkToken": {
+                    "type": "string",
+                    "example": ""
                 }
             }
         },
@@ -4082,6 +4205,20 @@ const docTemplate = `{
                 "email": {
                     "type": "string",
                     "example": "jane@example.com"
+                }
+            }
+        },
+        "goauth.telegramInitDataRequest": {
+            "type": "object",
+            "required": [
+                "initData"
+            ],
+            "properties": {
+                "botId": {
+                    "type": "string"
+                },
+                "initData": {
+                    "type": "string"
                 }
             }
         },

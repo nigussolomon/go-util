@@ -184,6 +184,14 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 	if identifier == "" || password == "" {
 		return Tokens{}, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
+	var telegramIdentity *TelegramIdentity
+	if linkToken := dtoString(dto, "TelegramLinkToken"); linkToken != "" {
+		var err error
+		telegramIdentity, err = s.verifyTelegramLinkToken(linkToken)
+		if err != nil {
+			return Tokens{}, goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+		}
+	}
 	db := s.dbWithContext(c)
 	if _, err := s.findByIdentifierWithDB(db, identifier); err == nil {
 		return Tokens{}, goerror.Keyed(http.StatusConflict, goerror.AuthUserAlreadyExists, nil)
@@ -222,6 +230,29 @@ func (s *Service) Register(c *gin.Context) (Tokens, error) {
 
 		if err := tx.Create(user).Error; err != nil {
 			return err
+		}
+		if telegramIdentity != nil {
+			var existing TelegramAccount
+			err := tx.Where("bot_id = ? AND telegram_user_id = ? AND revoked_at IS NULL", telegramIdentity.BotID, telegramIdentity.TelegramUserID).First(&existing).Error
+			if err == nil {
+				return goerror.Keyed(http.StatusConflict, goerror.DBDuplicateEntry, nil)
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			account := TelegramAccount{
+				UserID:         fmt.Sprint(s.schema.primaryKey(user)),
+				BotID:          telegramIdentity.BotID,
+				TelegramUserID: telegramIdentity.TelegramUserID,
+				Username:       telegramIdentity.Username,
+				FirstName:      telegramIdentity.FirstName,
+				LastName:       telegramIdentity.LastName,
+				AuthDate:       telegramIdentity.AuthDate,
+				LinkedAt:       time.Now().UTC(),
+			}
+			if err := tx.Create(&account).Error; err != nil {
+				return err
+			}
 		}
 		s.setAuditUser(c, user)
 

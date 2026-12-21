@@ -323,6 +323,9 @@ definitions:
         example: Password123!
         minLength: 8
         type: string
+      telegramLinkToken:
+        example: ""
+        type: string
     required:
     - email
     - password
@@ -418,6 +421,15 @@ definitions:
         type: string
     required:
     - email
+    type: object
+  goauth.telegramInitDataRequest:
+    properties:
+      botId:
+        type: string
+      initData:
+        type: string
+    required:
+    - initData
     type: object
   gocrud.ApprovalModification:
     properties:
@@ -1632,6 +1644,82 @@ paths:
       summary: Save hashed answers to recovery questions
       tags:
       - mfa
+  /auth/telegram/link:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Telegram initData
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/goauth.telegramInitDataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: Link Telegram identity
+      tags:
+      - authentication
+  /auth/telegram/login:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Telegram initData
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/goauth.telegramInitDataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/goerror.AppError'
+      summary: Login from Telegram Mini App
+      tags:
+      - authentication
+  /auth/telegram/verify:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Telegram initData
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/goauth.telegramInitDataRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/goerror.AppError'
+      summary: Verify Telegram Mini App initData
+      tags:
+      - authentication
   /auth/update-password:
     post:
       consumes:

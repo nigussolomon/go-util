@@ -111,5 +111,5 @@ func (Session) TableName() string { return "sessions" }
 // the application. Production must use Migrate: new columns that need to exist
 // in production require a new versioned step, not a struct edit alone.
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(&Role{}, &UserRole{}, &APIKey{}, &APIKeyRole{}, &OnboardingAttempt{}, &Session{}, &SecurityAnswer{}, &OAuthAccount{}, &Impersonation{})
+	return db.AutoMigrate(&Role{}, &UserRole{}, &APIKey{}, &APIKeyRole{}, &OnboardingAttempt{}, &Session{}, &SecurityAnswer{}, &OAuthAccount{}, &TelegramAccount{}, &Impersonation{})
 }

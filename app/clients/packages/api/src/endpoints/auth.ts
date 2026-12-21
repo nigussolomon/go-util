@@ -1,6 +1,6 @@
 import { api } from "../api"
 export type LoginRequest = { email: string; password: string }
-export type RegisterRequest = { email: string; password: string; name?: string }
+export type RegisterRequest = { email: string; password: string; name?: string; telegramLinkToken?: string }
 export type VerifyRequest = { email: string; code: string }
 export type MeResponse = {
   data?: { id?: string; email?: string; name?: string; phone?: string }
@@ -10,7 +10,7 @@ export type PasswordResetRequest = { email: string }
 export type PasswordResetConfirm = { token: string; newPassword: string }
 export type OtpLoginRequest = { identifier: string; otpCode: string }
 export type AuthConfig = {
-  data?: { otpChannel: string; otpEnabled: boolean; googleEnabled: boolean }
+  data?: { otpChannel: string; otpEnabled: boolean; googleEnabled: boolean; telegramEnabled: boolean }
 }
 export type OAuthConnection = { provider: string; email: string }
 export type OAuthConnectionList = { data?: OAuthConnection[] }
@@ -19,9 +19,36 @@ export type SecurityQuestion = { key: string; prompt: string }
 export type SecurityQuestionList = { data?: SecurityQuestion[] }
 export type SecurityAnswerInput = { questionKey: string; answer: string }
 export type MfaRecoverRequest = { email: string; questionKey: string; answer: string }
+export type TelegramInitDataRequest = { botId?: string; initData: string }
+export type TelegramVerifyResponse = {
+  data?: {
+    linkToken: string
+    identity: { botId: string; telegramUserId: string; username?: string; firstName?: string; lastName?: string }
+  }
+}
+export type TelegramLoginResponse = {
+  data?: {
+    needsRegistration?: boolean
+    linkToken?: string
+    identity?: { botId: string; telegramUserId: string; username?: string; firstName?: string; lastName?: string }
+    accessToken?: string
+  }
+}
 
 export const authEndpoints = api.injectEndpoints({
   endpoints: (builder) => ({
+    telegramVerify: builder.mutation<TelegramVerifyResponse, TelegramInitDataRequest>({
+      query: (body) => ({ url: "/auth/telegram/verify", method: "POST", body }),
+      invalidatesTags: ["Audit"],
+    }),
+    telegramLogin: builder.mutation<TelegramLoginResponse, TelegramInitDataRequest>({
+      query: (body) => ({ url: "/auth/telegram/login", method: "POST", body }),
+      invalidatesTags: ["Auth", "User", "Audit"],
+    }),
+    telegramLink: builder.mutation<unknown, TelegramInitDataRequest>({
+      query: (body) => ({ url: "/auth/telegram/link", method: "POST", body }),
+      invalidatesTags: ["User", "Audit"],
+    }),
     login: builder.mutation<unknown, LoginRequest>({
       query: (body) => ({ url: "/auth/login", method: "POST", body }),
       invalidatesTags: ["Auth", "User", "Audit"],
@@ -103,6 +130,9 @@ export const authEndpoints = api.injectEndpoints({
 })
 
 export const {
+  useTelegramVerifyMutation,
+  useTelegramLoginMutation,
+  useTelegramLinkMutation,
   useLoginMutation,
   useRegisterMutation,
   useVerifyMutation,

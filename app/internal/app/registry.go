@@ -5,6 +5,7 @@ import (
 	"github.com/nigussolomon/go-util-demo/internal/app/modules/posts"
 	utilconfig "github.com/nigussolomon/go-util-demo/internal/app/util-config"
 	"github.com/nigussolomon/go-util-demo/internal/config"
+	"time"
 
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
@@ -81,6 +82,11 @@ func NewRegistry(
 		if err != nil {
 			return nil, err
 		}
+		auth.SetTelegramVerifier(
+			utilconfig.NewBotTelegramVerifier(bot, 5*time.Minute),
+			300,
+			300,
+		)
 	}
 
 	registry := &Registry{

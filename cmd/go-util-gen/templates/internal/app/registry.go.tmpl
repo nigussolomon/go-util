@@ -3,6 +3,7 @@ package app
 import (
 [[- if .Feature.Bots ]]
 	"context"
+	"time"
 
 [[- end ]]
 [[- if .Feature.CRUD ]]
@@ -120,6 +121,11 @@ func NewRegistry(
 		if err != nil {
 			return nil, err
 		}
+		auth.SetTelegramVerifier(
+			utilconfig.NewBotTelegramVerifier(bot, 5*time.Minute),
+			300,
+			300,
+		)
 	}
 [[- end ]]
 

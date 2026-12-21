@@ -4,6 +4,9 @@ import { cn } from "cn"
 import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
 import { FieldGroup } from "@workspace/ui/components/field"
+import { buttonVariants } from "@workspace/ui/components/button"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { GoogleIcon } from "@hugeicons/core-free-icons"
 
 type RegisterFormProps = ComponentProps<"form"> & {
   email: string
@@ -17,6 +20,8 @@ type RegisterFormProps = ComponentProps<"form"> & {
   error?: string
   busy?: boolean
   loginHref?: string
+  googleEnabled?: boolean
+  googleAuthUrl?: string
 }
 
 export function RegisterForm({
@@ -32,6 +37,8 @@ export function RegisterForm({
   error,
   busy,
   loginHref = "/",
+  googleEnabled = false,
+  googleAuthUrl = "/api/auth/oauth/google",
   onSubmit,
   ...formProps
 }: RegisterFormProps) {
@@ -95,6 +102,19 @@ export function RegisterForm({
         <Button type="submit" disabled={busy}>
           {busy ? "Creating…" : "Create account"}
         </Button>
+        {googleEnabled ? (
+          <>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              or sign up with
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <a href={googleAuthUrl} className={buttonVariants({ variant: "outline", className: "w-full" })}>
+              <HugeiconsIcon icon={GoogleIcon} strokeWidth={2} className="size-4" />
+              Google
+            </a>
+          </>
+        ) : null}
         <a href={loginHref} className="text-center text-sm text-muted-foreground underline-offset-4 hover:underline">
           Already have an account? Sign in
         </a>

@@ -1,10 +1,15 @@
 package utilconfig
 
 import (
+	"context"
+	"fmt"
 	"strings"
+	"time"
 
 	goaudit "github.com/nigussolomon/go-util/libs/go-audit"
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gobot "github.com/nigussolomon/go-util/libs/go-bot"
+	telegramchannel "github.com/nigussolomon/go-util/libs/go-bot/channels/telegram"
 	"gorm.io/gorm"
 
 	"github.com/nigussolomon/go-util-demo/internal/config"
@@ -89,6 +94,7 @@ func NewAuthService(
 		OTP:                otp,
 		Verification:       verification,
 		OAuth:              googleOptions(cfg),
+		Telegram:           telegramOptions(cfg, nil),
 		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
 		PasswordReset:      &goauth.PasswordResetOptions{Enabled: cfg.PasswordResetEnabled, DeliverToken: deliverReset},
 		RateLimit:          rateLimit,
@@ -145,6 +151,86 @@ func googleOptions(cfg config.Config) *goauth.OAuthOptions {
 		RedirectURL:  cfg.GoogleRedirectURL,
 		ClientURL:    cfg.GoogleClientURL,
 	}}
+}
+
+type botTelegramVerifier struct {
+	service *gobot.Service
+	ttl     time.Duration
+}
+
+func (v *botTelegramVerifier) VerifyInitData(ctx context.Context, botID, initData string) (*goauth.TelegramIdentity, error) {
+	if v == nil || v.service == nil {
+		return nil, fmt.Errorf("telegram: bot verifier is unavailable")
+	}
+	var bot *gobot.Bot
+	var err error
+	if botID != "" {
+		bot, err = v.service.GetBot(ctx, botID)
+	} else {
+		listed, listErr := v.service.ListBots(ctx, gobot.BotQuery{Limit: 20, Channel: gobot.ChannelTelegram})
+		if listErr != nil {
+			return nil, listErr
+		}
+		for i := range listed.Items {
+			if listed.Items[i].Enabled {
+				if bot != nil {
+					return nil, fmt.Errorf("telegram: botId is required when multiple bots are enabled")
+				}
+				bot = &listed.Items[i]
+			}
+		}
+		if bot == nil {
+			return nil, fmt.Errorf("telegram: no enabled bot is available")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if bot.Channel != gobot.ChannelTelegram || !bot.Enabled {
+		return nil, fmt.Errorf("telegram: bot is unavailable")
+	}
+	token, err := v.service.TelegramToken(ctx, bot.ID)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := telegramchannel.VerifyMiniAppInitData(token, initData, v.ttl)
+	if err != nil {
+		return nil, err
+	}
+	return &goauth.TelegramIdentity{
+		BotID:          bot.ID,
+		TelegramUserID: identity.TelegramUserID,
+		Username:       identity.Username,
+		FirstName:      identity.FirstName,
+		LastName:       identity.LastName,
+		AuthDate:       identity.AuthDate,
+	}, nil
+}
+
+func NewBotTelegramVerifier(bot *gobot.Service, ttl time.Duration) goauth.TelegramVerifier {
+	if bot == nil {
+		return nil
+	}
+	return &botTelegramVerifier{service: bot, ttl: ttl}
+}
+
+func telegramOptions(cfg config.Config, bot *gobot.Service) *goauth.TelegramOptions {
+	if bot == nil {
+		return nil
+	}
+	ttl := time.Duration(cfg.TelegramInitDataTTL) * time.Second
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	linkTTL := cfg.TelegramLinkTokenTTL
+	if linkTTL <= 0 {
+		linkTTL = 300
+	}
+	return &goauth.TelegramOptions{
+		Verifier:            &botTelegramVerifier{service: bot, ttl: ttl},
+		InitDataTTLSeconds:  int(ttl / time.Second),
+		LinkTokenTTLSeconds: linkTTL,
+	}
 }
 
 func impersonationOptions(cfg config.Config) *goauth.ImpersonationOptions {

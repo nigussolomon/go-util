@@ -1,19 +1,40 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 
 import { Button } from "@workspace/ui/components/button"
 import { ContainedField } from "@workspace/ui/components/contained-field"
-import { useGetAuthConfigQuery } from "@workspace/api"
+import {
+  markSessionValid,
+  useGetAuthConfigQuery,
+  useTelegramLoginMutation,
+} from "@workspace/api"
 import { LoginForm } from "@workspace/ui/components/login-form"
 import { useAuth } from "./context"
 
 export function LoginPage({ forgotPasswordHref }: { forgotPasswordHref?: string } = {}) {
-  const { login, mfaRequired, mfaIdentifier, completeMfa, cancelMfa } = useAuth()
+  const { login, mfaRequired, mfaIdentifier, completeMfa, cancelMfa, validateSession } = useAuth()
   const { data: authConfig } = useGetAuthConfigQuery()
+  const [telegramLogin] = useTelegramLoginMutation()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState("")
+
+  useEffect(() => {
+    if (!authConfig?.data?.telegramEnabled) return
+    const telegram = (window as unknown as { Telegram?: { WebApp?: { initData?: string } } }).Telegram
+    const initData = telegram?.WebApp?.initData
+    if (!initData) return
+    telegramLogin({ initData })
+      .unwrap()
+      .then(async (result) => {
+        if (result?.data?.accessToken) {
+          markSessionValid()
+          await validateSession()
+        }
+      })
+      .catch(() => undefined)
+  }, [authConfig?.data?.telegramEnabled, telegramLogin, validateSession])
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

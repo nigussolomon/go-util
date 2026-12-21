@@ -111,6 +111,10 @@ type Config struct {
 	GoogleClientSecret string
 	GoogleRedirectURL  string
 	GoogleClientURL    string
+	// Telegram Mini App authentication policy. Bot credentials and bot IDs come
+	// from go-bot's registry; these are verification/link TTL settings only.
+	TelegramInitDataTTL  int
+	TelegramLinkTokenTTL int
 	// Impersonation settings. Enabled only with a key.
 	ImpersonationEnabled  bool
 	ImpersonationKey      string
@@ -223,6 +227,8 @@ func Load() (Config, error) {
 		GoogleClientSecret:       os.Getenv("GOOGLE_CLIENT_SECRET"),
 		GoogleRedirectURL:        os.Getenv("GOOGLE_REDIRECT_URL"),
 		GoogleClientURL:          os.Getenv("GOOGLE_CLIENT_URL"),
+		TelegramInitDataTTL:      intEnv("TELEGRAM_INIT_DATA_TTL_SECONDS", 300),
+		TelegramLinkTokenTTL:     intEnv("TELEGRAM_LINK_TOKEN_TTL_SECONDS", 300),
 		ImpersonationEnabled:     os.Getenv("IMPERSONATION_ENABLED") == "true",
 		ImpersonationKey:         os.Getenv("IMPERSONATION_KEY"),
 		ImpersonationAdminURL:    os.Getenv("IMPERSONATION_ADMIN_URL"),

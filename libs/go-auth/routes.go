@@ -29,6 +29,11 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	if enabled(s, "register") {
 		rg.POST("/register", s.rateLimitMiddleware("register", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.Register })), s.handleRegister)
 	}
+	if s.telegramEnabled() {
+		rg.POST("/telegram/verify", s.handleTelegramVerify)
+		rg.POST("/telegram/login", s.handleTelegramLogin)
+		rg.POST("/telegram/link", jwt, s.handleTelegramLink)
+	}
 	if enabled(s, "login") {
 		rg.POST("/login", s.rateLimitMiddleware("login", rateOr(s.opts.RateLimit, func() RateLimit { return s.opts.RateLimit.Login })), s.handleLogin)
 	}

@@ -16,6 +16,7 @@ import (
 
 const (
 	oauthStateCookie      = "gopipe_oauth_state"
+	oauthTelegramCookie   = "gopipe_oauth_telegram_link"
 	oauthStateTTL         = 600
 	maxOAuthResponseBytes = 1 << 20
 )

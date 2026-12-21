@@ -15,8 +15,9 @@ import (
 // Default request DTOs. Consumers can substitute their own structs via Options.
 // The example tags feed realistic sample bodies into the generated Swagger docs.
 type RegisterDTO struct {
-	Email    string `json:"email" validate:"required,email" example:"jane@example.com"`
-	Password string `json:"password" validate:"required,min=8" example:"Password123!"`
+	Email             string `json:"email" validate:"required,email" example:"jane@example.com"`
+	Password          string `json:"password" validate:"required,min=8" example:"Password123!"`
+	TelegramLinkToken string `json:"telegramLinkToken,omitempty" example:""`
 }
 
 type LoginDTO struct {
