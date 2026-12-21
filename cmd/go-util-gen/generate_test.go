@@ -30,13 +30,30 @@ func contains(files []string, want string) bool {
 	return false
 }
 
-func TestFullPresetIncludesCRUD(t *testing.T) {
-	var p Project
+func TestFullPresetExcludesDemoPosts(t *testing.T) {
+	p := fullProject()
+	p.Feature = Feature{}
 	if err := p.applyPreset("full"); err != nil {
 		t.Fatal(err)
 	}
-	if !p.Feature.CRUD {
-		t.Fatal("full preset must enable CRUD")
+	if p.Feature.CRUD {
+		t.Fatal("full preset must not enable the demo posts entity")
+	}
+	dir := t.TempDir()
+	files, err := Generate(p, dir, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unwanted := range []string{
+		"internal/model/post.go",
+		"internal/app/modules/posts/posts.dto.go",
+		"internal/app/modules/posts/post.service.go",
+		"internal/app/modules/posts/post.controller.go",
+		"internal/routes/posts.go",
+	} {
+		if contains(files, unwanted) {
+			t.Errorf("full preset unexpectedly generated demo file %s", unwanted)
+		}
 	}
 }
 

@@ -10,8 +10,8 @@ import (
 )
 
 // registerAudit installs the admin-only, unscoped audit trail. Unlike
-// /api/posts/auditlogs (scoped to posts by go-crud), this returns every
-// entity's events — including auth — from one endpoint.
+// /api/<resource>/auditlogs (scoped to one resource by go-crud), this returns
+// every entity's events — including auth — from one endpoint.
 func registerAudit(api *gin.RouterGroup, d Deps) {
 	api.GET("/observability/metrics", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), goaudit.PrometheusMetricsHandler(d.Prometheus))
 	api.GET("/observability/stream", d.Auth.JWTMiddleware(), d.Auth.Require("admin.access"), goaudit.ObservabilityStreamHandler(d.Prometheus, d.Telemetry))

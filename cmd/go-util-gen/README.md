@@ -13,7 +13,7 @@ You don't need to know the internals of `go-util` to get started. Pick a preset,
 Run directly with `go run` (no global install needed):
 
 ```bash
-go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.56 new \
+go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.57 new \
   --preset full \
   --module github.com/your-org/my-app \
   --title "My App" \
@@ -23,7 +23,7 @@ go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.56 new \
 Or install the CLI once:
 
 ```bash
-go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.56
+go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.57
 go-util-gen new --preset full --module github.com/your-org/my-app my-app
 ```
 
@@ -106,7 +106,7 @@ Every generated project includes a pinned wrapper at `./tools/gen` so teammates 
 
 | Preset | Included features |
 |---|---|
-| `--preset full` | Auth, CRUD demo, Files (`go-file`), Notifications (`go-notify`), Pipelines (`go-pipe`), Bots (`go-bot`), Swagger, and Client monorepo |
+| `--preset full` | Auth, `go-crud` library (no demo entity), Files (`go-file`), Notifications (`go-notify`), Pipelines (`go-pipe`), Bots (`go-bot`), Swagger, and Client monorepo |
 | `--preset minimal` | Auth, Audit/Observability, and Client monorepo (no Files, Notify, Pipes, Bots, or Swagger) |
 | *(no preset)* | Same as `minimal`; compose any individual `--with-*` flags |
 
@@ -132,7 +132,7 @@ Individual `--with-*` flags always override the preset, so you can do e.g. `--pr
 | `--no-git` | `false` | Skip `git init` and the initial commit |
 | `--manifest` | `""` | Regenerate from an existing `go-util-gen.yaml` |
 | `--libs-version` | `v0.1.22` | Version pinned for `go-util` libraries in `go.mod` |
-| `--gen-version` | `v0.1.56` | Generator version pinned in `./tools/gen` |
+| `--gen-version` | `v0.1.57` | Generator version pinned in `./tools/gen` |
 | `--local-libs-dir` | `""` | Emit local `replace` directives pointing to a local `go-util/libs` checkout |
 
 ### Common Recipes

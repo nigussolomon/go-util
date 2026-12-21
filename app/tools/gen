@@ -7,5 +7,5 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if [ -f "$repo_root/cmd/go-util-gen/main.go" ]; then
   go run "$repo_root/cmd/go-util-gen" "$@"
 else
-  go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.56 "$@"
+  go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.57 "$@"
 fi
