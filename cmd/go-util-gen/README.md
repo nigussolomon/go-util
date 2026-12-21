@@ -13,7 +13,7 @@ You don't need to know the internals of `go-util` to get started. Pick a preset,
 Run directly with `go run` (no global install needed):
 
 ```bash
-go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.53 new \
+go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.54 new \
   --preset full \
   --module github.com/your-org/my-app \
   --title "My App" \
@@ -23,7 +23,7 @@ go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.53 new \
 Or install the CLI once:
 
 ```bash
-go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.53
+go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.54
 go-util-gen new --preset full --module github.com/your-org/my-app my-app
 ```
 
@@ -131,8 +131,8 @@ Individual `--with-*` flags always override the preset, so you can do e.g. `--pr
 | `--dry-run` | `false` | Print files that would be created without writing anything |
 | `--no-git` | `false` | Skip `git init` and the initial commit |
 | `--manifest` | `""` | Regenerate from an existing `go-util-gen.yaml` |
-| `--libs-version` | `v0.1.20` | Version pinned for `go-util` libraries in `go.mod` |
-| `--gen-version` | `v0.1.53` | Generator version pinned in `./tools/gen` |
+| `--libs-version` | `v0.1.21` | Version pinned for `go-util` libraries in `go.mod` |
+| `--gen-version` | `v0.1.54` | Generator version pinned in `./tools/gen` |
 | `--local-libs-dir` | `""` | Emit local `replace` directives pointing to a local `go-util/libs` checkout |
 
 ### Common Recipes

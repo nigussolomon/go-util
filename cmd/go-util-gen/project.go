@@ -79,7 +79,7 @@ func (p Project) validate() error {
 		return fmt.Errorf("--module is required")
 	}
 	if p.LibsVersion == "" {
-		p.LibsVersion = "v0.1.20"
+		p.LibsVersion = "v0.1.21"
 	}
 	if p.DB == "" {
 		p.DB = "postgres"
@@ -88,7 +88,7 @@ func (p Project) validate() error {
 		return fmt.Errorf("unknown --db %q", p.DB)
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.53"
+		p.GenVersion = "v0.1.54"
 	}
 	return nil
 }
