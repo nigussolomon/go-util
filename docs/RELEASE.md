@@ -45,7 +45,7 @@ For the generator after all library tags are pushed:
 
 ```bash
 # Ensure default libsVersion in cmd/go-util-gen matches ${VERSION}
-GEN_VERSION=v0.1.51
+GEN_VERSION=v0.1.52
 git tag cmd/go-util-gen/${GEN_VERSION}
 git push origin cmd/go-util-gen/${GEN_VERSION}
 ```

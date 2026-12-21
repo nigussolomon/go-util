@@ -88,7 +88,7 @@ func (p Project) validate() error {
 		return fmt.Errorf("unknown --db %q", p.DB)
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.51"
+		p.GenVersion = "v0.1.52"
 	}
 	return nil
 }
@@ -100,7 +100,7 @@ func (p *Project) applyPreset(name string) error {
 	case "":
 		return nil
 	case "full":
-		p.Feature = Feature{Auth: true, Files: true, Notify: true, Pipes: true, Bots: true, Swagger: true}
+		p.Feature = Feature{Auth: true, CRUD: true, Files: true, Notify: true, Pipes: true, Bots: true, Swagger: true}
 	case "minimal":
 		p.Feature = Feature{Auth: true}
 	default:

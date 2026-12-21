@@ -30,6 +30,16 @@ func contains(files []string, want string) bool {
 	return false
 }
 
+func TestFullPresetIncludesCRUD(t *testing.T) {
+	var p Project
+	if err := p.applyPreset("full"); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Feature.CRUD {
+		t.Fatal("full preset must enable CRUD")
+	}
+}
+
 func TestGenerateMinimal(t *testing.T) {
 	p := fullProject()
 	p.Feature = Feature{Auth: true}
