@@ -10,6 +10,7 @@ use (
 	./libs/go-crud
 	./libs/go-error
 	./libs/go-file
+	./libs/go-migrate
 	./libs/go-notify
 	./libs/go-pipe
 )

@@ -1,4 +1,4 @@
-MODULES := ./libs/go-error ./libs/go-audit ./libs/go-auth ./libs/go-bot ./libs/go-crud ./libs/go-file ./libs/go-notify ./libs/go-pipe ./app ./cmd/go-util-gen
+MODULES := ./libs/go-error ./libs/go-audit ./libs/go-auth ./libs/go-bot ./libs/go-crud ./libs/go-file ./libs/go-migrate ./libs/go-notify ./libs/go-pipe ./app ./cmd/go-util-gen
 
 # e2e harness connection defaults (override to match your local/CI infra).
 POSTGRES_USER      ?= postgres
