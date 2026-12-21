@@ -33,8 +33,9 @@ type RateLimitRecord struct {
 // TableName keeps the table stable across consumers and migrations.
 func (RateLimitRecord) TableName() string { return "auth_rate_limit_counters" }
 
-// MigrateRateLimit creates the default shared-counter table. Production
-// consumers should prefer an explicit versioned migration.
+// MigrateRateLimit is a development-only convenience that creates the default
+// shared-counter table with AutoMigrate. Production must use Migrate, which
+// includes this table in the versioned baseline step.
 func MigrateRateLimit(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("goauth: DB is required")

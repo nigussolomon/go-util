@@ -11,6 +11,7 @@ import (
 	"sort"
 	"time"
 
+	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -61,7 +62,7 @@ func (s *sink) EnsureTable(ctx context.Context) error {
 	if err := newQuarantine(s.db).ensure(ctx); err != nil {
 		return keyed(500, PipeSinkConflict, map[string]any{"reason": "operation failed"})
 	}
-	if err := s.db.WithContext(ctx).AutoMigrate(&identityMapRow{}); err != nil {
+	if err := migrate.Baseline(s.db.WithContext(ctx), &identityMapRow{}); err != nil {
 		return keyed(500, PipeSinkConflict, map[string]any{"reason": "operation failed"})
 	}
 	return nil

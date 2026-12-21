@@ -4,8 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"time"
-
-	"gorm.io/gorm"
 )
 
 // DeviceToken is a registered FCM registration token owned by a user.
@@ -48,11 +46,6 @@ type Notification struct {
 }
 
 func (Notification) TableName() string { return "notifications" }
-
-// Migrate creates the library-owned tables.
-func Migrate(db *gorm.DB) error {
-	return db.AutoMigrate(&DeviceToken{}, &Notification{})
-}
 
 func newUUID() string {
 	var b [16]byte

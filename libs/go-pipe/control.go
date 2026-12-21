@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
+	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
 	"gorm.io/gorm"
 )
 
@@ -74,8 +75,11 @@ type controlStore struct {
 
 func newControlStore(db *gorm.DB) *controlStore { return &controlStore{db: db} }
 
+// autoMigrate is retained as a development-only compatibility helper. It
+// creates missing tables but no longer alters existing ones; production uses
+// MigrateContext with versioned steps.
 func (c *controlStore) autoMigrate(ctx context.Context) error {
-	return c.db.WithContext(ctx).AutoMigrate(&pipeModel{}, &runModel{}, &Project{})
+	return migrate.Baseline(c.db.WithContext(ctx), &pipeModel{}, &runModel{}, &Project{})
 }
 
 // savePipe version-stamps a definition: a new name starts at v1; a re-upload bumps

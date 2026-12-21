@@ -106,8 +106,10 @@ type Session struct {
 
 func (Session) TableName() string { return "sessions" }
 
-// AutoMigrate creates the library-owned tables. The consumer's user table is
-// migrated by the application.
+// AutoMigrate is a development convenience for additive schema changes only.
+// It creates the library-owned tables; the consumer's user table is migrated by
+// the application. Production must use Migrate: new columns that need to exist
+// in production require a new versioned step, not a struct edit alone.
 func AutoMigrate(db *gorm.DB) error {
 	return db.AutoMigrate(&Role{}, &UserRole{}, &APIKey{}, &APIKeyRole{}, &OnboardingAttempt{}, &Session{}, &SecurityAnswer{}, &OAuthAccount{}, &Impersonation{})
 }

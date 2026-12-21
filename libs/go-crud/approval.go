@@ -106,11 +106,6 @@ type ApprovalView struct {
 	History  []ApprovalModificationHistory `json:"history"`
 }
 
-// Migrate creates the library-owned audit and approval tables.
-func Migrate(db *gorm.DB) error {
-	return db.AutoMigrate(&AuditLog{}, &ApprovalStatus{}, &ApprovalModificationHistory{})
-}
-
 func canonicalJSON(value any) string {
 	encoded, err := json.Marshal(value)
 	if err != nil {

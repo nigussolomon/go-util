@@ -65,3 +65,7 @@ require (
 	modernc.org/memory v1.5.0 // indirect
 	modernc.org/sqlite v1.23.1 // indirect
 )
+
+require github.com/nigussolomon/go-util/libs/go-migrate v0.0.0
+
+replace github.com/nigussolomon/go-util/libs/go-migrate => ../go-migrate

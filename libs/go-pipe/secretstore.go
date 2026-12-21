@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"time"
 
+	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -42,7 +43,7 @@ func newSecretStore(db *gorm.DB, kek []byte) (*secretStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&pipeSecret{}); err != nil {
+	if err := migrate.Baseline(db, &pipeSecret{}); err != nil {
 		return nil, err
 	}
 	return &secretStore{db: db, key: key, aead: gcm}, nil

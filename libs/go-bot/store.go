@@ -62,15 +62,6 @@ type updateRecord struct {
 
 func (updateRecord) TableName() string { return "bot_updates" }
 
-// Migrate creates and updates go-bot's tables. It is additive: no existing row
-// is rewritten or deleted.
-func Migrate(db *gorm.DB) error {
-	if db == nil {
-		return goerror.Keyed(http.StatusInternalServerError, goerror.InternalError, nil)
-	}
-	return db.AutoMigrate(&botRecord{}, &updateRecord{})
-}
-
 type gormStore struct {
 	db *gorm.DB
 }

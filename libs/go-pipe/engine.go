@@ -33,7 +33,7 @@ func New(opts Options) (*Engine, error) {
 		return nil, fmt.Errorf("go-pipe: DataDB, ControlDB, AuditSink and Secrets are required")
 	}
 	control := newControlStore(opts.ControlDB)
-	if err := control.autoMigrate(context.Background()); err != nil {
+	if err := MigrateContext(context.Background(), opts.ControlDB); err != nil {
 		return nil, err
 	}
 	// The per-pipe secret store is optional: its master key is resolved through the

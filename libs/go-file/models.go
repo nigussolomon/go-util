@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"gorm.io/gorm"
 )
 
 // File is the metadata row for an S3 object.
@@ -48,8 +46,6 @@ type Attachment struct {
 }
 
 func (Attachment) TableName() string { return "attachments" }
-
-func Migrate(db *gorm.DB) error { return db.AutoMigrate(&File{}, &Attachment{}) }
 
 var unsafeNameRE = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 

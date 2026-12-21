@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -34,7 +35,7 @@ type quarantine struct {
 func newQuarantine(db *gorm.DB) *quarantine { return &quarantine{db: db} }
 
 func (q *quarantine) ensure(ctx context.Context) error {
-	return q.db.WithContext(ctx).AutoMigrate(&quarantineRow{})
+	return migrate.Baseline(q.db.WithContext(ctx), &quarantineRow{})
 }
 
 // write stores a rejected record's raw payload and the rejection reason.

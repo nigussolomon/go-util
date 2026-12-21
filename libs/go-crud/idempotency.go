@@ -102,8 +102,9 @@ type IdempotencyRecord struct {
 // TableName keeps the table name stable across consumers and migrations.
 func (IdempotencyRecord) TableName() string { return "idempotency_keys" }
 
-// MigrateIdempotency creates the default storage table. Production consumers
-// should prefer an explicit versioned migration.
+// MigrateIdempotency is a development-only convenience for additive schema
+// changes to the default storage table. Production must use Migrate; the table
+// is created there by the versioned baseline step.
 func MigrateIdempotency(db *gorm.DB) error {
 	return db.AutoMigrate(&IdempotencyRecord{})
 }
