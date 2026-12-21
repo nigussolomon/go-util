@@ -306,7 +306,7 @@ Rules:
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME. Optional
   features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-bots`, `--with-swagger`.
-- `./tools/gen` is pinned to `v0.1.50` and runs the generator without
+- `./tools/gen` is pinned to `v0.1.51` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.

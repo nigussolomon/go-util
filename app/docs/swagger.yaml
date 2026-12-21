@@ -1,5 +1,72 @@
 basePath: /api
 definitions:
+  go_notify.RegisterDeviceDTO:
+    properties:
+      deviceId:
+        type: string
+      platform:
+        type: string
+      token:
+        type: string
+    required:
+    - token
+    type: object
+  go_notify.SendEmailDTO:
+    properties:
+      bcc:
+        items:
+          type: string
+        type: array
+      cc:
+        items:
+          type: string
+        type: array
+      eventId:
+        type: string
+      html:
+        type: string
+      replyTo:
+        type: string
+      subject:
+        type: string
+      text:
+        type: string
+      to:
+        items:
+          type: string
+        type: array
+      userId:
+        type: string
+    required:
+    - subject
+    - to
+    type: object
+  go_notify.SendPushDTO:
+    properties:
+      body:
+        type: string
+      clickAction:
+        type: string
+      data:
+        additionalProperties:
+          type: string
+        type: object
+      eventId:
+        type: string
+      imageUrl:
+        type: string
+      title:
+        type: string
+      userId:
+        type: string
+    type: object
+  go_notify.UnregisterDeviceDTO:
+    properties:
+      token:
+        type: string
+    required:
+    - token
+    type: object
   goaudit.Details:
     properties:
       after: {}
@@ -2285,6 +2352,242 @@ paths:
       summary: Request a presigned upload URL
       tags:
       - files
+  /notify/devices:
+    delete:
+      consumes:
+      - application/json
+      parameters:
+      - description: Device token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/go_notify.UnregisterDeviceDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: Remove a registered device token
+      tags:
+      - notify
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: List registered device tokens
+      tags:
+      - notify
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Device token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/go_notify.RegisterDeviceDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: Register a device token
+      tags:
+      - notify
+  /notify/email:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Email notification
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/go_notify.SendEmailDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: Send an email notification
+      tags:
+      - notify
+  /notify/history:
+    get:
+      parameters:
+      - description: Notification channel
+        enum:
+        - push
+        - email
+        in: query
+        name: channel
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: List notification history
+      tags:
+      - notify
+  /notify/mine:
+    get:
+      parameters:
+      - description: Notification channel
+        enum:
+        - push
+        - email
+        in: query
+        name: channel
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: List the current user's notification history
+      tags:
+      - notify
+  /notify/push:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Push notification
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/go_notify.SendPushDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - Bearer: []
+      summary: Send a push notification
+      tags:
+      - notify
   /posts:
     get:
       description: Returns a paginated, sortable, optionally cursor-paged list of

@@ -36,8 +36,8 @@ func (s *Service) RegisterRoutes(rg *gin.RouterGroup) {
 	group.DELETE("/devices", authorize(permissions.Devices), s.handleUnregisterDevice)
 	group.POST("/push", authorize(permissions.Push), s.handlePush)
 	group.POST("/email", authorize(permissions.Email), s.handleEmail)
-	group.GET("/history", authorize(permissions.History), s.handleHistory)
-	group.GET("/mine", authorize(permissions.Mine), s.handleMine)
+	group.GET("/history", authorize(permissions.History), s.handleHistoryRoute)
+	group.GET("/mine", authorize(permissions.Mine), s.handleMineRoute)
 }
 
 func (s *Service) currentUser(c *gin.Context) *NotifyUser {
@@ -111,6 +111,16 @@ func (s *Service) isAdmin(user *NotifyUser) bool {
 	return false
 }
 
+// @Summary Register a device token
+// @Tags notify
+// @Security Bearer
+// @Accept json
+// @Produce json
+// @Param request body RegisterDeviceDTO true "Device token"
+// @Success 201 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Router /notify/devices [post]
 func (s *Service) handleRegisterDevice(c *gin.Context) {
 	user, ok := s.requireUser(c)
 	if !ok {
@@ -131,6 +141,13 @@ func (s *Service) handleRegisterDevice(c *gin.Context) {
 	respond(c, http.StatusCreated, "Device token registered", record)
 }
 
+// @Summary List registered device tokens
+// @Tags notify
+// @Security Bearer
+// @Produce json
+// @Success 200 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Router /notify/devices [get]
 func (s *Service) handleListDevices(c *gin.Context) {
 	user, ok := s.requireUser(c)
 	if !ok {
@@ -145,6 +162,16 @@ func (s *Service) handleListDevices(c *gin.Context) {
 	respond(c, http.StatusOK, "Device tokens fetched", tokens)
 }
 
+// @Summary Remove a registered device token
+// @Tags notify
+// @Security Bearer
+// @Accept json
+// @Produce json
+// @Param request body UnregisterDeviceDTO true "Device token"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Router /notify/devices [delete]
 func (s *Service) handleUnregisterDevice(c *gin.Context) {
 	user, ok := s.requireUser(c)
 	if !ok {
@@ -165,6 +192,16 @@ func (s *Service) handleUnregisterDevice(c *gin.Context) {
 	respond(c, http.StatusOK, "Device token removed", map[string]any{"deleted": deleted})
 }
 
+// @Summary Send a push notification
+// @Tags notify
+// @Security Bearer
+// @Accept json
+// @Produce json
+// @Param request body SendPushDTO true "Push notification"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Router /notify/push [post]
 func (s *Service) handlePush(c *gin.Context) {
 	user, ok := s.requireUser(c)
 	if !ok {
@@ -193,6 +230,16 @@ func (s *Service) handlePush(c *gin.Context) {
 	respond(c, http.StatusOK, "Push sent", result)
 }
 
+// @Summary Send an email notification
+// @Tags notify
+// @Security Bearer
+// @Accept json
+// @Produce json
+// @Param request body SendEmailDTO true "Email notification"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Router /notify/email [post]
 func (s *Service) handleEmail(c *gin.Context) {
 	user, ok := s.requireUser(c)
 	if !ok {
@@ -221,11 +268,33 @@ func (s *Service) handleEmail(c *gin.Context) {
 	respond(c, http.StatusOK, "Email sent", map[string]any{"success": true})
 }
 
-func (s *Service) handleHistory(c *gin.Context) {
+// @Summary List notification history
+// @Tags notify
+// @Security Bearer
+// @Produce json
+// @Param channel query string false "Notification channel" Enums(push,email)
+// @Param page query int false "Page number"
+// @Param limit query int false "Page size"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Router /notify/history [get]
+func (s *Service) handleHistoryRoute(c *gin.Context) {
 	s.listHistory(c, false)
 }
 
-func (s *Service) handleMine(c *gin.Context) {
+// @Summary List the current user's notification history
+// @Tags notify
+// @Security Bearer
+// @Produce json
+// @Param channel query string false "Notification channel" Enums(push,email)
+// @Param page query int false "Page number"
+// @Param limit query int false "Page size"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Router /notify/mine [get]
+func (s *Service) handleMineRoute(c *gin.Context) {
 	s.listHistory(c, true)
 }
 

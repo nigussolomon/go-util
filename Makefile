@@ -70,7 +70,7 @@ db-logs:
 # directives) so library endpoints are documented automatically.
 swagger:
 	cd app && swag init -g docs.go -o ./docs \
-	  -d ./,../libs/go-auth,../libs/go-crud,../libs/go-file,../libs/go-error \
+	  -d ./,../libs/go-auth,../libs/go-crud,../libs/go-file,../libs/go-notify,../libs/go-error \
 	  --parseInternal --parseDependency
 
 # Fail CI if the committed docs are out of date with the source annotations.

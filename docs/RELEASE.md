@@ -36,7 +36,7 @@ cd libs/<module>
 go mod tidy
 
 # 3. Tag and push (module-scoped tag matching Go module subpath rules)
-VERSION=v0.1.18
+VERSION=v0.1.19
 git tag libs/<module>/${VERSION}
 git push origin libs/<module>/${VERSION}
 ```
@@ -45,7 +45,7 @@ For the generator after all library tags are pushed:
 
 ```bash
 # Ensure default libsVersion in cmd/go-util-gen matches ${VERSION}
-GEN_VERSION=v0.1.50
+GEN_VERSION=v0.1.51
 git tag cmd/go-util-gen/${GEN_VERSION}
 git push origin cmd/go-util-gen/${GEN_VERSION}
 ```
