@@ -3,11 +3,15 @@ package config
 
 import (
 	"gorm.io/gorm"
+[[- if .Modules ]]
+	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
 [[- range .Modules ]]
 	[[ .ModelAlias ]] "[[ .ModelImport ]]"
 [[- end ]]
+[[- end ]]
 )
 
+// migrateGeneratedModules is the development-only additive helper.
 func migrateGeneratedModules(db *gorm.DB) error {
 [[- if .Modules ]]
 [[- range .Modules ]]
@@ -15,6 +19,23 @@ func migrateGeneratedModules(db *gorm.DB) error {
 		return err
 	}
 [[- end ]]
+[[- else ]]
+	_ = db
+[[- end ]]
+	return nil
+}
+
+// baselineGeneratedModules creates missing generated tables for versioned
+// migrations; it never alters tables that already exist.
+func baselineGeneratedModules(db *gorm.DB) error {
+[[- if .Modules ]]
+	if err := migrate.Baseline(db,
+[[- range .Modules ]]
+		&[[ .ModelAlias ]].[[ .Name ]]{},
+[[- end ]]
+	); err != nil {
+		return err
+	}
 [[- else ]]
 	_ = db
 [[- end ]]

@@ -10,6 +10,7 @@ require (
 	github.com/nigussolomon/go-util/libs/go-crud v0.1.18
 	github.com/nigussolomon/go-util/libs/go-error v0.1.18
 	github.com/nigussolomon/go-util/libs/go-file v0.1.18
+	github.com/nigussolomon/go-util/libs/go-migrate v0.0.0
 	github.com/nigussolomon/go-util/libs/go-notify v0.1.18
 	github.com/nigussolomon/go-util/libs/go-pipe v0.1.18
 	github.com/swaggo/files v1.0.1
@@ -160,3 +161,5 @@ replace github.com/nigussolomon/go-util/libs/go-notify => ../libs/go-notify
 replace github.com/nigussolomon/go-util/libs/go-pipe => ../libs/go-pipe
 
 replace github.com/nigussolomon/go-util/libs/go-bot => ../libs/go-bot
+
+replace github.com/nigussolomon/go-util/libs/go-migrate => ../libs/go-migrate

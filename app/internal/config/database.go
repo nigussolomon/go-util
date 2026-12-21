@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -9,9 +10,11 @@ import (
 	"gorm.io/gorm"
 
 	goauth "github.com/nigussolomon/go-util/libs/go-auth"
+	gobot "github.com/nigussolomon/go-util/libs/go-bot"
 	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
 	gofile "github.com/nigussolomon/go-util/libs/go-file"
 	gonotify "github.com/nigussolomon/go-util/libs/go-notify"
+	gopipe "github.com/nigussolomon/go-util/libs/go-pipe"
 
 	"github.com/nigussolomon/go-util-demo/internal/model"
 )
@@ -49,9 +52,45 @@ func OpenDB(cfg Config) (*gorm.DB, error) {
 	return db, nil
 }
 
-// Migrate creates consumer and library-owned tables. The shared rate-limit
-// table is created only when the gorm store is selected.
+// Migrate provisions the database. Versioned steps are the only schema
+// authority in production; AutoMigrate runs only in development as an additive
+// convenience. Library tables are owned by their libraries.
 func Migrate(cfg Config, db *gorm.DB) error {
+	ctx := context.Background()
+	if isDev(cfg.AppEnv) {
+		if err := autoMigrateDev(cfg, db); err != nil {
+			return err
+		}
+	}
+	if err := goauth.MigrateContext(ctx, db); err != nil {
+		return err
+	}
+	if cfg.RateLimitStore == "gorm" {
+		if err := goauth.MigrateRateLimitContext(ctx, db); err != nil {
+			return err
+		}
+	}
+	if err := gocrud.MigrateContext(ctx, db); err != nil {
+		return err
+	}
+	if err := gofile.MigrateContext(ctx, db); err != nil {
+		return err
+	}
+	if err := gonotify.MigrateContext(ctx, db); err != nil {
+		return err
+	}
+	if err := gopipe.MigrateContext(ctx, db); err != nil {
+		return err
+	}
+	if err := gobot.MigrateContext(ctx, db); err != nil {
+		return err
+	}
+	return MigrateApp(ctx, db)
+}
+
+// autoMigrateDev keeps the fast additive feedback loop in development. It is
+// never called outside dev; production must use versioned steps.
+func autoMigrateDev(cfg Config, db *gorm.DB) error {
 	if err := db.AutoMigrate(&model.User{}); err != nil {
 		return err
 	}
@@ -64,10 +103,7 @@ func Migrate(cfg Config, db *gorm.DB) error {
 	if err := goauth.AutoMigrate(db); err != nil {
 		return err
 	}
-	if err := gocrud.Migrate(db); err != nil {
-		return err
-	}
-	if err := gocrud.MigrateIdempotency(db); err != nil {
+	if err := gocrud.AutoMigrate(db); err != nil {
 		return err
 	}
 	if cfg.RateLimitStore == "gorm" {
@@ -75,8 +111,19 @@ func Migrate(cfg Config, db *gorm.DB) error {
 			return err
 		}
 	}
-	if err := gofile.Migrate(db); err != nil {
+	if err := gofile.AutoMigrate(db); err != nil {
 		return err
 	}
-	return gonotify.Migrate(db)
+	if err := gonotify.AutoMigrate(db); err != nil {
+		return err
+	}
+	if err := gopipe.AutoMigrate(db); err != nil {
+		return err
+	}
+	if err := gobot.AutoMigrate(db); err != nil {
+		return err
+	}
+	return nil
 }
+
+func isDev(appEnv string) bool { return appEnv == "dev" || appEnv == "development" }

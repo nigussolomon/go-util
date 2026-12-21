@@ -8,6 +8,7 @@ require (
 	github.com/nigussolomon/go-util/libs/go-auth [[ .LibsVersion ]]
 	github.com/nigussolomon/go-util/libs/go-crud [[ .LibsVersion ]]
 	github.com/nigussolomon/go-util/libs/go-error [[ .LibsVersion ]]
+	github.com/nigussolomon/go-util/libs/go-migrate [[ .LibsVersion ]]
 [[- if .Feature.Files ]]
 	github.com/nigussolomon/go-util/libs/go-file [[ .LibsVersion ]]
 [[- end ]]
@@ -112,6 +113,8 @@ replace github.com/nigussolomon/go-util/libs/go-auth => [[ .LocalLibsDir ]]/go-a
 replace github.com/nigussolomon/go-util/libs/go-crud => [[ .LocalLibsDir ]]/go-crud
 
 replace github.com/nigussolomon/go-util/libs/go-error => [[ .LocalLibsDir ]]/go-error
+
+replace github.com/nigussolomon/go-util/libs/go-migrate => [[ .LocalLibsDir ]]/go-migrate
 [[- if .Feature.Files ]]
 
 replace github.com/nigussolomon/go-util/libs/go-file => [[ .LocalLibsDir ]]/go-file

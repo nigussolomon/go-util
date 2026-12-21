@@ -154,8 +154,8 @@ func TestGenerateFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(databaseGo), "MigrateIdempotency") {
-		t.Error("generated database.go does not migrate idempotency state")
+	if !strings.Contains(string(databaseGo), "gocrud.MigrateContext") {
+		t.Error("generated database.go does not run go-crud versioned migrations")
 	}
 
 	// Shared rate-limit store wiring must stay synchronized with the demo app.

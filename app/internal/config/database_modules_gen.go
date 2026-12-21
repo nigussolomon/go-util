@@ -5,7 +5,15 @@ import (
 	"gorm.io/gorm"
 )
 
+// migrateGeneratedModules is the development-only additive helper.
 func migrateGeneratedModules(db *gorm.DB) error {
+	_ = db
+	return nil
+}
+
+// baselineGeneratedModules creates missing generated tables for versioned
+// migrations; it never alters tables that already exist.
+func baselineGeneratedModules(db *gorm.DB) error {
 	_ = db
 	return nil
 }
