@@ -71,7 +71,7 @@ commits.
 Write the model by hand, then generate everything else:
 
 ```bash
-# models/order.go
+# internal/model/order.go
 # @gen:resource orders
 # @gen:owner authorId
 # @gen:filters title,status
@@ -79,7 +79,7 @@ Write the model by hand, then generate everything else:
 
 type Order struct { ... }
 
-./tools/gen module ./models/order.go
+./tools/gen module ./internal/model/order.go
 ```
 
 The command generates the DTOs, service, controller, route group, and Zod

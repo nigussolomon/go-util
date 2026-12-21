@@ -88,7 +88,7 @@ func (p Project) validate() error {
 		return fmt.Errorf("unknown --db %q", p.DB)
 	}
 	if p.GenVersion == "" {
-		p.GenVersion = "v0.1.49"
+		p.GenVersion = "v0.1.50"
 	}
 	return nil
 }

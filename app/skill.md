@@ -38,7 +38,7 @@ internal/app/
   seed.go               idempotent demo roles + admin user
   util-config/          library option builders (config_<lib>.go)
 internal/routes/        one file per route group; deps.go holds Deps + Register()
-models/                 hand-written model files fed to the module generator
+internal/model/         hand-written model files fed to the module generator
 web/schemas/            generated Zod schemas
 tools/gen               pinned go-util-gen wrapper
 go-util-gen.yaml        manifest: project settings + module metadata
@@ -306,11 +306,11 @@ Rules:
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME. Optional
   features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-bots`, `--with-swagger`.
-- `./tools/gen` is pinned to `v0.1.49` and runs the generator without
+- `./tools/gen` is pinned to `v0.1.50` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.
-- `./tools/gen module ./models/<name>.go` generates a full module from a
+- `./tools/gen module ./internal/model/<name>.go` generates a full module from a
   hand-written model. Annotate the struct with `@gen:resource`, `@gen:owner`,
   `@gen:filters`, `@gen:sorts`, `@gen:table`. Rerun with `--force` to regenerate.
 - `make zod` emits Zod schemas from `*.dto.go` into

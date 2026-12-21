@@ -13,7 +13,7 @@ You don't need to know the internals of `go-util` to get started. Pick a preset,
 Run directly with `go run` (no global install needed):
 
 ```bash
-go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.49 new \
+go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.50 new \
   --preset full \
   --module github.com/your-org/my-app \
   --title "My App" \
@@ -23,7 +23,7 @@ go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.49 new \
 Or install the CLI once:
 
 ```bash
-go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.49
+go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.50
 go-util-gen new --preset full --module github.com/your-org/my-app my-app
 ```
 
@@ -79,8 +79,8 @@ Every generated project includes a pinned wrapper at `./tools/gen` so teammates 
 | Command | Purpose |
 |---|---|
 | `go-util-gen new [flags] NAME` | Scaffold a new project |
-| `./tools/gen module ./models/order.go` | Generate a full CRUD resource (Go + RTK Query + Zod) from a GORM model |
-| `./tools/gen ./models/order.go` | Shorthand for `./tools/gen module ./models/order.go` |
+| `./tools/gen module ./internal/model/order.go` | Generate a full CRUD resource (Go + RTK Query + Zod) from a GORM model |
+| `./tools/gen ./internal/model/order.go` | Shorthand for `./tools/gen module ./internal/model/order.go` |
 | `./tools/gen client` | Add the Bun/Vite client monorepo to a project created with `--no-client` |
 | `./tools/gen zod` | Regenerate TypeScript Zod schemas from `*.dto.go` files |
 
@@ -118,7 +118,7 @@ Individual `--with-*` flags always override the preset, so you can do e.g. `--pr
 | `--no-git` | `false` | Skip `git init` and the initial commit |
 | `--manifest` | `""` | Regenerate from an existing `go-util-gen.yaml` |
 | `--libs-version` | `v0.1.18` | Version pinned for `go-util` libraries in `go.mod` |
-| `--gen-version` | `v0.1.49` | Generator version pinned in `./tools/gen` |
+| `--gen-version` | `v0.1.50` | Generator version pinned in `./tools/gen` |
 | `--local-libs-dir` | `""` | Emit local `replace` directives pointing to a local `go-util/libs` checkout |
 
 ### Common Recipes

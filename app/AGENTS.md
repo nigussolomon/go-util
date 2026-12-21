@@ -7,7 +7,7 @@ Read `skill.md` in this directory for the full contract.
 - One folder per controller under `internal/app/modules/<name>/`: service,
   controller, and `<name>.dto.go` in separate files.
 - DTOs belong only in `<name>.dto.go`; run `make zod` for frontend schemas.
-- Add modules from hand-written Go models with `./tools/gen module ./models/<name>.go`;
+- Add modules from hand-written Go models with `./tools/gen module ./internal/model/<name>.go`;
   never hand-write a controller, service, route, or DTO file.
 - Library option builders live in `internal/app/util-config/`.
 - Notification features come from `go-notify`; enable with `--with-notify` and

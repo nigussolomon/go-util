@@ -2,4 +2,10 @@
 # Pinned go-util-gen wrapper for this project. Teammates only need Go — no
 # local go-util checkout required. The version matches the project's generator.
 set -euo pipefail
-go run github.com/nigussolomon/go-util/cmd/go-util-gen@[[ .GenVersion ]] "$@"
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [ -f "$repo_root/cmd/go-util-gen/main.go" ]; then
+  go run "$repo_root/cmd/go-util-gen" "$@"
+else
+  go run github.com/nigussolomon/go-util/cmd/go-util-gen@[[ .GenVersion ]] "$@"
+fi
