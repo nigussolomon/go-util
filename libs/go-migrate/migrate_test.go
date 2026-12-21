@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -114,6 +115,144 @@ func TestFingerprintChangeAfterApplyFailsClosed(t *testing.T) {
 		t.Fatal("expected drift to fail")
 	} else if !strings.Contains(err.Error(), "changed after it was applied") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestAcceptedPriorFingerprintDoesNotRerunStep(t *testing.T) {
+	db := openDB(t)
+	calls := 0
+	oldStep := Step{Version: 1, Name: "baseline", Fingerprint: "v0.1.20", Up: func(*gorm.DB) error { calls++; return nil }}
+	if err := Run(context.Background(), db, "compat", []Step{oldStep}); err != nil {
+		t.Fatal(err)
+	}
+	currentStep := Step{
+		Version:              1,
+		Name:                 "baseline",
+		Fingerprint:          "v0.1.21",
+		AcceptedFingerprints: []string{"v0.1.20"},
+		Up:                   func(*gorm.DB) error { calls++; return nil },
+	}
+	if err := Run(context.Background(), db, "compat", []Step{currentStep}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), db, "compat", []Step{currentStep}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("Up ran %d times, want 1", calls)
+	}
+	rows, err := Applied(context.Background(), db, "compat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("compat rows = %+v, want one unchanged row", rows)
+	}
+	if rows[0].Checksum != checksum(oldStep) {
+		t.Fatalf("existing row rewritten: checksum=%s want=%s", rows[0].Checksum, checksum(oldStep))
+	}
+}
+
+func TestCurrentFingerprintAccepted(t *testing.T) {
+	db := openDB(t)
+	calls := 0
+	step := Step{
+		Version:              1,
+		Name:                 "baseline",
+		Fingerprint:          "v0.1.21",
+		AcceptedFingerprints: []string{"v0.1.20"},
+		Up:                   func(*gorm.DB) error { calls++; return nil },
+	}
+	if err := Run(context.Background(), db, "unit", []Step{step}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), db, "unit", []Step{step}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("Up ran %d times, want 1", calls)
+	}
+	rows, err := Applied(context.Background(), db, "unit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Checksum != checksum(step) {
+		t.Fatalf("recorded rows = %+v, want checksum %s", rows, checksum(step))
+	}
+}
+
+func TestUnknownFingerprintStillFails(t *testing.T) {
+	db := openDB(t)
+	oldStep := Step{Version: 1, Name: "baseline", Fingerprint: "v0.9.99", Up: func(*gorm.DB) error { return nil }}
+	if err := Run(context.Background(), db, "unit", []Step{oldStep}); err != nil {
+		t.Fatal(err)
+	}
+	currentStep := Step{Version: 1, Name: "baseline", Fingerprint: "v0.1.21", AcceptedFingerprints: []string{"v0.1.20"}, Up: func(*gorm.DB) error { return nil }}
+	if err := Run(context.Background(), db, "unit", []Step{currentStep}); err == nil {
+		t.Fatal("unknown checksum should fail closed")
+	}
+}
+
+func TestKnownPriorBaselineChecksumsAccepted(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		checksum string
+	}{
+		{name: "v0.1.19", checksum: "d909ea46"},
+		{name: "v0.1.20", checksum: "e80c407a"},
+		{name: "v0.1.21", checksum: "e90c420d"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openDB(t)
+			calls := 0
+			step := Step{
+				Version:              1,
+				Name:                 "baseline",
+				Fingerprint:          "v0.1.21",
+				AcceptedFingerprints: []string{"v0.1.19", "v0.1.20"},
+				Up:                   func(*gorm.DB) error { calls++; return nil },
+			}
+			if err := db.Migrator().CreateTable(&Record{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Create(&Record{Namespace: "unit", Version: 1, Name: "baseline", Checksum: tc.checksum, AppliedAt: time.Now().UTC()}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := Run(context.Background(), db, "unit", []Step{step}); err != nil {
+				t.Fatal(err)
+			}
+			if err := Run(context.Background(), db, "unit", []Step{step}); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 0 {
+				t.Fatalf("Up ran %d times for already-applied %s checksum, want 0", calls, tc.name)
+			}
+			rows, err := Applied(context.Background(), db, "unit")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].Checksum != tc.checksum {
+				t.Fatalf("existing %s row was modified: %+v", tc.name, rows)
+			}
+		})
+	}
+}
+
+func TestNameMismatchStillFailsWithAcceptedFingerprints(t *testing.T) {
+	db := openDB(t)
+	oldStep := Step{Version: 1, Name: "other", Fingerprint: "v0.1.20", Up: func(*gorm.DB) error { return nil }}
+	if err := Run(context.Background(), db, "unit", []Step{oldStep}); err != nil {
+		t.Fatal(err)
+	}
+	currentStep := Step{
+		Version:              1,
+		Name:                 "baseline",
+		Fingerprint:          "v0.1.21",
+		AcceptedFingerprints: []string{"v0.1.20"},
+		Up:                   func(*gorm.DB) error { return nil },
+	}
+	if err := Run(context.Background(), db, "unit", []Step{currentStep}); err == nil {
+		t.Fatal("name mismatch should fail closed even with AcceptedFingerprints")
 	}
 }
 

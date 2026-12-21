@@ -22,11 +22,18 @@ import (
 // safe in a transaction and must not assume a particular dialect. A changed
 // Fingerprint on an already-applied version is rejected so a published step
 // cannot silently mutate after release.
+//
+// AcceptedFingerprints optionally lists prior Fingerprint values that remain
+// accepted for an already-applied row of the same Version and Name. When a
+// recorded checksum matches an accepted prior fingerprint, Run skips Up and
+// leaves the existing schema_migrations row untouched. New schema changes must
+// still be published as a new Version rather than mutating an existing step.
 type Step struct {
-	Version     int
-	Name        string
-	Up          func(*gorm.DB) error
-	Fingerprint string
+	Version              int
+	Name                 string
+	Up                   func(*gorm.DB) error
+	Fingerprint          string
+	AcceptedFingerprints []string
 }
 
 // Record is the shared tracking table. Namespace keeps libraries and the
@@ -97,7 +104,10 @@ func Run(ctx context.Context, db *gorm.DB, namespace string, steps []Step) error
 			}
 			if len(found) > 0 {
 				applied := found[0]
-				if applied.Checksum != checksum(step) {
+				if applied.Name != step.Name {
+					return fmt.Errorf("migrate: %s version %d name changed after it was applied", namespace, step.Version)
+				}
+				if !acceptChecksum(step, applied.Checksum) {
 					return fmt.Errorf("migrate: %s version %d (%s) changed after it was applied", namespace, step.Version, step.Name)
 				}
 				continue
@@ -175,8 +185,26 @@ func lock(ctx context.Context, tx *gorm.DB, namespace string) error {
 }
 
 func checksum(step Step) string {
-	sum := fmt.Sprintf("%d|%s|%s", step.Version, step.Name, step.Fingerprint)
+	return checksumFingerprint(step.Version, step.Name, step.Fingerprint)
+}
+
+func checksumFingerprint(version int, name, fingerprint string) string {
+	sum := fmt.Sprintf("%d|%s|%s", version, name, fingerprint)
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(sum))
 	return fmt.Sprintf("%08x", h.Sum32())
+}
+
+// acceptChecksum accepts the current fingerprint and only explicitly listed
+// prior fingerprints for the same version/name. Unknown checksums fail closed.
+func acceptChecksum(step Step, recorded string) bool {
+	if recorded == checksum(step) {
+		return true
+	}
+	for _, prior := range step.AcceptedFingerprints {
+		if prior != "" && recorded == checksumFingerprint(step.Version, step.Name, prior) {
+			return true
+		}
+	}
+	return false
 }
