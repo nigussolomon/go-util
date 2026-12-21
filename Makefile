@@ -11,7 +11,16 @@ MINIO_PORT         ?= 9000
 S3_BUCKET          ?= go-util
 E2E_S3_ENDPOINT   ?= http://localhost:$(MINIO_PORT)
 
-.PHONY: build test vet fmt fmt-check security-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe e2e-bot ui-build ui-check bot-ui-build bot-ui-check gen gen-check
+.PHONY: build test vet fmt fmt-check security-check check db-up db-down db-logs swagger swagger-check e2e-reset e2e e2e-pipe e2e-bot ui-build ui-check bot-ui-build bot-ui-check gen gen-check hooks-install hooks-uninstall
+
+hooks-install:
+	git config core.hooksPath .githooks
+	chmod +x .githooks/pre-commit .githooks/pre-push
+	@echo "Installed git hooks at $$(git rev-parse --show-toplevel)/.githooks"
+
+hooks-uninstall:
+	git config --unset core.hooksPath 2>/dev/null || true
+	@echo "Removed the repository git hooks path"
 
 # Run a go command once per workspace module. `./...` is not resolvable from the
 # workspace root (no module there), so each module is entered explicitly.

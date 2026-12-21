@@ -52,6 +52,27 @@ dashboard backed by OpenTelemetry, an OTLP Collector, and Prometheus.
 
 ---
 
+## Git hooks
+
+Install the repository hooks once after cloning:
+
+```bash
+make hooks-install
+```
+
+- `pre-commit` runs formatting, app-generator consistency, bot UI build, and Swagger freshness checks.
+- `pre-push` runs the full workspace `make check`, plus generator, bot UI, and Swagger gates.
+
+Remove the repository hook configuration with:
+
+```bash
+make hooks-uninstall
+```
+
+The hooks are dependency-free Git hooks; no Husky or Node package installation is required.
+
+---
+
 ## Swagger / OpenAPI
 
 Every endpoint is documented with [`swaggo/swag`](https://github.com/swaggo/swag)
