@@ -14,9 +14,10 @@ import (
 // on a database that already has them, without touching existing data.
 var migrationSteps = []migrate.Step{
 	{
-		Version:     1,
-		Name:        "baseline",
-		Fingerprint: "v0.1.21",
+		Version:              1,
+		Name:                 "baseline",
+		Fingerprint:          "v0.1.21",
+		AcceptedFingerprints: []string{"v0.1.19", "v0.1.20"},
 		Up: func(db *gorm.DB) error {
 			return migrate.Baseline(db,
 				&Role{},
@@ -38,9 +39,10 @@ var migrationSteps = []migrate.Step{
 // limit store; it must not be provisioned when the memory store is selected.
 var rateLimitSteps = []migrate.Step{
 	{
-		Version:     1,
-		Name:        "baseline",
-		Fingerprint: "v0.1.21",
+		Version:              1,
+		Name:                 "baseline",
+		Fingerprint:          "v0.1.21",
+		AcceptedFingerprints: []string{"v0.1.19", "v0.1.20"},
 		Up: func(db *gorm.DB) error {
 			return migrate.Baseline(db, &RateLimitRecord{})
 		},

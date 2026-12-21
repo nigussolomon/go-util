@@ -3,6 +3,7 @@ package gofile
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
@@ -108,5 +109,51 @@ func TestAppliedReturnsBaselineVersion(t *testing.T) {
 	}
 	if rows[0].Version != 1 || rows[0].Name != "baseline" || rows[0].Namespace != "go-file" {
 		t.Fatalf("applied row = %+v, want version 1 baseline in go-file namespace", rows[0])
+	}
+}
+
+func TestMigrateAcceptsV0120ChecksumAndRejectsUnknown(t *testing.T) {
+	db := openMigrationDB(t)
+	if err := db.Migrator().CreateTable(&migrate.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&migrate.Record{
+		Namespace: "go-file",
+		Version:   1,
+		Name:      "baseline",
+		Checksum:  "d909ea46",
+		AppliedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate on v0.1.20 checksum: %v", err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("second Migrate on v0.1.20 checksum: %v", err)
+	}
+	rows, err := migrate.Applied(context.Background(), db, "go-file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Checksum != "d909ea46" {
+		t.Fatalf("existing row modified: %+v", rows)
+	}
+
+	dbBad := openMigrationDB(t)
+	if err := dbBad.Migrator().CreateTable(&migrate.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbBad.Create(&migrate.Record{
+		Namespace: "go-file",
+		Version:   1,
+		Name:      "baseline",
+		Checksum:  "deadbeef",
+		AppliedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(dbBad); err == nil {
+		t.Fatal("expected unknown checksum to fail closed")
 	}
 }

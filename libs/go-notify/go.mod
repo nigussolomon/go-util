@@ -7,8 +7,8 @@ require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/gorilla/websocket v1.5.3
-	github.com/nigussolomon/go-util/libs/go-error v0.1.21
-	github.com/nigussolomon/go-util/libs/go-migrate v0.1.21
+	github.com/nigussolomon/go-util/libs/go-error v0.1.22
+	github.com/nigussolomon/go-util/libs/go-migrate v0.1.22
 	github.com/wneessen/go-mail v0.8.2
 	google.golang.org/api v0.311.0
 	gorm.io/driver/sqlite v1.6.0

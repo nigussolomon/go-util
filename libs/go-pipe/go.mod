@@ -1,12 +1,12 @@
 module github.com/nigussolomon/go-util/libs/go-pipe
 
-go 1.26.0
+go 1.26.10
 
 require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
-	github.com/nigussolomon/go-util/libs/go-audit v0.1.21
-	github.com/nigussolomon/go-util/libs/go-error v0.1.21
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.22
+	github.com/nigussolomon/go-util/libs/go-error v0.1.22
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/gorm v1.31.2
 )
@@ -71,6 +71,6 @@ require (
 // Local monorepo development. Removed when the modules are tagged/published.
 
 require (
-	github.com/nigussolomon/go-util/libs/go-migrate v0.1.21
+	github.com/nigussolomon/go-util/libs/go-migrate v0.1.22
 	gorm.io/driver/sqlite v1.6.0
 )

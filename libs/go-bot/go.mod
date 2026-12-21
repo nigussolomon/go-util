@@ -1,12 +1,12 @@
 module github.com/nigussolomon/go-util/libs/go-bot
 
-go 1.26.0
+go 1.26.10
 
 require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
-	github.com/nigussolomon/go-util/libs/go-audit v0.1.21
-	github.com/nigussolomon/go-util/libs/go-error v0.1.21
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.22
+	github.com/nigussolomon/go-util/libs/go-error v0.1.22
 	gorm.io/gorm v1.31.2
 )
 
@@ -66,4 +66,4 @@ require (
 	modernc.org/sqlite v1.23.1 // indirect
 )
 
-require github.com/nigussolomon/go-util/libs/go-migrate v0.1.21
+require github.com/nigussolomon/go-util/libs/go-migrate v0.1.22

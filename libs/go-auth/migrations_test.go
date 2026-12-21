@@ -3,6 +3,7 @@ package goauth
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
@@ -164,5 +165,97 @@ func TestMigrateAppliedReportsVersionOne(t *testing.T) {
 func TestMigrateNilDB(t *testing.T) {
 	if err := Migrate(nil); err == nil {
 		t.Fatal("expected an error for a nil db")
+	}
+}
+
+func TestMigrateAcceptsPriorBaselineChecksums(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		namespace string
+		run       func(context.Context, *gorm.DB) error
+		steps     *[]migrate.Step
+	}{
+		{name: "go-auth", namespace: "go-auth", run: MigrateContext, steps: &migrationSteps},
+		{name: "go-auth-ratelimit", namespace: "go-auth-ratelimit", run: MigrateRateLimitContext, steps: &rateLimitSteps},
+	} {
+		for _, prior := range []struct {
+			label    string
+			checksum string
+		}{
+			{label: "v0.1.19", checksum: "d909ea46"},
+			{label: "v0.1.20", checksum: "e80c407a"},
+			{label: "v0.1.21", checksum: "e90c420d"},
+		} {
+			t.Run(tc.name+"/"+prior.label, func(t *testing.T) {
+				db := openMigrationDB(t)
+				if err := db.Migrator().CreateTable(&migrate.Record{}); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Create(&migrate.Record{
+					Namespace: tc.namespace,
+					Version:   1,
+					Name:      "baseline",
+					Checksum:  prior.checksum,
+					AppliedAt: time.Now().UTC(),
+				}).Error; err != nil {
+					t.Fatal(err)
+				}
+
+				origUp := (*tc.steps)[0].Up
+				calls := 0
+				(*tc.steps)[0].Up = func(tx *gorm.DB) error {
+					calls++
+					return origUp(tx)
+				}
+				defer func() { (*tc.steps)[0].Up = origUp }()
+
+				if err := tc.run(context.Background(), db); err != nil {
+					t.Fatalf("first run: %v", err)
+				}
+				if err := tc.run(context.Background(), db); err != nil {
+					t.Fatalf("second run: %v", err)
+				}
+				if calls != 0 {
+					t.Fatalf("Up ran %d times for existing %s row, want 0", calls, prior.label)
+				}
+				rows, err := migrate.Applied(context.Background(), db, tc.namespace)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(rows) != 1 || rows[0].Checksum != prior.checksum {
+					t.Fatalf("existing row modified: %+v", rows)
+				}
+			})
+		}
+	}
+}
+
+func TestMigrateUnknownChecksumFailsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		namespace string
+		run       func(context.Context, *gorm.DB) error
+	}{
+		{name: "go-auth", namespace: "go-auth", run: MigrateContext},
+		{name: "go-auth-ratelimit", namespace: "go-auth-ratelimit", run: MigrateRateLimitContext},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openMigrationDB(t)
+			if err := db.Migrator().CreateTable(&migrate.Record{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Create(&migrate.Record{
+				Namespace: tc.namespace,
+				Version:   1,
+				Name:      "baseline",
+				Checksum:  "deadbeef",
+				AppliedAt: time.Now().UTC(),
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.run(context.Background(), db); err == nil {
+				t.Fatalf("%s accepted unknown checksum", tc.namespace)
+			}
+		})
 	}
 }
