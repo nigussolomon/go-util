@@ -1,6 +1,6 @@
 module github.com/nigussolomon/go-util/libs/go-audit
 
-go 1.26.0
+go 1.26.10
 
 require (
 	github.com/gin-gonic/gin v1.11.0
