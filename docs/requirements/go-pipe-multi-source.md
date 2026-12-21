@@ -65,7 +65,9 @@ Make the data plane namespace-aware without changing any pipe behavior yet.
     drops the pipe's data plane. The demo/test harness becomes file-backed
     instead of a single `:memory:` database.
   - **Postgres**: `CREATE SCHEMA pipe_<id>`.
-- Scope `AutoMigrate` to a pipe's namespace (migrate only that pipe's tables).
+- Per-pipe namespace tables are runtime data-plane artifacts. Production schema
+  provisioning belongs in `go-migrate`/`go-pipe` baselines; namespace-specific
+  landing tables must be created only by validated pipe configuration.
 - `drop(namespace)` is the full-refresh seam (drop all tables atomically).
 
 **Verify**

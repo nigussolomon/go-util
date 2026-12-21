@@ -21,7 +21,7 @@ func main() {
 	case len(os.Args) > 1 && os.Args[1] == "client":
 		err = runClient(os.Args[2:])
 	case len(os.Args) > 1 && strings.HasSuffix(os.Args[1], ".go"):
-		// Shorthand: go-util-gen ./models/order.go
+		// Shorthand: go-util-gen ./internal/model/order.go
 		err = runModule(os.Args[1:])
 	default:
 		err = run(os.Args[1:])

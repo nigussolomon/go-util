@@ -84,12 +84,22 @@ func handleUpdate(ctx context.Context, bot *gobot.Bot, update *gobot.UpdateEnvel
   store lookup. Unknown channels and slugs fail closed.
 - No process-local production state; the store and queue are durable.
 
+## Telegram identity verification seam
+
+`go-bot` owns the bot registry and encrypted Telegram credentials. The Telegram
+channel package provides `VerifyMiniAppInitData`, and `Service.TelegramToken`
+exposes a decrypted token only through an application-owned verifier seam.
+
+This lets `go-auth` verify Mini App `initData` without importing `go-bot` or
+storing plaintext Telegram bot tokens. The application wires `go-bot` into
+`go-auth` after constructing both services. Telegram identity links and session
+issuance remain in `go-auth`; bot registration, enablement, and credentials
+remain in `go-bot`.
+
 ## Status
 
-Phases 1–4 are implemented: module, public types, GORM store, AES-GCM cipher,
-Telegram adapter, fail-fast construction, public webhook route, durable queue
-with idempotent enqueue and leases, bounded worker with retry/dead-letter and
-graceful shutdown, go-auth-guarded management/ops API with one-time secrets,
-audit seam and test send, and an embedded React ops UI mounted with
-`MountWebUI`. Demo/generator wiring and black-box verification arrive in later
-phases.
+Implemented: module, public types, GORM store, AES-GCM cipher, Telegram adapter,
+fail-fast construction, public webhook route, durable queue with idempotent
+enqueue and leases, bounded worker with retry/dead-letter and graceful shutdown,
+go-auth-guarded management/ops API with one-time secrets, audit seam and test
+send, embedded React ops UI, demo/generator wiring, and black-box verification.

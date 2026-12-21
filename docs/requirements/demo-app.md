@@ -53,9 +53,10 @@ verification columns — so developers copy the exact `gorm`/`json` tags.
 ## `db/`
 
 - `db/docker-compose.yml` — `postgres:16` and `minio` (with healthchecks).
-- `db/migrations/` — reference SQL migrations (or AutoMigrate-gated) for library
-  tables and the `users`/`posts`/`comments` tables, including the partial unique
-  index on `onboarding_attempts`.
+- Database schema authority is `go-migrate` plus library/app versioned baselines.
+  Development may use GORM `AutoMigrate` as an additive convenience, while
+  production calls versioned `Migrate` functions and records one namespaced
+  baseline per library and app.
 - `db/seed/` — seed roles (`admin`, `user`), a super-admin user, and sample posts.
 
 ## Requirements

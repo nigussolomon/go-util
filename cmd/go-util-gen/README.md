@@ -86,13 +86,27 @@ Every generated project includes a pinned wrapper at `./tools/gen` so teammates 
 
 ---
 
+## Google and Telegram identity
+
+- Google OAuth is opt-in through `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+  The callback, login/register buttons, account linking, and public auth config
+  are generated.
+- Telegram Mini App authentication uses the bot registry in `go-bot`; it does
+  not duplicate Telegram bot tokens in auth environment variables.
+- Telegram login requests should include `botId` when multiple enabled Telegram
+  bots exist. A single enabled bot may be selected automatically.
+- Telegram initData is verified before identity linking; raw initData is never
+  persisted.
+
+---
+
 ## Presets & Feature Flags (`new`)
 
 ### Presets
 
 | Preset | Included features |
 |---|---|
-| `--preset full` | Auth, Files (`go-file`), Notifications (`go-notify`), Pipelines (`go-pipe`), Bots (`go-bot`), Swagger, and Client monorepo |
+| `--preset full` | Auth, CRUD demo, Files (`go-file`), Notifications (`go-notify`), Pipelines (`go-pipe`), Bots (`go-bot`), Swagger, and Client monorepo |
 | `--preset minimal` | Auth, Audit/Observability, and Client monorepo (no Files, Notify, Pipes, Bots, or Swagger) |
 | *(no preset)* | Same as `minimal`; compose any individual `--with-*` flags |
 
@@ -213,6 +227,26 @@ Flags for `module`:
   - `clients/packages/schemas/src/orders.ts` (Zod schemas)
 
 Your hand-edited files (`registry.go`, `deps.go`, `database.go`, `seed.go`, `config.go`, `README.md`, and `clients/apps/*`) are **never touched**.
+
+---
+
+## Database migrations
+
+Every generated project includes `internal/config/migrations.go` and calls library
+`MigrateContext` functions at startup:
+
+- `go-migrate` owns the shared tracking table and namespaced, checksummed,
+  locked version runner.
+- Libraries own their baseline migrations; the app owns application baseline
+  migrations.
+- Development may use GORM `AutoMigrate` as an additive convenience.
+- Production is versioned-migration-only: AutoMigrate is not called outside
+  development.
+- Destructive changes and data backfills must be added as new versioned steps;
+  never edit an applied step.
+
+Library migrations and app migrations are namespaced independently, so library
+and application version numbers cannot collide.
 
 ---
 

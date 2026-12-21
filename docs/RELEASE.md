@@ -11,15 +11,16 @@ before publishing, because an untagged `v0.0.0` local path cannot be resolved by
 Tag in dependency order so each module's `go.mod` can point at a real, resolvable
 version of its prerequisites:
 
-1. `libs/go-error` (no internal deps)
-2. `libs/go-audit` (no internal deps)
-3. `libs/go-auth` (depends on `go-error`, `go-audit`)
-4. `libs/go-crud` (depends on `go-error`, `go-audit`)
-5. `libs/go-file` (depends on `go-error`)
-6. `libs/go-notify` (depends on `go-error`)
-7. `libs/go-pipe` (depends on `go-error`, `go-audit`)
-8. `libs/go-bot` (depends on `go-error`, `go-audit`)
-9. `cmd/go-util-gen` (generator wrapper & embedded templates referencing the released library version)
+1. `libs/go-migrate` (no internal deps)
+2. `libs/go-error` (no internal deps)
+3. `libs/go-audit` (no internal deps)
+4. `libs/go-auth` (depends on `go-error`, `go-audit`, `go-migrate`)
+5. `libs/go-crud` (depends on `go-error`, `go-audit`, `go-migrate`)
+6. `libs/go-file` (depends on `go-error`, `go-migrate`)
+7. `libs/go-notify` (depends on `go-error`, `go-migrate`)
+8. `libs/go-pipe` (depends on `go-error`, `go-audit`, `go-migrate`)
+9. `libs/go-bot` (depends on `go-error`, `go-audit`, `go-migrate`)
+10. `cmd/go-util-gen` (generator wrapper & embedded templates referencing released library versions)
 
 The demo app (`app/`) is not published; it keeps its local `replace` directives and
 is intended to run from this workspace.
@@ -52,7 +53,7 @@ git push origin cmd/go-util-gen/${GEN_VERSION}
 
 ## After tagging
 
-- `go get github.com/nigussolomon/go-util/libs/go-crud@v0.1.18` resolves cleanly
+- `go get github.com/nigussolomon/go-util/libs/go-crud@v0.1.19` resolves cleanly
   because its `go.mod` references published tags, not local paths.
 - Standalone projects created with `go-util-gen new` (without `--local-libs-dir`)
   resolve the newly tagged library APIs directly.

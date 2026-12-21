@@ -15,7 +15,7 @@ without putting business idempotency logic in application code.
 Update both `app/` and `cmd/go-util-gen/templates/` for:
 
 - configuration options and safe defaults;
-- migrations or AutoMigrate registration;
+- versioned library/app migration baselines, with development-only AutoMigrate convenience;
 - cleanup jobs and graceful shutdown;
 - route-level idempotency policy;
 - local PostgreSQL/MinIO/OTLP/Prometheus services;

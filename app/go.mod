@@ -4,15 +4,15 @@ go 1.26.10
 
 require (
 	github.com/gin-gonic/gin v1.11.0
-	github.com/nigussolomon/go-util/libs/go-audit v0.1.18
-	github.com/nigussolomon/go-util/libs/go-auth v0.1.18
-	github.com/nigussolomon/go-util/libs/go-bot v0.1.18
-	github.com/nigussolomon/go-util/libs/go-crud v0.1.18
-	github.com/nigussolomon/go-util/libs/go-error v0.1.18
-	github.com/nigussolomon/go-util/libs/go-file v0.1.18
-	github.com/nigussolomon/go-util/libs/go-migrate v0.0.0
-	github.com/nigussolomon/go-util/libs/go-notify v0.1.18
-	github.com/nigussolomon/go-util/libs/go-pipe v0.1.18
+	github.com/nigussolomon/go-util/libs/go-audit v0.1.19
+	github.com/nigussolomon/go-util/libs/go-auth v0.1.19
+	github.com/nigussolomon/go-util/libs/go-bot v0.1.19
+	github.com/nigussolomon/go-util/libs/go-crud v0.1.19
+	github.com/nigussolomon/go-util/libs/go-error v0.1.19
+	github.com/nigussolomon/go-util/libs/go-file v0.1.19
+	github.com/nigussolomon/go-util/libs/go-migrate v0.1.19
+	github.com/nigussolomon/go-util/libs/go-notify v0.1.19
+	github.com/nigussolomon/go-util/libs/go-pipe v0.1.19
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
 	github.com/swaggo/swag v1.16.6
@@ -154,6 +154,8 @@ replace github.com/nigussolomon/go-util/libs/go-crud => ../libs/go-crud
 
 replace github.com/nigussolomon/go-util/libs/go-error => ../libs/go-error
 
+replace github.com/nigussolomon/go-util/libs/go-migrate => ../libs/go-migrate
+
 replace github.com/nigussolomon/go-util/libs/go-file => ../libs/go-file
 
 replace github.com/nigussolomon/go-util/libs/go-notify => ../libs/go-notify
@@ -161,5 +163,3 @@ replace github.com/nigussolomon/go-util/libs/go-notify => ../libs/go-notify
 replace github.com/nigussolomon/go-util/libs/go-pipe => ../libs/go-pipe
 
 replace github.com/nigussolomon/go-util/libs/go-bot => ../libs/go-bot
-
-replace github.com/nigussolomon/go-util/libs/go-migrate => ../libs/go-migrate

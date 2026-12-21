@@ -1,6 +1,20 @@
 # go-auth
 
-Authentication, session management, RBAC, API keys, OTP, password reset, email verification, onboarding, and user management for Gin + GORM.
+Authentication, session management, RBAC, API keys, OTP, password reset, email verification, onboarding, Google OAuth, Telegram Mini App identity, and user management for Gin + GORM.
+
+## External identities
+
+- Google sign-in is opt-in. Configure a complete Google OAuth client; empty
+  credentials disable the provider. Existing verified email addresses are
+  matched and linked transactionally.
+- Telegram Mini App identity is opt-in. `go-auth` owns the `telegram_accounts`
+  link table and short-lived registration/link tokens, but bot credentials and
+  Telegram initData verification are supplied through `TelegramOptions.Verifier`
+  by the application. The app should compose this seam with `go-bot`, not place
+  bot tokens in `go-auth` configuration.
+- Telegram identity endpoints require a valid bot ID for verification. If more
+  than one enabled Telegram bot exists, `botId` is required; a single enabled
+  bot may be selected automatically.
 
 ## Security Defaults
 - Minimum 32-byte `JWTSecret` and `RefreshTokenSecret`; domain-separated HMAC key derivation for API keys (`APIKeyHMACSecret` optional).

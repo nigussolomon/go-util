@@ -65,6 +65,8 @@ live in `util-config/`.
 8. **Never expose raw causes to clients.** Use keyed errors and safe params.
 9. **Do not hand-edit tool output:** `go.sum` (`go mod tidy`) and
    `docs/docs.go` (`make swagger`).
+10. **Database authority:** development may use additive GORM `AutoMigrate`; production
+   uses namespaced versioned migrations through `libs/go-migrate`.
 
 ## Library guide
 

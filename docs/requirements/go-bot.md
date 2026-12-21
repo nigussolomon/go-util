@@ -336,6 +336,19 @@ Proposed additions: `BotNotFound`, `BotDisabled`, `BotSlugConflict`,
 - `make check`, `make bot-ui-check`, `make swagger-check`, `make gen-check`, and
   `make e2e-bot` pass.
 
+## Telegram Mini App identity
+
+Telegram bot credentials remain owned by `go-bot` and are never duplicated in
+`go-auth` configuration or environment variables. A composition seam allows
+`go-auth` to verify Telegram Mini App `initData` through the enabled bot registry.
+
+- `go-bot` resolves an enabled Telegram bot and decrypts its bot token.
+- The Telegram channel package verifies Telegram `initData` HMAC and freshness.
+- `go-auth` stores the numeric Telegram user identity as a linked account and
+  issues normal application sessions.
+- Raw `initData`, bot usernames, and plaintext bot tokens are not persisted.
+- Multiple enabled bots require an explicit bot ID; a single bot may be auto-selected.
+
 ## Out of scope
 
 - Calling Telegram `setWebhook` automatically; the operator configures the URL

@@ -423,13 +423,21 @@ All under `/auth` (configurable group path):
 | Verification | `is_verified`, `verified_at`, `verification_code_hash`, `verification_code_expires_at`, `verification_attempts`, `verification_last_sent_at`, `verification_locked_until` |
 | RBAC | relation `UserRoles []UserRole` |
 
-### Library-owned tables (auto-migrated)
+### Library-owned tables (versioned migrations)
 
 - `roles` — `id`, `name` (unique), `permissions` (JSON/text array).
 - `user_roles` — `id`, `user_id`, `role_id` (unique pair).
 - `api_keys` — `id`, `user_id`, `name`, `key_hash`, `prefix`, `expires_at`, `revoked_at`, `created_at`.
 - `api_key_roles` — `id`, `api_key_id`, `role_id` (unique pair).
 - `onboarding_attempts` — `id`, `identifier_field`, `identifier`, `code_hash`, `expires_at`, `attempts`, `locked_until`, `consumed_at`, `metadata`, timestamps + partial unique index.
+- `sessions` — one row per concurrent refresh/session nonce in multi-session mode.
+- `oauth_accounts` — provider + provider-user identity linked to a consumer user.
+- `telegram_accounts` — Telegram bot ID + numeric Telegram user ID linked to a consumer user.
+- `schema_migrations` — shared namespaced migration tracking, checksums, and applied times.
+
+Development may use GORM `AutoMigrate`; production calls `MigrateContext` with
+versioned baselines. New columns are introduced by versioned steps, not by
+implicit struct edits.
 
 ## Error keys
 
@@ -460,9 +468,20 @@ All under `/auth` (configurable group path):
   verification resend.
 - Token rotation prevents replay; logout invalidates the session.
 
+## Social and Telegram identities
+
+- Google OAuth is supported as an opt-in identity provider. It requires verified
+  email plus complete provider credentials and exposes a public OAuth config flag.
+- Telegram Mini App authentication is opt-in and belongs to the authentication
+  composition seam: `go-auth` owns Telegram account links and session issuance,
+  while `go-bot` owns the bot registry, encrypted bot tokens, and verification.
+- Telegram Mini App login requires signed Telegram `initData`, freshness checks,
+  and an explicit bot ID when multiple enabled bots exist.
+- Raw `initData` and bot tokens are never persisted or returned.
+
 ## Out of scope
 
-- Social/OAuth login (Google, GitHub, …).
+- GitHub and other social providers until they are implemented explicitly.
 - Multi-factor (TOTP) — OTP login is single-channel email/SMS.
 - Multi-tenancy-specific scoping (tenant columns are optional `AuditLog`-style
   metadata only).

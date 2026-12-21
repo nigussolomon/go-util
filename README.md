@@ -24,6 +24,7 @@ idiomatically in Go + Gin + GORM.
 | `go-audit` | Request/response capture, secret redaction, structured logs, OpenTelemetry metrics, and audit enrichment | [`libs/go-audit/README.md`](./libs/go-audit/README.md) |
 | `go-notify` | FCM push, SMTP email, device tokens, delivery history, and WebSocket streaming | [`docs/requirements/go-notify.md`](./docs/requirements/go-notify.md) |
 | `go-pipe` | REST/DB/CSV connectors, transforms, idempotent landing, quarantine, runs, and action-only audit | [`docs/requirements/go-pipe.md`](./docs/requirements/go-pipe.md) |
+| `go-migrate` | Shared versioned, namespaced, locked GORM schema migrations with baselines and checksums | [`libs/go-migrate/README.md`](./libs/go-migrate/README.md) |
 | `go-bot` | Multi-bot webhook routing, durable update queue, encrypted tokens, management/ops API, and embedded UI | [`docs/requirements/go-bot.md`](./docs/requirements/go-bot.md) |
 
 The packages are designed to be used together in one Gin app, but each is
@@ -155,7 +156,8 @@ the core libraries together with PostgreSQL (or in-memory SQLite for tests),
 MinIO, an OTLP Collector, and Prometheus.
 It includes:
 
-- Auth via `go-auth` (register/login/JWT/RBAC/OTP/reset/onboarding/api-keys).
+- Auth via `go-auth` (register/login/JWT/RBAC/OTP/reset/onboarding/api-keys,
+  opt-in Google OAuth, and Telegram Mini App identity linking).
 - CRUD posts via `go-crud` with ownership, `/mine`, status + approval pipelines, audit.
 - File uploads via `go-file` with presigned S3/MinIO URLs and ownership.
 - A rich audit trail via `go-audit`: every CRUD mutation (and every auth action —
@@ -164,6 +166,10 @@ It includes:
   info, with secrets redacted before storage. All land in one `audit_logs` table,
   distinguished by `entity`/`action`.
 - Idempotent seeding of an `admin` user/role and a `user` role.
+- Versioned library/app migrations through `go-migrate`; development may use
+  additive GORM `AutoMigrate`, while production uses namespaced migration baselines.
+- Google OAuth and Telegram Mini App identity linking, composed with the
+  `go-bot` registry for Telegram credentials.
 - Admin-only `/api/observability/metrics` with P50/P95/P99 latency, status
   analytics, and route performance.
 
@@ -198,6 +204,7 @@ go-util/
 ├── libs/go-audit   # request/response/client capture + secret redaction
 ├── libs/go-notify  # email, push, notification history and streaming
 ├── libs/go-pipe    # connectors, transforms, runs, quarantine and audit
+├── libs/go-migrate # shared versioned, namespaced GORM migration runner
 ├── libs/go-bot     # multi-bot webhook routing, durable update queue, management API and UI
 ├── app/            # runnable demo API, client, and local observability stack
 ├── cmd/go-util-gen # project generator and frozen application/client templates

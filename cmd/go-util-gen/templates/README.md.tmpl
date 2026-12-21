@@ -19,7 +19,7 @@ Pass `DATABASE_DSN=:memory:` to run without Docker. When `SEED_DEMO_DATA=true`
 
 | Base | Package | Endpoints |
 |---|---|---|
-| `/api/auth` | go-auth | register, login, refresh, logout, `/me`, update-password, OTP, password-reset, roles, users, api-keys, permissions |
+| `/api/auth` | go-auth | register, login, refresh, logout, `/me`, update-password, OTP, password-reset, Google OAuth, Telegram identity, roles, users, api-keys, permissions |
 [[- if .Feature.CRUD ]]
 | `/api/posts` | go-crud | CRUD, `/mine`, `/auditlogs`, `/:id/status`, `/:id/approval/*` |
 [[- end ]]
@@ -39,6 +39,39 @@ Pass `DATABASE_DSN=:memory:` to run without Docker. When `SEED_DEMO_DATA=true`
 [[- end ]]
 | `/api/auditlogs` | app | global admin-only audit trail (all entities, incl. auth) |
 | `/api/health` | app | health check |
+[[- if .Feature.Bots ]]
+| `/api/auth/telegram/verify` | go-auth + go-bot | verify Telegram Mini App initData through the configured bot registry |
+| `/api/auth/telegram/login` | go-auth + go-bot | silent Telegram Mini App login or registration handoff |
+| `/api/auth/telegram/link` | go-auth + go-bot | link a verified Telegram identity to the current user |
+[[- end ]]
+
+## Google and Telegram identities
+
+Google OAuth is opt-in through `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+The generated login and register screens render Google only when `/auth/config`
+reports it enabled.
+
+[[- if .Feature.Bots ]]
+Telegram Mini App authentication uses bots configured in `go-bot`. `go-bot`
+owns bot credentials and decrypts Telegram tokens for the authentication
+verifier. `go-auth` owns Telegram account links and normal app sessions; it never
+accepts Telegram bot tokens in environment configuration.
+
+```env
+TELEGRAM_INIT_DATA_TTL_SECONDS=300
+TELEGRAM_LINK_TOKEN_TTL_SECONDS=300
+```
+
+[[- end ]]
+
+## Database migrations
+
+Development may use additive GORM `AutoMigrate`. Production uses namespaced
+versioned baselines through `libs/go-migrate`: libraries own their table baselines
+and the app owns `internal/config/migrations.go` for consumer tables.
+
+Destructive changes and data backfills must be new versioned steps. Never edit an
+applied migration step.
 
 ## Code layout
 

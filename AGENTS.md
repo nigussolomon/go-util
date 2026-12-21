@@ -16,6 +16,7 @@ libs/go-crud        generic GORM CRUD, ownership, pipelines, audit
 libs/go-file        S3-compatible files and presigned URLs
 libs/go-notify      email, push, notification history and streaming
 libs/go-pipe        source connectors, transforms, durable pipeline runs
+libs/go-migrate     shared versioned, namespaced GORM migration runner
 libs/go-bot         multi-bot webhooks, durable update queue, management API and UI
 app/                runnable demo/reference API
 app/clients/        demo Bun/Vite admin and user portals
@@ -113,6 +114,8 @@ Never include `.opencode/` or local environment files in commits.
   delivery state.
 - `go-pipe` owns connector execution, checkpoints, leases, backpressure, and
   idempotent landing writes.
+- `go-migrate` owns the versioned migration primitive: tracking, locks,
+  checksums, baselines, and namespace isolation. It must not own domain tables.
 - `go-bot` owns multi-bot webhook verification, durable update ingestion and
   deduplication, encrypted token storage, management/ops API, and embedded UI.
 - `go-audit` observes actions and requests; it must not become the owner of
@@ -123,6 +126,18 @@ understands its semantics. For example, CRUD idempotency belongs in `go-crud`,
 OTP throttling belongs in `go-auth`, notification deduplication belongs in
 `go-notify`, and upload resumability belongs in `go-file`. Avoid a catch-all
 runtime package unless multiple libraries genuinely share the same contract.
+
+### Migrations
+
+- Library-owned tables are provisioned through versioned migrations in
+  `libs/go-migrate`, not by implicit production `AutoMigrate` calls.
+- Each library owns a namespaced baseline and exposes `MigrateContext`; the app
+  also owns a namespaced baseline for consumer tables.
+- GORM `AutoMigrate` may exist as a development convenience only for additive
+  tables and columns. Production never uses it as the schema authority.
+- Destructive changes, renames, type changes, constraints, and data backfills
+  require a new versioned step. Never edit or reuse an applied step; publish a
+  checksum-stable step and fail closed if drift is detected.
 
 ### Reliability and scaling
 
