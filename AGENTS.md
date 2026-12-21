@@ -138,6 +138,28 @@ runtime package unless multiple libraries genuinely share the same contract.
 - Destructive changes, renames, type changes, constraints, and data backfills
   require a new versioned step. Never edit or reuse an applied step; publish a
   checksum-stable step and fail closed if drift is detected.
+- Never change `Fingerprint` on a published step during routine library or
+  generator releases; use descriptive, release-independent fingerprints for new
+  steps (for example `"2026-12-21-add-orders-v1"`).
+- Consumer application migrations (`Version >= 2`) must keep
+  `internal/config/migrations.go` as a thin registry (holding `Version: 1`
+  baseline so it can call `baselineGeneratedModules(db)`) and place each new
+  migration in its own file under `internal/migrations/` (e.g.
+  `0002_<name>.go`) wired through an explicit `Steps() []migrate.Step` function
+  in `internal/migrations/steps.go` — never `init()` auto-registration.
+- Adding a new generated module (`./tools/gen module`) updates
+  `baselineGeneratedModules(db)` for fresh installs only; existing production
+  databases already ran v1, so you MUST also add a new versioned step calling
+  `migrate.Baseline(db, &model.<NewModel>{})`.
+- Keep `Up` transaction-safe and dialect-safe (SQLite `:memory:` in tests,
+  Postgres in production): prefer `db.Migrator()` or branch on
+  `db.Dialector.Name()`, never run non-transactional Postgres DDL (such as
+  `CREATE INDEX CONCURRENTLY`) inside `migrate.Run`, and freeze local model
+  structs or use explicit SQL in v2+ steps rather than referencing mutable live
+  domain models.
+- Every new consumer migration step must update `internal/config/migrations_test.go`
+  to cover both fresh databases and upgrading from an already-applied prior
+  version (v1 -> v2+).
 
 ### Reliability and scaling
 

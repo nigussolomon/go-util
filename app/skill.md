@@ -31,6 +31,7 @@ Public entry points:
 main.go                 process entry + graceful shutdown
 docs.go                 global swagger annotations only
 internal/config/        env, DB open/migrate, build-tag e2e seams
+internal/migrations/    consumer v2+ versioned migration steps (one file per step + steps.go)
 internal/model/         consumer-owned entities (User, plain entities)
 internal/app/
   app.go                composition root — router + middleware only
@@ -69,6 +70,78 @@ live in `util-config/`.
    uses namespaced versioned migrations through `libs/go-migrate`.
 
 ## Library guide
+
+### go-migrate (consumer migrations)
+
+Keep `internal/config/migrations.go` as a thin registry/manifest and put every
+consumer migration (`Version >= 2`) in its own file under `internal/migrations/`:
+
+```text
+internal/
+  config/
+    migrations.go          # holds v1 baseline + appends migrations.Steps()
+  migrations/
+    steps.go               # explicit ordered slice of all v2+ steps (no init())
+    0002_add_orders.go     # one file per migration step
+    0003_add_status_idx.go
+```
+
+Example step (`internal/migrations/0002_add_orders.go`):
+
+```go
+package migrations
+
+import (
+    migrate "github.com/nigussolomon/go-util/libs/go-migrate"
+    "gorm.io/gorm"
+)
+
+var step0002AddOrders = migrate.Step{
+    Version:     2,
+    Name:        "add_orders",
+    Fingerprint: "2026-12-21-add-orders-v1",
+    Up: func(db *gorm.DB) error {
+        // Prefer db.Migrator() with a frozen local struct or dialect-safe SQL.
+        return nil
+    },
+}
+```
+
+Register steps explicitly in `internal/migrations/steps.go` (`func Steps() []migrate.Step`)
+and append them in `internal/config/migrations.go`:
+
+```go
+func MigrateApp(ctx context.Context, db *gorm.DB) error {
+    steps := append([]migrate.Step{baselineStep}, migrations.Steps()...)
+    return migrate.Run(ctx, db, "go-util-demo", steps)
+}
+```
+
+Strict rules:
+
+1. **Never edit a released step or its `Fingerprint`.** `go-migrate` fails
+   closed on checksum drift. Always add a new `Version` (2, 3, …) with a
+   descriptive, release-independent `Fingerprint` — never tie fingerprints to
+   library or generator release versions.
+2. **No `init()` auto-registration.** List every step explicitly in
+   `internal/migrations/steps.go` so version ordering and duplicates are
+   auditable at a glance.
+3. **New generated modules need a v2+ step for existing prod DBs.**
+   `./tools/gen module` updates `baselineGeneratedModules(db)`, which only runs
+   in `Version: 1`. Add a new step calling `migrate.Baseline(db, &model.<NewModel>{})`
+   (safe and idempotent on both fresh and existing databases).
+4. **Freeze structs or use explicit SQL in v2+ steps.** Do not rely on live
+   mutable structs in `internal/model/` for historical v2+ schema changes; if a
+   field is later renamed or removed, replaying old steps on a fresh DB will
+   drift.
+5. **Keep `Up` transaction-safe and dialect-safe.** `migrate.Run` wraps pending
+   steps in one transaction, and `migrations_test.go` runs on SQLite `:memory:`
+   while production runs on Postgres. Prefer `db.Migrator()` or branch on
+   `db.Dialector.Name()`, and never run non-transactional Postgres DDL (such as
+   `CREATE INDEX CONCURRENTLY`) inside `migrate.Run`.
+6. **Update `internal/config/migrations_test.go` for every new step.** Assert
+   the updated step count/version and new schema objects on both a fresh DB and
+   an upgrade path where v1 was already applied.
 
 ### go-error
 
@@ -308,7 +381,7 @@ Rules:
 
 - `go-util-gen new ...` scaffolds a project; flags must precede NAME. Optional
   features: `--with-files`, `--with-notify`, `--with-pipes`, `--with-bots`, `--with-swagger`.
-- `./tools/gen` is pinned to `v0.1.55` and runs the generator without
+- `./tools/gen` is pinned to `v0.1.56` and runs the generator without
   a local go-util checkout.
 - `./tools/gen client` adds the client monorepo to a project started with
   `--no-client`.

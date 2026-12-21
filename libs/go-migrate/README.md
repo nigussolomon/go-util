@@ -47,6 +47,41 @@ err := migrate.Run(ctx, db, "go-bot", steps)
   generator releases. Destructive or data changes require a new version, never
   an edit to an existing step.
 
+## Consumer application layout & rules
+
+Keep `internal/config/migrations.go` as a thin registry (holding `Version: 1`
+baseline) and place each subsequent migration (`Version >= 2`) in its own file
+under `internal/migrations/`:
+
+```text
+internal/
+  config/
+    migrations.go          # v1 baseline + appends migrations.Steps()
+  migrations/
+    steps.go               # explicit ordered slice: func Steps() []migrate.Step
+    0002_add_orders.go     # one file per migration step
+    0003_add_status_idx.go
+```
+
+Strict rules for consumer migrations:
+
+1. **Explicit registration only:** Expose `func Steps() []migrate.Step` in
+   `steps.go`; never use `init()` auto-registration.
+2. **Immutable, release-independent fingerprints:** Use descriptive fingerprints
+   (e.g. `"2026-12-21-add-orders-v1"`) and never edit an applied step.
+3. **New generated modules require a v2+ step:** `baselineGeneratedModules(db)`
+   runs only in v1, so existing production databases need a new step calling
+   `migrate.Baseline(db, &model.<NewModel>{})`.
+4. **Freeze structs or use explicit SQL in v2+ steps:** Avoid referencing live
+   mutable structs in `internal/model/` so historical steps remain reproducible.
+5. **Transaction-safe and dialect-safe `Up`:** `Run` executes pending steps in
+   one transaction. Prefer `db.Migrator()` or branch on `db.Dialector.Name()`,
+   and avoid non-transactional Postgres DDL (`CREATE INDEX CONCURRENTLY`) inside
+   `Run`.
+6. **Test both fresh DBs and upgrade paths:** Update `migrations_test.go` to
+   verify both clean initialization and upgrading from an already-applied prior
+   version.
+
 Install with:
 
 ```bash

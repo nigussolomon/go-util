@@ -18,6 +18,24 @@ Read `skill.md` in this directory for the full contract.
 - Regenerate, don't hand-edit: `go.sum` and `docs/docs.go` are tool output.
 - Development may use additive GORM `AutoMigrate`; production uses namespaced
   versioned migrations through `libs/go-migrate`.
+- **Strict consumer migration rules:**
+  - Keep `internal/config/migrations.go` as a thin registry (holding `Version: 1`
+    baseline) and put each v2+ migration in its own file under
+    `internal/migrations/` (e.g. `0002_<name>.go`), registered explicitly in
+    `internal/migrations/steps.go` (`func Steps() []migrate.Step`) — never use
+    `init()` auto-registration.
+  - Never edit a released migration step or change its `Fingerprint` (never tie
+    fingerprints to library/generator release versions). Always add a new
+    `Version` with a descriptive, stable fingerprint.
+  - When adding a new module with `./tools/gen module`, also add a new v2+
+    migration step calling `migrate.Baseline(db, &model.<NewModel>{})` so
+    existing production databases (which already applied v1) create the table.
+  - Keep `Up` transaction-safe and dialect-safe (SQLite in tests, Postgres in
+    prod): avoid non-transactional DDL like `CREATE INDEX CONCURRENTLY` inside
+    `migrate.Run`, and freeze local structs or use explicit SQL in v2+ steps
+    instead of referencing mutable live models.
+  - Update `internal/config/migrations_test.go` for every new step, testing both
+    fresh databases and upgrading from an already-applied prior version.
 - Standalone generation creates `.gitignore` and an initial commit; use `--no-git` to skip.
 - Client is Bun-only: apps consume `@workspace/api`, `@workspace/auth`, `@workspace/ui`, and `@workspace/schemas`.
 - No direct `fetch` in apps; all integrations are RTK Query slices in `packages/api`.

@@ -13,7 +13,7 @@ You don't need to know the internals of `go-util` to get started. Pick a preset,
 Run directly with `go run` (no global install needed):
 
 ```bash
-go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.55 new \
+go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.56 new \
   --preset full \
   --module github.com/your-org/my-app \
   --title "My App" \
@@ -23,7 +23,7 @@ go run github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.55 new \
 Or install the CLI once:
 
 ```bash
-go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.55
+go install github.com/nigussolomon/go-util/cmd/go-util-gen@v0.1.56
 go-util-gen new --preset full --module github.com/your-org/my-app my-app
 ```
 
@@ -132,7 +132,7 @@ Individual `--with-*` flags always override the preset, so you can do e.g. `--pr
 | `--no-git` | `false` | Skip `git init` and the initial commit |
 | `--manifest` | `""` | Regenerate from an existing `go-util-gen.yaml` |
 | `--libs-version` | `v0.1.22` | Version pinned for `go-util` libraries in `go.mod` |
-| `--gen-version` | `v0.1.55` | Generator version pinned in `./tools/gen` |
+| `--gen-version` | `v0.1.56` | Generator version pinned in `./tools/gen` |
 | `--local-libs-dir` | `""` | Emit local `replace` directives pointing to a local `go-util/libs` checkout |
 
 ### Common Recipes
@@ -243,10 +243,38 @@ Every generated project includes `internal/config/migrations.go` and calls libra
 - Production is versioned-migration-only: AutoMigrate is not called outside
   development.
 - Destructive changes and data backfills must be added as new versioned steps;
-  never edit an applied step.
+  never edit an applied step or change its `Fingerprint` on library/generator
+  releases.
 
 Library migrations and app migrations are namespaced independently, so library
 and application version numbers cannot collide.
+
+### Adding consumer migrations (`Version >= 2`)
+
+Keep `internal/config/migrations.go` as a thin manifest (retaining `Version: 1`
+baseline so it can call package-private `baselineGeneratedModules(db)`) and put
+each new migration in its own file under `internal/migrations/`:
+
+```text
+internal/
+  config/
+    migrations.go          # v1 baseline + appends migrations.Steps()
+  migrations/
+    steps.go               # explicit ordered slice: func Steps() []migrate.Step
+    0002_add_orders.go     # one file per migration step
+```
+
+- **No `init()` auto-registration:** list every step explicitly in `steps.go`.
+- **New generated modules need a v2+ step:** `./tools/gen module` updates
+  `baselineGeneratedModules(db)` for fresh installs only; add a new step
+  calling `migrate.Baseline(db, &model.<NewModel>{})` for existing production
+  databases.
+- **Freeze structs or use explicit SQL in v2+ steps** rather than referencing
+  mutable live structs in `internal/model/`.
+- **Keep `Up` transaction-safe and dialect-safe** (SQLite in tests, Postgres in
+  production; avoid `CREATE INDEX CONCURRENTLY` inside `migrate.Run`).
+- **Update `internal/config/migrations_test.go`** to verify both fresh DB runs
+  and upgrading from an already-applied prior version.
 
 ---
 
