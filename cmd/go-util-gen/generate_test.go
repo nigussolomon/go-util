@@ -1163,3 +1163,30 @@ func TestAdminSidebarBotsLinkFeatureFlag(t *testing.T) {
 		})
 	}
 }
+
+func TestGeneratedAppBaselineFingerprintIndependentOfLibsVersion(t *testing.T) {
+	for _, libsVersion := range []string{"v0.1.22", "v0.9.0"} {
+		t.Run(libsVersion, func(t *testing.T) {
+			p := fullProject()
+			p.LibsVersion = libsVersion
+			dir := t.TempDir()
+			if _, err := Generate(p, dir, false, false); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "internal/config/migrations.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			content := string(data)
+			if !strings.Contains(content, `Fingerprint:          "v0.1.21"`) {
+				t.Fatalf("migrations.go did not preserve v0.1.21 baseline fingerprint:\n%s", content)
+			}
+			if !strings.Contains(content, `AcceptedFingerprints: []string{"v0.1.19", "v0.1.20"}`) {
+				t.Fatalf("migrations.go missing v0.1.19/v0.1.20 accepted fingerprints:\n%s", content)
+			}
+			if strings.Contains(content, libsVersion) {
+				t.Fatalf("migrations.go coupled baseline fingerprint to LibsVersion %s:\n%s", libsVersion, content)
+			}
+		})
+	}
+}
