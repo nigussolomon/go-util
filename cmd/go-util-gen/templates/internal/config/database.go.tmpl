@@ -64,7 +64,8 @@ func OpenDB(cfg Config) (*gorm.DB, error) {
 // authority in production; AutoMigrate runs only in development as an additive
 // convenience. Library tables are owned by their libraries.
 func Migrate(cfg Config, db *gorm.DB) error {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
 	if isDev(cfg.AppEnv) {
 		if err := autoMigrateDev(cfg, db); err != nil {
 			return err

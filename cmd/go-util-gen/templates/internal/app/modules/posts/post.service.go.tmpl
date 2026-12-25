@@ -29,7 +29,7 @@ func NewService(db *gorm.DB, auditSvc *gocrud.AuditService, requireCreateIdempot
 			Field: "status", Initial: "draft",
 			Transitions: []gocrud.Transition{
 				{From: "draft", To: []string{"pending"}},
-				{From: "pending", To: []string{"approved", "rejected"}},
+				{From: "pending", To: []string{"approved", "rejected"}, Permission: "posts.approve"},
 				{From: "rejected", To: []string{"pending"}},
 			},
 		},

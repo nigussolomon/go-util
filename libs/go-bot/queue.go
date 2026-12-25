@@ -126,6 +126,7 @@ func (q *gormQueue) Claim(ctx context.Context, limit int, lease time.Duration, w
 			if err := tx.Model(&updateRecord{}).
 				Select("id").
 				Where("status = ? AND lease_until IS NOT NULL AND lease_until <= ?", statusProcessing, now).
+				Limit(256).
 				Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 				Pluck("id", &expiredIDs).Error; err != nil {
 				return err
