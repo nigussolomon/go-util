@@ -35,10 +35,12 @@ type Deps struct {
 }
 
 // requireOrPass applies a permission check when one was resolved; otherwise it
-// leaves the request to the group-level JWT middleware.
+// fails closed with 403 Forbidden.
 func requireOrPass(d Deps, permission string) gin.HandlerFunc {
 	if permission == "" {
-		return func(c *gin.Context) { c.Next() }
+		return func(c *gin.Context) {
+			c.AbortWithStatus(403)
+		}
 	}
 	return d.Auth.Require(permission)
 }

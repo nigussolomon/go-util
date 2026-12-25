@@ -66,6 +66,10 @@ func NewAuthService(
 		verification = &goauth.VerificationOptions{DeliverCode: deliverOTP}
 	}
 
+	var passwordReset *goauth.PasswordResetOptions
+	if cfg.PasswordResetEnabled {
+		passwordReset = &goauth.PasswordResetOptions{Enabled: true, DeliverToken: deliverReset}
+	}
 	var svc *goauth.Service
 	var err error
 	svc, err = goauth.New(goauth.Options{
@@ -100,7 +104,7 @@ func NewAuthService(
 		OAuth:              googleOptions(cfg),
 		Telegram:           telegramOptions(cfg, nil),
 		Onboarding:         &goauth.OnboardingOptions{DeliverCode: deliverOTP},
-		PasswordReset:      &goauth.PasswordResetOptions{Enabled: cfg.PasswordResetEnabled, DeliverToken: deliverReset},
+		PasswordReset:      passwordReset,
 		RateLimit:          rateLimit,
 		LoginAttempts:      loginAttempts,
 		APIKey:             &goauth.APIKeyOptions{},

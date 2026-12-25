@@ -60,11 +60,14 @@ func (e *Engine) RegisterRoutes(r *gin.RouterGroup, _ RouteOptions) {
 	grp.PUT("/:id/project", e.guard(p.Update), e.hAssignPipe)
 }
 
-// guard returns a middleware that enforces permission perm, or a pass-through when
-// no Authorizer is configured or perm is empty (public endpoint).
+// guard returns a middleware that enforces permission perm. When an Authorizer
+// is configured and perm is empty, it fails closed with 403.
 func (e *Engine) guard(perm string) gin.HandlerFunc {
-	if e.opts.Authorizer == nil || perm == "" {
+	if e.opts.Authorizer == nil {
 		return func(c *gin.Context) { c.Next() }
+	}
+	if perm == "" {
+		return func(c *gin.Context) { c.AbortWithStatus(http.StatusForbidden) }
 	}
 	return e.opts.Authorizer.Require(perm)
 }

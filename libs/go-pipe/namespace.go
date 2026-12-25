@@ -90,7 +90,7 @@ func (m *namespaceManager) For(ctx context.Context, pipeID string) (*namespace, 
 	if m.dialect == "sqlite" {
 		dsn := ":memory:"
 		if m.dir != "" {
-			if err := os.MkdirAll(m.dir, 0o755); err != nil {
+			if err := os.MkdirAll(m.dir, 0o700); err != nil {
 				return nil, err
 			}
 			dsn = filepath.Join(m.dir, "pipe_"+key+".db")
