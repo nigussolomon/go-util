@@ -11,10 +11,9 @@ func registerSwagger(router *gin.Engine, d Deps) {
 	if !d.Config.Debug && !d.Config.EnableSwagger {
 		return
 	}
-	// Keep the Authorize token across page refreshes in dev. Swagger UI writes
-	// it to browser localStorage; production (no Debug/dev AppEnv) opts out.
-	persist := d.Config.Debug ||
-		d.Config.AppEnv == "dev" || d.Config.AppEnv == "development"
+	// Keep the Authorize token across page refreshes in dev only. Swagger UI writes
+	// it to browser localStorage; non-dev environments always opt out.
+	persist := d.Config.AppEnv == "dev" || d.Config.AppEnv == "development"
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler,
 		ginSwagger.PersistAuthorization(persist)))
 }

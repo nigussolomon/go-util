@@ -34,7 +34,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 		return nil, nil, err
 	}
 
-	isDev := cfg.AppEnv == "dev" || cfg.AppEnv == "development" || cfg.Debug
+	isDev := cfg.AppEnv == "dev" || cfg.AppEnv == "development"
 	deliver := utilconfig.NewCodeCapturer(cfg.CodeCaptureFile, isDev)
 	var notifyRef *gonotify.Service
 	deliverViaNotifyOrCapture := func(kind, subject string, d goauth.OTPDelivery) error {

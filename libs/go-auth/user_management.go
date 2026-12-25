@@ -80,6 +80,14 @@ func (s *Service) sensitiveFields() map[string]bool {
 	if active, ok := s.resolveActiveField(); ok {
 		sensitive[active] = true
 	}
+	directKey := "permissions"
+	if s.opts.RBAC != nil && s.opts.RBAC.DirectPermissionsKey != "" {
+		directKey = s.opts.RBAC.DirectPermissionsKey
+	}
+	if resolved, ok := s.schema.resolve(directKey); ok {
+		sensitive[resolved] = true
+	}
+	sensitive["Permissions"] = true
 	return sensitive
 }
 
