@@ -83,23 +83,25 @@ func (d *dataExplorer) forPipe(ns *namespace) (*dataExplorer, error) {
 	return &dataExplorer{db: db, dialect: ns.dialect, maxRows: d.maxRows, ns: ns}, nil
 }
 
-// query runs a statement in a read-only transaction where supported, falling back
-// to a plain query for drivers that do not implement sql.TxOptions.ReadOnly.
+// query runs a statement in a read-only transaction with a bounded timeout.
+// It fails closed instead of falling back to a non-read-only query.
 func (d *dataExplorer) query(ctx context.Context, statement string, args ...any) (*sql.Rows, func(), error) {
-	tx, err := d.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err == nil {
-		rows, qerr := tx.QueryContext(ctx, statement, args...)
-		if qerr != nil {
-			_ = tx.Rollback()
-			return nil, func() {}, qerr
-		}
-		return rows, func() { _ = tx.Rollback() }, nil
-	}
-	rows, err := d.db.QueryContext(ctx, statement, args...)
+	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	tx, err := d.db.BeginTx(qctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
+		cancel()
 		return nil, func() {}, err
 	}
-	return rows, func() {}, nil
+	rows, qerr := tx.QueryContext(qctx, statement, args...)
+	if qerr != nil {
+		_ = tx.Rollback()
+		cancel()
+		return nil, func() {}, qerr
+	}
+	return rows, func() {
+		_ = tx.Rollback()
+		cancel()
+	}, nil
 }
 
 func quoteIdent(name string) string {

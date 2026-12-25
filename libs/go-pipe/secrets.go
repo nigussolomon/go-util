@@ -20,9 +20,11 @@ type Secrets interface {
 //   - bare NAME      -> environment variable NAME
 func NewSecrets() Secrets { return envFileSecrets{} }
 
-type envFileSecrets struct{}
+type envFileSecrets struct {
+	AllowFileRefs bool
+}
 
-func (envFileSecrets) Get(_ context.Context, ref string) ([]byte, error) {
+func (e envFileSecrets) Get(_ context.Context, ref string) ([]byte, error) {
 	if v, ok := strings.CutPrefix(ref, "secret:"); ok {
 		name := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(v), "-", "_"))
 		val := os.Getenv(name)
@@ -32,6 +34,9 @@ func (envFileSecrets) Get(_ context.Context, ref string) ([]byte, error) {
 		return []byte(val), nil
 	}
 	if v, ok := strings.CutPrefix(ref, "file:"); ok {
+		if !e.AllowFileRefs {
+			return nil, fmt.Errorf("secret %q: file: references are disabled by default", ref)
+		}
 		data, err := os.ReadFile(strings.TrimSpace(v))
 		if err != nil {
 			return nil, fmt.Errorf("secret %q: %w", ref, err)

@@ -50,7 +50,8 @@ func newSecretStore(db *gorm.DB, kek []byte) (*secretStore, error) {
 }
 
 func (s *secretStore) Set(pipeID, key string, plaintext []byte) error {
-	encoded, err := sealSecret(s.aead, plaintext)
+	aad := []byte(pipeID + "\x00" + key)
+	encoded, err := sealSecret(s.aead, plaintext, aad)
 	if err != nil {
 		return err
 	}
@@ -67,7 +68,8 @@ func (s *secretStore) Get(pipeID, key string) ([]byte, error) {
 	if err := s.db.Where("pipe_id = ? AND key = ?", pipeID, key).First(&row).Error; err != nil {
 		return nil, err
 	}
-	return openSecret(s.aead, string(row.Value))
+	aad := []byte(pipeID + "\x00" + key)
+	return openSecret(s.aead, string(row.Value), aad)
 }
 
 func (s *secretStore) Delete(pipeID, key string) error {
@@ -81,15 +83,15 @@ func (s *secretStore) List(pipeID string) ([]string, error) {
 	return keys, err
 }
 
-func sealSecret(gcm cipher.AEAD, plaintext []byte) (string, error) {
+func sealSecret(gcm cipher.AEAD, plaintext, aad []byte) (string, error) {
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plaintext, nil)), nil
+	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plaintext, aad)), nil
 }
 
-func openSecret(gcm cipher.AEAD, encoded string) ([]byte, error) {
+func openSecret(gcm cipher.AEAD, encoded string, aad []byte) ([]byte, error) {
 	sealed, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return nil, err
@@ -97,7 +99,7 @@ func openSecret(gcm cipher.AEAD, encoded string) ([]byte, error) {
 	if len(sealed) < gcm.NonceSize() {
 		return nil, errSecretCiphertextShort
 	}
-	return gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
+	return gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], aad)
 }
 
 // encryptSecret / decryptSecret mirror the landing sink's AES-GCM scheme: base64
@@ -111,7 +113,7 @@ func encryptSecret(key, plaintext []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return sealSecret(gcm, plaintext)
+	return sealSecret(gcm, plaintext, nil)
 }
 
 func decryptSecret(key []byte, encoded string) ([]byte, error) {
@@ -123,5 +125,5 @@ func decryptSecret(key []byte, encoded string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openSecret(gcm, encoded)
+	return openSecret(gcm, encoded, nil)
 }
