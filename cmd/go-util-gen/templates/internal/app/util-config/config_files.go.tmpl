@@ -23,7 +23,7 @@ func NewFileService(cfg config.Config, db *gorm.DB, authService *goauth.Service)
 			ForcePathStyle:  cfg.S3Endpoint != "",
 		},
 		Upload: &gofile.UploadOptions{
-			AllowedMimeTypes:  []string{"image/*", "application/pdf"},
+			AllowedMimeTypes:  []string{"image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"},
 			PendingTTL:        cfg.FilePendingTTL,
 			MaxPendingPerUser: cfg.FileMaxPendingPerUser,
 			MaxUserBytes:      cfg.FileMaxUserBytes,

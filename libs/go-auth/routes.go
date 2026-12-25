@@ -115,9 +115,13 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	}
 
 	if enabled(s, "roles") {
-		group := rg.Group("/roles", admin("admin.access")...)
+		userPerm := "admin.access"
+		if s.opts.UserManagement != nil && s.opts.UserManagement.Permission != "" {
+			userPerm = s.opts.UserManagement.Permission
+		}
+		rg.GET("/roles", jwt, s.requireAnyPermission(s.superAdminPermission(), userPerm), s.handleListRoles)
+		group := rg.Group("/roles", admin(s.superAdminPermission())...)
 		group.POST("", s.handleCreateRole)
-		group.GET("", s.handleListRoles)
 		group.POST("/:roleId/permissions", s.handleAssignRolePermissions)
 		group.DELETE("/:roleId/permissions", s.handleRemoveRolePermissions)
 	}
@@ -636,8 +640,13 @@ func (s *Service) handleListRoles(c *gin.Context) {
 		abortError(c, err)
 		return
 	}
+	actor := CurrentUser(c)
+	isSuper := actor != nil && hasPermission(actor, s.superAdminPermission())
 	filtered := make([]Role, 0, len(roles))
 	for _, role := range roles {
+		if !isSuper && NormalizeRoleType(role.Type) != RoleTypeUser {
+			continue
+		}
 		if q := strings.TrimSpace(c.Query("q")); q != "" &&
 			!strings.Contains(strings.ToLower(role.Name), strings.ToLower(q)) {
 			continue
@@ -865,14 +874,48 @@ func (s *Service) handleDeactivateUser(c *gin.Context) {
 // @Success      200 {object} map[string]any "Role assigned"
 // @Failure      403 {object} goerror.AppError "Missing required permission"
 // @Router       /auth/users/{userId}/roles/{roleId} [post]
+func (s *Service) canMutateUserRole(c *gin.Context, targetUserID, roleID string) error {
+	actor := CurrentUser(c)
+	if actor == nil {
+		return goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil)
+	}
+	if hasPermission(actor, s.superAdminPermission()) {
+		return nil
+	}
+	if fmt.Sprint(actor.ID) == fmt.Sprint(targetUserID) {
+		return goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil)
+	}
+	privilegedRole, err := s.roleIsPrivileged(roleID)
+	if err != nil {
+		return goerror.Keyed(http.StatusBadRequest, goerror.AuthPermissionDenied, nil)
+	}
+	if privilegedRole {
+		return goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil)
+	}
+	targetSuper, err := s.userIsSuperAdmin(targetUserID)
+	if err != nil {
+		return err
+	}
+	if targetSuper {
+		return goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil)
+	}
+	return nil
+}
+
 func (s *Service) handleAssignUserRole(c *gin.Context) {
-	if err := s.AssignRoleToUser(c.Param("userId"), c.Param("roleId")); err != nil {
-		s.emitManagementAudit(c, "user.role.assign", "user", c.Param("userId"), false, nil)
+	userID, roleID := c.Param("userId"), c.Param("roleId")
+	if err := s.canMutateUserRole(c, userID, roleID); err != nil {
+		s.emitManagementAudit(c, "user.role.assign", "user", userID, false, nil)
 		abortError(c, err)
 		return
 	}
-	s.emitManagementAudit(c, "user.role.assign", "user", c.Param("userId"), true,
-		map[string]any{"roleId": c.Param("roleId")})
+	if err := s.AssignRoleToUser(userID, roleID); err != nil {
+		s.emitManagementAudit(c, "user.role.assign", "user", userID, false, nil)
+		abortError(c, err)
+		return
+	}
+	s.emitManagementAudit(c, "user.role.assign", "user", userID, true,
+		map[string]any{"roleId": roleID})
 	respond(c, http.StatusOK, "Role assigned successfully", nil)
 }
 
@@ -887,13 +930,19 @@ func (s *Service) handleAssignUserRole(c *gin.Context) {
 // @Failure      403 {object} goerror.AppError "Missing required permission"
 // @Router       /auth/users/{userId}/roles/{roleId} [delete]
 func (s *Service) handleRemoveUserRole(c *gin.Context) {
-	if err := s.RemoveRoleFromUser(c.Param("userId"), c.Param("roleId")); err != nil {
-		s.emitManagementAudit(c, "user.role.remove", "user", c.Param("userId"), false, nil)
+	userID, roleID := c.Param("userId"), c.Param("roleId")
+	if err := s.canMutateUserRole(c, userID, roleID); err != nil {
+		s.emitManagementAudit(c, "user.role.remove", "user", userID, false, nil)
 		abortError(c, err)
 		return
 	}
-	s.emitManagementAudit(c, "user.role.remove", "user", c.Param("userId"), true,
-		map[string]any{"roleId": c.Param("roleId")})
+	if err := s.RemoveRoleFromUser(userID, roleID); err != nil {
+		s.emitManagementAudit(c, "user.role.remove", "user", userID, false, nil)
+		abortError(c, err)
+		return
+	}
+	s.emitManagementAudit(c, "user.role.remove", "user", userID, true,
+		map[string]any{"roleId": roleID})
 	respond(c, http.StatusOK, "Role removed successfully", nil)
 }
 

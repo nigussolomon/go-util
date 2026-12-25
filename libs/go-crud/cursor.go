@@ -183,6 +183,10 @@ func (s *Service[E, C, U]) FindAllWithCursor(c *gin.Context, query ListQuery) (C
 	if err != nil {
 		return CursorResult[E]{}, err
 	}
+	db, err = s.scopeToOwner(db, s.currentUser(c))
+	if err != nil {
+		return CursorResult[E]{}, err
+	}
 	if query.Cursor != "" {
 		payload, err := DecodeCursor(query.Cursor)
 		if err != nil {
@@ -213,6 +217,10 @@ func (s *Service[E, C, U]) FindAllWithCursor(c *gin.Context, query ListQuery) (C
 			return CursorResult[E]{}, err
 		}
 		countQuery, err = s.applyVisibleStatuses(countQuery)
+		if err != nil {
+			return CursorResult[E]{}, err
+		}
+		countQuery, err = s.scopeToOwner(countQuery, s.currentUser(c))
 		if err != nil {
 			return CursorResult[E]{}, err
 		}

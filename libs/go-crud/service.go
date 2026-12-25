@@ -165,6 +165,10 @@ func (s *Service[E, C, U]) FindAll(c *gin.Context, query ListQuery) (ListResult[
 	if err != nil {
 		return ListResult[E]{}, err
 	}
+	countQuery, err = s.scopeToOwner(countQuery, s.currentUser(c))
+	if err != nil {
+		return ListResult[E]{}, err
+	}
 	var total int64
 	// Offset pagination includes totals by default (per the go-crud spec); cursor
 	// pagination (FindAllWithCursor) keeps total opt-in via ?includeTotal=true.
@@ -180,6 +184,10 @@ func (s *Service[E, C, U]) FindAll(c *gin.Context, query ListQuery) (ListResult[
 		return ListResult[E]{}, err
 	}
 	listQuery, err = s.applyVisibleStatuses(listQuery)
+	if err != nil {
+		return ListResult[E]{}, err
+	}
+	listQuery, err = s.scopeToOwner(listQuery, s.currentUser(c))
 	if err != nil {
 		return ListResult[E]{}, err
 	}
@@ -512,25 +520,34 @@ func (s *Service[E, C, U]) Update(c *gin.Context, id any, payload U, raw ...json
 		if err := s.runHook(s.opts.Hooks.BeforeUpdate, hookContext, tx); err != nil {
 			return err
 		}
-		if err := s.validateStatusUpdate(statusBefore, payloadMap, s.currentUser(c)); err != nil {
-			return err
-		}
 		if err := json.Unmarshal(filteredBytes, &entity); err != nil {
 			return err
+		}
+		// Validate status transition on the actual decoded struct field rather
+		// than raw JSON keys, preventing mixed-case key bypasses (e.g. "sTatus").
+		if field := s.statusFieldName(); field != "" {
+			if incoming := statusOf(entity, field); incoming != "" && incoming != statusBefore {
+				if err := s.checkTransition(statusBefore, incoming, s.currentUser(c)); err != nil {
+					return err
+				}
+			}
 		}
 		// Restore the primary key captured before the unmarshal (see above).
 		if err := setFieldValue(ownershipField(&entity, s.pkGoName), pkBefore); err != nil {
 			return err
 		}
-		// Restore ownership for non-bypass users to prevent ownership transfer.
-		if s.opts.UserOwnershipField != "" && ownerField.IsValid() && ownerBefore != nil && !s.isOwnershipBypass(s.currentUser(c)) {
-			_ = setFieldValue(ownerField, ownerBefore)
-		}
-		if err := s.resolveRelations(requestContext(c), &entity, payloadMap); err != nil {
+		var filteredMap map[string]any
+		_ = json.Unmarshal(filteredBytes, &filteredMap)
+		if err := s.resolveRelations(requestContext(c), &entity, filteredMap); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return goerror.Keyed(http.StatusNotFound, goerror.CRUDEntityNotFound, nil)
 			}
 			return err
+		}
+		// Restore ownership AFTER resolveRelations for non-bypass users so
+		// relation resolution cannot overwrite the owner foreign key.
+		if s.opts.UserOwnershipField != "" && ownerField.IsValid() && ownerBefore != nil && !s.isOwnershipBypass(s.currentUser(c)) {
+			_ = setFieldValue(ownerField, ownerBefore)
 		}
 		if err := tx.Save(&entity).Error; err != nil {
 			return err

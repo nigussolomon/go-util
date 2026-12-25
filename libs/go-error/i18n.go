@@ -74,6 +74,7 @@ var defaultMessages = map[string]map[string]string{
 		string(FileInvalidSort):                  "The sort field is invalid",
 		string(FileTooLarge):                     "The file is too large",
 		string(FileUploadNotConfirmed):           "The upload was not confirmed",
+		string(FileChecksumMismatch):             "The uploaded file checksum does not match",
 		string(FileOwnershipForbidden):           "You do not have access to this file",
 		string(NotifyDeviceTokenInvalid):         "The device token was not found or is not owned by you",
 		string(NotifySocketDisabled):             "The notification stream is disabled",

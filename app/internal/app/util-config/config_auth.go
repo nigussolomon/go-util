@@ -19,6 +19,10 @@ import (
 // AuthPermissionRegistry declares the resource/permission catalog for the demo.
 func AuthPermissionRegistry() *goauth.PermissionRegistry {
 	return &goauth.PermissionRegistry{Resources: []goauth.PermissionResource{
+		{Resource: "admin", Permissions: []string{"access", "impersonate"}},
+		{Resource: "users", Permissions: []string{"manage"}},
+		{Resource: "profile", Permissions: []string{"edit"}},
+		{Resource: "onboarding", Permissions: []string{"start", "complete"}},
 		{Resource: "posts", Permissions: []string{"read", "create", "update", "delete", "audit", "changeStatus", "submit", "approve", "reject"}},
 		{Resource: "files", Permissions: []string{"create", "read", "delete"}},
 		{Resource: "notify", Permissions: []string{"devices", "push", "email", "history", "mine"}},

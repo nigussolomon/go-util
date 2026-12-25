@@ -78,12 +78,59 @@ func (s *Service) loadUserRoleLinks(db *gorm.DB, userID any) ([]UserRole, error)
 	return links, nil
 }
 
+func (s *Service) superAdminPermission() string {
+	if s.opts.RBAC != nil && s.opts.RBAC.SuperAdminPermission != "" {
+		return s.opts.RBAC.SuperAdminPermission
+	}
+	return "admin.access"
+}
+
+func (s *Service) roleIsPrivileged(roleID any) (bool, error) {
+	var role Role
+	if err := s.db.First(&role, roleID).Error; err != nil {
+		return false, err
+	}
+	if NormalizeRoleType(role.Type) == RoleTypeSystem {
+		return true, nil
+	}
+	super := s.superAdminPermission()
+	for _, p := range role.Permissions {
+		if p == super {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Service) userIsSuperAdmin(userID any) (bool, error) {
+	links, err := s.loadUserRoleLinks(s.db, userID)
+	if err != nil {
+		return false, err
+	}
+	super := s.superAdminPermission()
+	for _, link := range links {
+		if link.Role == nil {
+			continue
+		}
+		if NormalizeRoleType(link.Role.Type) == RoleTypeSystem {
+			return true, nil
+		}
+		for _, p := range link.Role.Permissions {
+			if p == super {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (s *Service) CreateRole(name string, permissions []string) (*Role, error) {
-	// Backwards compatibility: a role created with admin.access is an
+	// Backwards compatibility: a role created with the super-admin permission is an
 	// administrative role unless a type is supplied explicitly.
 	roleType := RoleTypeUser
+	super := s.superAdminPermission()
 	for _, permission := range permissions {
-		if permission == "admin.access" {
+		if permission == super {
 			roleType = RoleTypeSystem
 			break
 		}
@@ -100,9 +147,10 @@ func (s *Service) CreateRoleWithType(name string, permissions []string, roleType
 		return nil, goerror.Keyed(http.StatusConflict, goerror.AuthRoleAlreadyExists, nil)
 	}
 	kind := NormalizeRoleType(roleType)
+	super := s.superAdminPermission()
 	scoped := make([]string, 0, len(permissions))
 	for _, permission := range permissions {
-		if permission == "admin.access" && kind != RoleTypeSystem {
+		if permission == super && kind != RoleTypeSystem {
 			continue
 		}
 		scoped = append(scoped, permission)
@@ -157,9 +205,10 @@ func (s *Service) AssignPermissionsToRole(roleID any, permissions []string) erro
 		return err
 	}
 	merged := append([]string{}, role.Permissions...)
+	super := s.superAdminPermission()
 	canAdmin := NormalizeRoleType(role.Type) == RoleTypeSystem
 	for _, permission := range permissions {
-		if permission == "admin.access" && !canAdmin {
+		if permission == super && !canAdmin {
 			continue
 		}
 		found := false

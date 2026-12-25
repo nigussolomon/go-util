@@ -38,8 +38,10 @@ jobs:
           - ./libs/go-error
           - ./libs/go-audit
           - ./libs/go-auth
+          - ./libs/go-bot
           - ./libs/go-crud
           - ./libs/go-file
+          - ./libs/go-migrate
           - ./libs/go-notify
           - ./libs/go-pipe
           - ./app

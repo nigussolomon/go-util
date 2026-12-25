@@ -26,7 +26,10 @@ func (s *Service) RegisterRoutes(rg *gin.RouterGroup) {
 	}
 	authorize := func(permission string) gin.HandlerFunc {
 		if s.opts.Authorizer == nil || permission == "" {
-			return func(c *gin.Context) { c.Next() }
+			return func(c *gin.Context) {
+				c.Error(goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil))
+				c.Abort()
+			}
 		}
 		return s.opts.Authorizer.Require(permission)
 	}

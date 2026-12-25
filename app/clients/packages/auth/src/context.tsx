@@ -76,9 +76,14 @@ export function AuthProvider({
     isFetching: meFetching,
     isError: meError,
     refetch,
-  } = useGetMeQuery()
-  const { data: perms } = useGetPermissionsQuery(undefined, {
+  } = useGetMeQuery(undefined, {
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
+  const { data: perms, refetch: refetchPerms } = useGetPermissionsQuery(undefined, {
     skip: status !== "in",
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
   })
   const { data: impersonationData, refetch: refetchImpersonation } =
     useGetImpersonationStatusQuery(undefined, {
@@ -166,6 +171,7 @@ export function AuthProvider({
       const result = await refetch()
       if (result.data?.data) {
         setStatus("in")
+        void refetchPerms()
         return true
       }
       setStatus("out")
@@ -175,19 +181,27 @@ export function AuthProvider({
       // ordering); let that fetch settle the status instead.
       return true
     }
-  }, [refetch])
+  }, [refetch, refetchPerms])
 
   useEffect(() => {
     setAuthFailureHandler(() => {
       markSessionInvalid()
+      dispatch(api.util.resetApiState())
       setStatus("out")
     })
     return () => setAuthFailureHandler(null)
-  }, [])
+  }, [dispatch])
 
   const permissions = useMemo(() => extractPermissions(perms), [perms])
   const hasPermission = useCallback(
-    (permission: string) => status === "in" && (permissions.includes(permission) || permissions.includes("admin.access")),
+    (permission: string) => {
+      if (status !== "in") return false
+      if (permissions.includes(permission)) return true
+      // Strict least-privilege: admin.impersonate is never implicitly granted
+      // by admin.access (matches go-auth backend enforcement).
+      if (permission === "admin.impersonate") return false
+      return permissions.includes("admin.access")
+    },
     [permissions, status],
   )
 

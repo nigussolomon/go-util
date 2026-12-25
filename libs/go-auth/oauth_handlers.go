@@ -82,11 +82,6 @@ func (s *Service) handleGoogleStart(c *gin.Context) {
 		return
 	}
 	s.setOAuthStateCookie(c, state)
-	if telegramLinkToken := c.Query("telegramLinkToken"); telegramLinkToken != "" {
-		if _, err := s.verifyTelegramLinkToken(telegramLinkToken); err == nil {
-			s.setTelegramLinkCookie(c, telegramLinkToken)
-		}
-	}
 	c.Redirect(http.StatusFound, s.googleAuthURL(state))
 }
 
@@ -137,15 +132,6 @@ func (s *Service) handleGoogleCallback(c *gin.Context) {
 	if err := s.persistOAuthUser(user, isNew, info); err != nil {
 		c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=link_failed"))
 		return
-	}
-	if telegramLinkToken, err := c.Cookie(oauthTelegramCookie); err == nil && telegramLinkToken != "" {
-		if identity, err := s.verifyTelegramLinkToken(telegramLinkToken); err == nil {
-			if err := s.LinkTelegramUser(c.Request.Context(), fmt.Sprint(s.schema.primaryKey(user)), identity); err != nil {
-				c.Redirect(http.StatusFound, s.oauthClientURL(c, "oauth=link_failed"))
-				return
-			}
-		}
-		s.clearTelegramLinkCookie(c)
 	}
 	s.setAuditUser(c, user)
 	if s.mfaEnabled(user) {

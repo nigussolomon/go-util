@@ -1,0 +1,3 @@
+# Collapse generated demo output in GitHub PR diffs so reviewers focus on
+# cmd/go-util-gen/templates/ and libs/ first.
+app/** linguist-generated=true

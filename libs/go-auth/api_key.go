@@ -100,18 +100,14 @@ func (s *Service) validateAPIKey(c *gin.Context, raw string) (*AuthUser, error) 
 	if err := s.dbWithContext(c).Where("api_key_id = ?", key.ID).Preload("Role").Find(&links).Error; err != nil {
 		return nil, errInvalidToken
 	}
-	// Least privilege: when an API key has assigned roles, derive permissions
-	// exclusively from those roles rather than inheriting the creator's full
-	// permission set. Only fall back to the creator's permissions when no roles
-	// were scoped onto the key.
-	if len(links) > 0 {
-		for _, link := range links {
-			if link.Role != nil {
-				authUser.Permissions = appendUnique(authUser.Permissions, link.Role.Permissions...)
-			}
+	// Least privilege (fail closed): API keys derive permissions exclusively from
+	// their assigned API roles. A key with zero roles has zero permissions and
+	// never inherits its creator's permissions.
+	authUser.Permissions = []string{}
+	for _, link := range links {
+		if link.Role != nil {
+			authUser.Permissions = appendUnique(authUser.Permissions, link.Role.Permissions...)
 		}
-	} else {
-		authUser.Permissions = s.ResolvePermissions(authUser)
 	}
 	return authUser, nil
 }
@@ -127,7 +123,7 @@ func (s *Service) CreateAPIKey(c *gin.Context) (*APIKeyWithRaw, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dto.Name == "" {
+	if dto.Name == "" || len(dto.RoleIDs) == 0 {
 		return nil, goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 	}
 

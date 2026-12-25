@@ -292,7 +292,11 @@ func TestAPIKeyAuthentication(t *testing.T) {
 		options.APIKey = &APIKeyOptions{}
 	})
 	registerTestUser(t, service)
-	context := bodyContext(http.MethodPost, "/auth/api-keys", `{"name":"ci"}`)
+	apiRole, err := service.CreateRoleWithType("api-ci", []string{"posts.read"}, string(RoleTypeAPI), "CI role")
+	if err != nil {
+		t.Fatal(err)
+	}
+	context := bodyContext(http.MethodPost, "/auth/api-keys", fmt.Sprintf(`{"name":"ci","roleIds":[%d]}`, apiRole.ID))
 	SetCurrentUser(context, &AuthUser{ID: "1", Permissions: []string{"admin.access"}})
 	key, err := service.CreateAPIKey(context)
 	if err != nil {
@@ -342,13 +346,17 @@ func TestAPIKeyAuthenticationHashedLookup(t *testing.T) {
 	registerWith("user1@example.com")
 	registerWith("user2@example.com")
 
-	c1 := bodyContext(http.MethodPost, "/auth/api-keys", `{"name":"k1"}`)
+	apiRole, err := service.CreateRoleWithType("api-lookup", []string{"posts.read"}, string(RoleTypeAPI), "Lookup role")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1 := bodyContext(http.MethodPost, "/auth/api-keys", fmt.Sprintf(`{"name":"k1","roleIds":[%d]}`, apiRole.ID))
 	SetCurrentUser(c1, &AuthUser{ID: "1", Permissions: []string{"admin.access"}})
 	k1, err := service.CreateAPIKey(c1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c2 := bodyContext(http.MethodPost, "/auth/api-keys", `{"name":"k2"}`)
+	c2 := bodyContext(http.MethodPost, "/auth/api-keys", fmt.Sprintf(`{"name":"k2","roleIds":[%d]}`, apiRole.ID))
 	SetCurrentUser(c2, &AuthUser{ID: "2", Permissions: []string{"admin.access"}})
 	k2, err := service.CreateAPIKey(c2)
 	if err != nil {

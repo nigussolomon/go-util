@@ -62,8 +62,8 @@ security-check:
 		fi; \
 	done
 
-# Local gate: mirrors CI (formatting, vet, tests, build).
-check: fmt-check vet test build security-check
+# Local gate: mirrors CI (formatting, vet, tests, build, security, template drift).
+check: fmt-check vet test build security-check gen-check
 
 db-up:
 	docker compose -f db/docker-compose.yml up -d

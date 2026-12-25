@@ -230,7 +230,7 @@ export const adminEndpoints = api.injectEndpoints({
         method: "POST",
         body: { permissions },
       }),
-      invalidatesTags: ["Role", "Permission", "Audit"],
+      invalidatesTags: ["Role", "Permission", "Auth", "Audit"],
     }),
     removeRolePermission: builder.mutation<
       unknown,
@@ -241,7 +241,7 @@ export const adminEndpoints = api.injectEndpoints({
         method: "DELETE",
         body: { permissions: [permission] },
       }),
-      invalidatesTags: ["Role", "Permission", "Audit"],
+      invalidatesTags: ["Role", "Permission", "Auth", "Audit"],
     }),
     getAuditFilters: builder.query<AuditFiltersResponse, void>({
       query: () => "/auditlogs/filters",
@@ -270,7 +270,7 @@ export const adminEndpoints = api.injectEndpoints({
         url: `/auth/users/${userId}/roles/${roleId}`,
         method: "POST",
       }),
-      invalidatesTags: ["User", "Audit"],
+      invalidatesTags: ["User", "Auth", "Audit"],
     }),
     removeUserRole: builder.mutation<
       unknown,
@@ -280,7 +280,7 @@ export const adminEndpoints = api.injectEndpoints({
         url: `/auth/users/${userId}/roles/${roleId}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["User", "Audit"],
+      invalidatesTags: ["User", "Auth", "Audit"],
     }),
     createUser: builder.mutation<unknown, Record<string, unknown>>({
       query: (body) => ({ url: "/auth/users", method: "POST", body }),

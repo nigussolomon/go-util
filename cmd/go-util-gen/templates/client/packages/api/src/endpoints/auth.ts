@@ -120,11 +120,11 @@ export const authEndpoints = api.injectEndpoints({
     }),
     getMe: builder.query<MeResponse, void>({
       query: () => "/auth/me",
-      providesTags: ["User"],
+      providesTags: ["Auth"],
     }),
     getPermissions: builder.query<PermissionsResponse, void>({
       query: () => "/auth/me/permissions",
-      providesTags: ["User"],
+      providesTags: ["Auth"],
     }),
   }),
 })

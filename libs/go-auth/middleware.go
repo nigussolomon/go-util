@@ -1,12 +1,25 @@
 package goauth
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	goerror "github.com/nigussolomon/go-util/libs/go-error"
 )
+
+const permissionsHashHeader = "X-Permissions-Hash"
+
+func setPermissionsHashHeader(c *gin.Context, perms []string) {
+	sorted := make([]string, len(perms))
+	copy(sorted, perms)
+	sort.Strings(sorted)
+	sum := sha256.Sum256([]byte(strings.Join(sorted, "\x00")))
+	c.Header(permissionsHashHeader, hex.EncodeToString(sum[:8]))
+}
 
 // AuthUser is the sanitized authenticated principal placed on gin.Context.
 // The raw user row is kept in Raw but is never serialized.
@@ -93,13 +106,19 @@ func (s *Service) JWTMiddleware() gin.HandlerFunc {
 			SessionID:  claims.Sid,
 			Raw:        user,
 		}
-		links, _ := s.loadUserRoleLinks(s.dbWithContext(c), authUser.ID)
+		links, err := s.loadUserRoleLinks(s.dbWithContext(c), authUser.ID)
+		if err != nil {
+			c.Error(goerror.Keyed(http.StatusServiceUnavailable, goerror.InternalError, nil))
+			c.Abort()
+			return
+		}
 		if !s.portalAllowedWithLinks(c, links) {
 			c.Error(goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil))
 			c.Abort()
 			return
 		}
 		authUser.Permissions = s.resolvePermissionsWithLinks(authUser, links)
+		setPermissionsHashHeader(c, authUser.Permissions)
 		SetCurrentUser(c, authUser)
 		c.Next()
 	}
@@ -187,6 +206,35 @@ func (s *Service) PermissionsMiddleware(perms ...string) gin.HandlerFunc {
 		if hasAll(perms, user.Permissions, s.requireAllPermissions()) {
 			c.Next()
 			return
+		}
+		c.Error(goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil))
+		c.Abort()
+	}
+}
+
+// requireAnyPermission allows access when the authenticated user holds at least
+// one of the supplied permissions (or the super-admin permission).
+func (s *Service) requireAnyPermission(perms ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := CurrentUser(c)
+		if user == nil {
+			c.Error(goerror.Keyed(http.StatusUnauthorized, goerror.AuthUnauthorized, nil))
+			c.Abort()
+			return
+		}
+		if !s.allowImpersonated(c, user) {
+			return
+		}
+		super := s.superAdminPermission()
+		if super != "" && hasPermission(user, super) {
+			c.Next()
+			return
+		}
+		for _, perm := range perms {
+			if perm != "" && hasPermission(user, perm) {
+				c.Next()
+				return
+			}
 		}
 		c.Error(goerror.Keyed(http.StatusForbidden, goerror.AuthPermissionDenied, nil))
 		c.Abort()

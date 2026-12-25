@@ -213,6 +213,11 @@ func (s *Service) RequestUpload(c *gin.Context, dto RequestUploadDTO, userID str
 			if existing.UploadRequestHash != requestHash {
 				return nil, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
 			}
+			// Never re-sign a presigned PUT URL for an already-confirmed object,
+			// otherwise the caller can overwrite it and bypass size/quota/checksum checks.
+			if existing.Status != StatusPending {
+				return nil, goerror.Keyed(http.StatusConflict, goerror.IdempotencyConflict, nil)
+			}
 			presigned, signErr := s.s3.GeneratePresignedUploadURL(requestContext(c), existing.Key, existing.MimeType, s.expiresIn())
 			if signErr != nil {
 				return nil, signErr

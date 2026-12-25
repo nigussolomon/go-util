@@ -326,6 +326,8 @@ var defaultRedactedKeys = map[string]bool{
 	"totpsecret": true, "backupcode": true, "backupcodes": true,
 	"recoverycode": true, "recoverycodes": true, "verificationcode": true,
 	"resettoken": true, "idtoken": true, "passcode": true,
+	"webhooksecret": true, "initdata": true, "otp": true, "passphrase": true,
+	"bottoken": true, "signingkey": true, "encryptionkey": true,
 	"authorization": true, "cookie": true, "setcookie": true,
 }
 

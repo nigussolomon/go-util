@@ -98,26 +98,55 @@ function refreshSession() {
   return refreshPromise
 }
 
+let lastPermissionsHash = ""
+let lastPermInvalidateAt = 0
+
+function maybeInvalidatePermissions(
+  meta: unknown,
+  status: number | string | undefined,
+  dispatch: (action: unknown) => unknown,
+) {
+  const response = (meta as { response?: Response } | undefined)?.response
+  const nextHash = response?.headers?.get("X-Permissions-Hash") ?? ""
+  const hashChanged = nextHash !== "" && lastPermissionsHash !== "" && nextHash !== lastPermissionsHash
+  if (nextHash !== "") {
+    lastPermissionsHash = nextHash
+  }
+  if (hashChanged || status === 403) {
+    const now = Date.now()
+    if (now - lastPermInvalidateAt > 500) {
+      lastPermInvalidateAt = now
+      dispatch(api.util.invalidateTags(["Auth"]))
+    }
+  }
+}
+
 export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
-  api,
+  baseQueryApi,
   extraOptions,
 ) => {
-  let result = await rawBaseQuery(args, api, extraOptions)
+  let result = await rawBaseQuery(args, baseQueryApi, extraOptions)
   if (result.error?.status === 401) {
     const url = requestUrl(args)
     if (!isAuthProbe(url) && !sessionKnownInvalid) {
       if (await refreshSession()) {
-        result = await rawBaseQuery(args, api, extraOptions)
+        result = await rawBaseQuery(args, baseQueryApi, extraOptions)
         markSessionValid()
       } else {
         sessionKnownInvalid = true
+        lastPermissionsHash = ""
         authFailureHandler?.()
       }
     } else if (!isAuthProbe(url)) {
       sessionKnownInvalid = true
+      lastPermissionsHash = ""
       authFailureHandler?.()
     }
+  }
+  const url = requestUrl(args)
+  if (!isAuthProbe(url)) {
+    maybeInvalidatePermissions(result.meta, result.error?.status, baseQueryApi.dispatch)
   }
   return result
 }

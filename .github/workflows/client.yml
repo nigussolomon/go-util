@@ -1,0 +1,27 @@
+name: client
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install client dependencies
+        working-directory: ./app/clients
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        working-directory: ./app/clients
+        run: bun run typecheck
+      - name: Build
+        working-directory: ./app/clients
+        run: bun run build

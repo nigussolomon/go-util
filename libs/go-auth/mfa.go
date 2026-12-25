@@ -2,6 +2,7 @@ package goauth
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -170,7 +171,7 @@ func (s *Service) RecoverMFA(identifier, questionKey, answer string) bool {
 	}
 	userID := s.schema.primaryKey(user)
 	var row SecurityAnswer
-	if err := s.db.Where("user_id = ? AND question_key = ?", userID, questionKey).First(&row).Error; err != nil {
+	if err := s.db.Where("user_id = ? AND question_key = ?", fmt.Sprint(userID), questionKey).First(&row).Error; err != nil {
 		return false
 	}
 	if !secretMatches(row.AnswerHash, normalized) {

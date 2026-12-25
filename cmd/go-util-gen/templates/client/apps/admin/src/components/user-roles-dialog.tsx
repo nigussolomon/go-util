@@ -30,7 +30,7 @@ export function UserRolesDialog({
   const [selected, setSelected] = useState<number[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
-  const { data: allRoles } = useGetRolesQuery()
+  const { data: allRoles } = useGetRolesQuery(undefined, { skip: !open })
   const { data: assigned } = useGetUserRolesQuery(user?.id ?? 0, {
     skip: !open || !user,
   })
