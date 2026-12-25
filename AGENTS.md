@@ -90,12 +90,19 @@ Never include `.opencode/` or local environment files in commits.
 
 ### Composition and generation
 
+- **NEVER edit files under `app/` directly.** `app/` is generated output from
+  `cmd/go-util-gen/templates/`. Always edit `libs/*`, `cmd/go-util-gen/`, or
+  `cmd/go-util-gen/templates/` and regenerate with `make gen`. CI enforces this
+  with `make gen-check`.
 - Services belong in `internal/app/registry.go`.
 - Process-level middleware, telemetry providers, and shutdown hooks may be
   initialized in `internal/app/app.go`.
 - Routes belong in `internal/routes/<group>.go`.
 - Generated modules come from hand-written models and the generator; do not
-  hand-edit generated controllers, services, DTOs, or schemas.
+  hand-edit generated controllers, services, DTOs, or routes. Put hand-written
+  indirect ownership (`FindMineQuery`), custom relations, status/approval
+  pipelines, and lifecycle hooks in `<name>.custom.go` (created once and never
+  overwritten by `--force`).
 - Keep demo code and generator templates synchronized.
 - Client apps use RTK Query through `@workspace/api`; never call `fetch` directly.
 - Sessions use httpOnly cookies; never store tokens in JavaScript or

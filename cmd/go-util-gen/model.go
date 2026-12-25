@@ -17,8 +17,13 @@ import (
 //
 //	// @gen:resource orders
 //	// @gen:owner authorId
+//	// @gen:owner-custom true
+//	// @gen:relations Author:User,Project:Project
+//	// @gen:includes Author,Project
 //	// @gen:filters title,status
 //	// @gen:sorts createdAt,title
+//	// @gen:readonly total,approvedAt
+//	// @gen:bypass admin.access,orders.manage
 //	// @gen:table orders
 func parseModel(projectModule, modelPath string) (Module, error) {
 	fset := token.NewFileSet()
@@ -95,9 +100,20 @@ func parseModel(projectModule, modelPath string) (Module, error) {
 		ModelAlias:  alias,
 		Entity:      alias + "." + name,
 		Owner:       annotations["owner"],
+		OwnerCustom: strings.EqualFold(annotations["owner-custom"], "true"),
 		Filters:     splitAnnotation(annotations["filters"]),
 		Sorts:       splitAnnotation(annotations["sorts"]),
+		Includes:    splitAnnotation(annotations["includes"]),
+		ReadOnly:    splitAnnotation(annotations["readonly"]),
+		Bypass:      splitAnnotation(annotations["bypass"]),
+		Relations:   parseRelations(annotations["relations"]),
 	}
+
+	readOnlySet := map[string]bool{}
+	for _, r := range mod.ReadOnly {
+		readOnlySet[strings.ToLower(r)] = true
+	}
+	ownerLower := strings.ToLower(mod.Owner)
 
 	for _, f := range st.Fields.List {
 		if len(f.Names) == 0 {
@@ -122,7 +138,7 @@ func parseModel(projectModule, modelPath string) (Module, error) {
 			strings.Contains(fieldType, "DeletedAt") ||
 			strings.Contains(gormTag, "primaryKey") || strings.Contains(gormTag, "autoCreateTime") ||
 			strings.Contains(gormTag, "autoUpdateTime")
-		if readOnly {
+		if readOnly || readOnlySet[lower] || readOnlySet[strings.ToLower(jsonName)] {
 			continue
 		}
 		if strings.Contains(fieldType, "time.") {
@@ -130,6 +146,10 @@ func parseModel(projectModule, modelPath string) (Module, error) {
 		}
 		field := DTOField{GoName: goName, Type: fieldType, JSON: jsonName, Required: !omitempty}
 		mod.CreateFields = append(mod.CreateFields, field)
+		// Never include the @gen:owner field in UpdateDTO to prevent ownership-transfer over-posting.
+		if ownerLower != "" && (lower == ownerLower || strings.ToLower(jsonName) == ownerLower) {
+			continue
+		}
 		update := field
 		update.Required = false
 		mod.UpdateFields = append(mod.UpdateFields, update)
@@ -156,6 +176,23 @@ func jsonInfo(tag *ast.BasicLit) (name string, omitempty, skip bool) {
 		}
 	}
 	return parts[0], omitempty, false
+}
+
+func parseRelations(value string) []RelationSpec {
+	items := splitAnnotation(value)
+	var out []RelationSpec
+	for _, item := range items {
+		parts := strings.SplitN(item, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		prop := strings.TrimSpace(parts[0])
+		model := strings.TrimSpace(parts[1])
+		if prop != "" && model != "" {
+			out = append(out, RelationSpec{Property: prop, Model: model})
+		}
+	}
+	return out
 }
 
 func splitAnnotation(value string) []string {

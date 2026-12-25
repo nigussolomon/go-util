@@ -50,7 +50,11 @@ Read the companion docs before making changes:
   Answers to security
   questions are hashed server-side and used only for account recovery.
 - Impersonation is read-only and portal-scoped; mutation buttons must be wrapped
-  in `<Can mutation>` and pages gated by `PAGE_PERMISSIONS`.
+  in `<Can permission="..." mutation>` and pages gated by `ROUTE_PERMISSIONS`.
+- Permission reactivity: `getMe` and `getPermissions` provide tag `"Auth"` (never `"User"`).
+  Every role/permission mutation must invalidate `"Auth"`. `baseQueryWithReauth` automatically
+  invalidates `"Auth"` whenever `X-Permissions-Hash` changes or a `403` is returned.
+- Strict least-privilege: `admin.impersonate` is NEVER implicitly granted by `admin.access`.
 - Google social login is opt-in via env credentials; buttons must stay hidden
   when `googleEnabled` is false, and linking is by verified email only.
 - API key secrets are shown once at creation — never store or display them

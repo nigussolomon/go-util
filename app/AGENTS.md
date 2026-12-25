@@ -8,7 +8,22 @@ Read `skill.md` in this directory for the full contract.
   controller, and `<name>.dto.go` in separate files.
 - DTOs belong only in `<name>.dto.go`; run `make zod` for frontend schemas.
 - Add modules from hand-written Go models with `./tools/gen module ./internal/model/<name>.go`;
-  never hand-write a controller, service, route, or DTO file.
+  never hand-edit generated `<name>.service.go`, `<name>.controller.go`, `<pkg>.dto.go`, or route files.
+- **Extend generated modules ONLY in `<name>.custom.go`** (`configureCustomOptions`),
+  which is generated once and NEVER overwritten by `--force`. Put indirect ownership
+  (`opts.FindMineQuery`), custom `opts.Relations`, `StatusPipeline`, `ApprovalPipeline`,
+  and lifecycle `opts.Hooks` there.
+- **Model `@gen:*` annotations** (place line comments above the struct):
+  - `// @gen:resource orders` — API route segment & permission prefix
+  - `// @gen:table orders` — database table name
+  - `// @gen:owner authorId` — direct owner FK (auto-excluded from `UpdateDTO`, enables `EnforceOwnership: true`)
+  - `// @gen:owner-custom true` — enables `EnforceOwnership: true` when ownership is indirect; implement `opts.FindMineQuery` in `<name>.custom.go`
+  - `// @gen:relations Author:User,Project:Project` — wires `gocrud.Relation` entries
+  - `// @gen:includes Author,Project` — wires `AllowedIncludes`
+  - `// @gen:filters title,status` — wires `AllowedFilters`
+  - `// @gen:sorts createdAt,title` — wires `AllowedSortFields`
+  - `// @gen:readonly total,approvedAt` — excludes fields from both `CreateDTO` and `UpdateDTO`
+  - `// @gen:bypass admin.access,orders.manage` — sets `OwnershipBypassPermissions`
 - Library option builders live in `internal/app/util-config/`.
 - Notification features come from `go-notify`; enable with `--with-notify` and
   configure only in `internal/app/util-config/config_notify.go`. Never
@@ -40,8 +55,12 @@ Read `skill.md` in this directory for the full contract.
 - Client is Bun-only: apps consume `@workspace/api`, `@workspace/auth`, `@workspace/ui`, and `@workspace/schemas`.
 - No direct `fetch` in apps; all integrations are RTK Query slices in `packages/api`.
 - Sessions are httpOnly cookies; never store tokens in JS or `localStorage`.
-- The sidebar config lives in `clients/apps/web/src/config/sidebar.tsx`; keep the dashboard page empty.
+- The sidebar config lives in `clients/apps/admin/src/config/sidebar.tsx`.
 - Admin pages use the shared `DataTable`; put column config in pages, server search in `@workspace/api`.
+- Every mutation button in UI MUST be wrapped in `<Can permission="..." mutation>`.
+- `getMe` and `getPermissions` provide tag `"Auth"` (NOT `"User"`); every role/permission
+  mutation invalidates `"Auth"`, and `baseQueryWithReauth` auto-invalidates `"Auth"` on
+  `X-Permissions-Hash` changes or `403` responses.
 - Zod schemas in `clients/packages/schemas` are generated; never hand-edit them.
 - When adding a module: service → controller → registry field → route file.
 

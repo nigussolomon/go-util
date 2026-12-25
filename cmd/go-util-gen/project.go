@@ -27,21 +27,31 @@ type DTOField struct {
 	Required bool   `yaml:"required,omitempty"`
 }
 
+type RelationSpec struct {
+	Property string `yaml:"property"`
+	Model    string `yaml:"model"`
+}
+
 type Module struct {
-	Name         string     `yaml:"name"`
-	Package      string     `yaml:"package"`
-	Resource     string     `yaml:"resource"`
-	Table        string     `yaml:"table"`
-	ModelPath    string     `yaml:"modelPath"`
-	ModelImport  string     `yaml:"modelImport"`
-	ModelAlias   string     `yaml:"modelAlias"`
-	Entity       string     `yaml:"entity"`
-	Owner        string     `yaml:"owner,omitempty"`
-	Filters      []string   `yaml:"filters,omitempty"`
-	Sorts        []string   `yaml:"sorts,omitempty"`
-	NeedsTime    bool       `yaml:"needsTime,omitempty"`
-	CreateFields []DTOField `yaml:"createFields,omitempty"`
-	UpdateFields []DTOField `yaml:"updateFields,omitempty"`
+	Name         string         `yaml:"name"`
+	Package      string         `yaml:"package"`
+	Resource     string         `yaml:"resource"`
+	Table        string         `yaml:"table"`
+	ModelPath    string         `yaml:"modelPath"`
+	ModelImport  string         `yaml:"modelImport"`
+	ModelAlias   string         `yaml:"modelAlias"`
+	Entity       string         `yaml:"entity"`
+	Owner        string         `yaml:"owner,omitempty"`
+	OwnerCustom  bool           `yaml:"ownerCustom,omitempty"`
+	Filters      []string       `yaml:"filters,omitempty"`
+	Sorts        []string       `yaml:"sorts,omitempty"`
+	Relations    []RelationSpec `yaml:"relations,omitempty"`
+	Includes     []string       `yaml:"includes,omitempty"`
+	ReadOnly     []string       `yaml:"readOnly,omitempty"`
+	Bypass       []string       `yaml:"bypass,omitempty"`
+	NeedsTime    bool           `yaml:"needsTime,omitempty"`
+	CreateFields []DTOField     `yaml:"createFields,omitempty"`
+	UpdateFields []DTOField     `yaml:"updateFields,omitempty"`
 }
 
 // ClientConfig controls the generated client monorepo.

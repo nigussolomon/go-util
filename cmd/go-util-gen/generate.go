@@ -271,6 +271,7 @@ func moduleTemplateTargets(mod Module) []templateTarget {
 	return []templateTarget{
 		{"module/dto.go.tmpl", filepath.Join("internal/app/modules", mod.Package, mod.Package+".dto.go")},
 		{"module/service.go.tmpl", filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".service.go")},
+		{"module/custom.go.tmpl", filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".custom.go")},
 		{"module/controller.go.tmpl", filepath.Join("internal/app/modules", mod.Package, lowerFirst(mod.Name)+".controller.go")},
 		{"module/routes.go.tmpl", filepath.Join("internal/routes", mod.Package+".go")},
 	}
@@ -332,8 +333,16 @@ func writeModuleFiles(p Project, mod Module, outDir string, force, dryRun bool) 
 	}
 
 	// Target module files respect --force so existing modules aren't clobbered.
+	// custom.go.tmpl is an extension seam created ONCE and never overwritten.
 	for _, item := range moduleTargets {
-		if err := writeRendered(item.rel, item.target, moduleData{Project: p, Module: mod}, force); err != nil {
+		allowOverwrite := force
+		if item.rel == "module/custom.go.tmpl" {
+			if _, err := os.Stat(filepath.Join(outDir, item.target)); err == nil {
+				continue
+			}
+			allowOverwrite = false
+		}
+		if err := writeRendered(item.rel, item.target, moduleData{Project: p, Module: mod}, allowOverwrite); err != nil {
 			return nil, err
 		}
 	}

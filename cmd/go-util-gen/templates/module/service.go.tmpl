@@ -11,24 +11,42 @@ import (
 // Service is the go-crud service for [[ .Module.Name ]].
 type Service = gocrud.Service[ [[ .Module.ModelAlias ]].[[ .Module.Name ]], Create[[ .Module.Name ]]DTO, Update[[ .Module.Name ]]DTO]
 
-// NewService wires ownership, filters, and sorting from the model annotations.
+// NewService wires ownership, filters, sorting, relations, and custom options.
 func NewService(db *gorm.DB, auditSvc *gocrud.AuditService, requireCreateIdempotency bool) *Service {
-	service := gocrud.New[ [[ .Module.ModelAlias ]].[[ .Module.Name ]], Create[[ .Module.Name ]]DTO, Update[[ .Module.Name ]]DTO](db, gocrud.Options[ [[ .Module.ModelAlias ]].[[ .Module.Name ]]]{
+	opts := gocrud.Options[ [[ .Module.ModelAlias ]].[[ .Module.Name ]]]{
 [[- if .Module.Filters ]]
 		AllowedFilters: []string{[[ range $i, $f := .Module.Filters ]][[ if $i ]], [[ end ]]"[[ $f ]]"[[ end ]]},
 [[- end ]]
 [[- if .Module.Sorts ]]
 		AllowedSortFields: []string{[[ range $i, $f := .Module.Sorts ]][[ if $i ]], [[ end ]]"[[ $f ]]"[[ end ]]},
 [[- end ]]
+[[- if .Module.Includes ]]
+		AllowedIncludes: []string{[[ range $i, $f := .Module.Includes ]][[ if $i ]], [[ end ]]"[[ $f ]]"[[ end ]]},
+[[- end ]]
+[[- if .Module.Relations ]]
+		Relations: []gocrud.Relation{
+[[- range .Module.Relations ]]
+			{Property: "[[ .Property ]]", Repo: db.Model(&[[ $.Module.ModelAlias ]].[[ .Model ]]{})},
+[[- end ]]
+		},
+[[- end ]]
 [[- if .Module.Owner ]]
 		UserOwnershipField: "[[ .Module.Owner ]]",
 		EnforceOwnership:   true,
+[[- else if .Module.OwnerCustom ]]
+		EnforceOwnership:   true,
 [[- end ]]
+[[- if .Module.Bypass ]]
+		OwnershipBypassPermissions: []string{[[ range $i, $p := .Module.Bypass ]][[ if $i ]], [[ end ]]"[[ $p ]]"[[ end ]]},
+[[- else ]]
 		OwnershipBypassPermissions: []string{"admin.access"},
-		SuperAdminPermission:       "admin.access",
-		AuditService:               auditSvc,
-		Idempotency:                gocrud.IdempotencyOptions{Required: requireCreateIdempotency, Store: gocrud.GORMIdempotencyStore{}},
-	})
+[[- end ]]
+		SuperAdminPermission: "admin.access",
+		AuditService:         auditSvc,
+		Idempotency:          gocrud.IdempotencyOptions{Required: requireCreateIdempotency, Store: gocrud.GORMIdempotencyStore{}},
+	}
+	configureCustomOptions(db, &opts)
+	service := gocrud.New[ [[ .Module.ModelAlias ]].[[ .Module.Name ]], Create[[ .Module.Name ]]DTO, Update[[ .Module.Name ]]DTO](db, opts)
 	service.RegisterAuditHandler(gocrud.ConsoleHandler{})
 	service.SetDisplayNames("[[ lower .Module.Name ]]", "[[ .Module.Package ]]", "")
 	return service

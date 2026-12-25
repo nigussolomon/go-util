@@ -1,0 +1,45 @@
+package [[ .Module.Package ]]
+
+import (
+	gocrud "github.com/nigussolomon/go-util/libs/go-crud"
+	"gorm.io/gorm"
+
+	[[ .Module.ModelAlias ]] "[[ .Module.ModelImport ]]"
+)
+
+// configureCustomOptions is generated ONCE and NEVER overwritten by
+// `go-util-gen module --force`. Put hand-written domain rules here:
+//
+// 1. Indirect ownership (when no single UserOwnershipField exists):
+//
+//	opts.FindMineQuery = func(db *gorm.DB, user *gocrud.OwnershipUser) *gorm.DB {
+//		return db.Where(
+//			"project_id IN (SELECT project_id FROM project_members WHERE user_id = ?)",
+//			user.ID,
+//		)
+//	}
+//
+// 2. Custom relations (or use @gen:relations Prop:Model on the model struct):
+//
+//	opts.Relations = append(opts.Relations, gocrud.Relation{
+//		Property: "Author",
+//		Repo:     db.Model(&[[ .Module.ModelAlias ]].User{}),
+//	})
+//
+// 3. Status / Approval pipelines:
+//
+//	opts.StatusPipeline = &gocrud.StatusPipeline{
+//		Field:   "Status",
+//		Initial: "draft",
+//		Transitions: []gocrud.StatusTransition{
+//			{From: "draft", To: []string{"pending"}},
+//			{From: "pending", To: []string{"approved", "rejected"}, Permission: "[[ .Module.Resource ]].approve"},
+//		},
+//	}
+//
+// 4. Lifecycle hooks (BeforeCreate / AfterCreate / BeforeUpdate / AfterDelete):
+//
+//	opts.Hooks.BeforeCreate = []gocrud.Hook[ [[ .Module.ModelAlias ]].[[ .Module.Name ]] ]{ ... }
+func configureCustomOptions(db *gorm.DB, opts *gocrud.Options[ [[ .Module.ModelAlias ]].[[ .Module.Name ]] ]) {
+	_, _ = db, opts
+}
