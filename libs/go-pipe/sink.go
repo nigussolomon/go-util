@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"sort"
+	"sync"
 	"time"
 
 	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
@@ -54,8 +55,14 @@ func newSink(db *gorm.DB, def PipeDefinition, secrets Secrets, pipeID string, ns
 	return &sink{db: db, ns: ns, pipeID: pipeID, def: def, secrets: secrets, encCols: cols}
 }
 
+// ensureTableMu serializes DDL baseline checks across concurrent split-stream
+// goroutines sharing the same SQLite/Postgres DataDB.
+var ensureTableMu sync.Mutex
+
 // EnsureTable creates the landing table (idempotent) and the quarantine table.
 func (s *sink) EnsureTable(ctx context.Context) error {
+	ensureTableMu.Lock()
+	defer ensureTableMu.Unlock()
 	if err := s.ns.db.WithContext(ctx).Exec(landingTableDDLIn(s.def, s.ns)).Error; err != nil {
 		return keyed(500, PipeSinkConflict, map[string]any{"reason": "operation failed"})
 	}

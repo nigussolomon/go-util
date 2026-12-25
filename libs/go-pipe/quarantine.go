@@ -3,6 +3,7 @@ package gopipe
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	migrate "github.com/nigussolomon/go-util/libs/go-migrate"
@@ -29,12 +30,15 @@ func (quarantineRow) TableName() string { return "pipe_quarantine" }
 
 // quarantine persists rejected records for a pipe run.
 type quarantine struct {
+	mu sync.Mutex
 	db *gorm.DB
 }
 
 func newQuarantine(db *gorm.DB) *quarantine { return &quarantine{db: db} }
 
 func (q *quarantine) ensure(ctx context.Context) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	return migrate.Baseline(q.db.WithContext(ctx), &quarantineRow{})
 }
 

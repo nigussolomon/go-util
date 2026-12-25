@@ -101,6 +101,11 @@ func (m *namespaceManager) For(ctx context.Context, pipeID string) (*namespace, 
 		if err != nil {
 			return nil, err
 		}
+		// Serialize connections on per-pipe SQLite namespaces so concurrent
+		// split-stream runs never race on schema creation or write locks.
+		if sqlDB, err := db.DB(); err == nil {
+			sqlDB.SetMaxOpenConns(1)
+		}
 		ns := &namespace{id: key, db: db, dialect: m.dialect}
 		m.dbs[key] = ns
 		return &namespace{id: ns.id, db: ns.db, schema: ns.schema, dialect: ns.dialect}, nil

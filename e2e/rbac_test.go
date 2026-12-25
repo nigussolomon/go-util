@@ -308,8 +308,10 @@ func TestU10_RestrictedRole(t *testing.T) {
 
 // K1/K2/K3/K4a/K4b: API-key lifecycle and authentication.
 func TestK_APIKeys(t *testing.T) {
+	apiRoleID := roleIDByName(t, "api")
 	// K1: create a key (raw key appears here and ONLY here).
-	code, m, _ := reqExempt(http.MethodPost, "/api/auth/api-keys", adminTok(), `{"name":"e2e-key"}`)
+	code, m, _ := reqExempt(http.MethodPost, "/api/auth/api-keys", adminTok(),
+		fmt.Sprintf(`{"name":"e2e-key","roleIds":[%s]}`, apiRoleID))
 	if code != http.StatusCreated {
 		t.Fatalf("create api key -> %d: %v", code, m)
 	}
@@ -321,7 +323,6 @@ func TestK_APIKeys(t *testing.T) {
 		t.Errorf("api key looks malformed: %q", rawKey)
 	}
 	keyID := dataID(m)
-	apiRoleID := roleIDByName(t, "api")
 
 	// K4a: assign the seeded api role; API keys may only carry api-type roles.
 	ac, am, _ := req(http.MethodPost, "/api/auth/api-keys/"+keyID+"/roles/"+apiRoleID, adminTok(), "")
