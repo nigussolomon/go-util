@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -63,6 +64,8 @@ export function AuthProvider({
 }) {
   const dispatch = useAppDispatch()
   const [status, setStatus] = useState<AuthStatus>("checking")
+  const statusRef = useRef<AuthStatus>("checking")
+  statusRef.current = status
   const [mfaRequired, setMfaRequired] = useState(false)
   const [mfaIdentifier, setMfaIdentifier] = useState("")
   const [loginRequest] = useLoginMutation()
@@ -77,8 +80,9 @@ export function AuthProvider({
     isError: meError,
     refetch,
   } = useGetMeQuery(undefined, {
-    refetchOnFocus: true,
-    refetchOnReconnect: true,
+    skip: status === "out",
+    refetchOnFocus: status === "in",
+    refetchOnReconnect: status === "in",
   })
   const { data: perms, refetch: refetchPerms } = useGetPermissionsQuery(undefined, {
     skip: status !== "in",
@@ -186,8 +190,11 @@ export function AuthProvider({
   useEffect(() => {
     setAuthFailureHandler(() => {
       markSessionInvalid()
-      dispatch(api.util.resetApiState())
+      const wasSignedIn = statusRef.current === "in"
       setStatus("out")
+      if (wasSignedIn) {
+        dispatch(api.util.resetApiState())
+      }
     })
     return () => setAuthFailureHandler(null)
   }, [dispatch])
