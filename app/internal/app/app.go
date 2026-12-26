@@ -135,6 +135,7 @@ func New(cfg config.Config, db *gorm.DB) (*gin.Engine, func() error, error) {
 	}))
 	router.Use(gin.Recovery())
 	router.Use(goaudit.Middleware(registry.AuditSink, goaudit.Options{Logger: logger}))
+	router.Use(registry.Auth.CSRFMiddleware(nil))
 	router.Use(goerror.LocalizedErrorHandler(goerror.Options{
 		Debug: cfg.Debug, Logger: logger, DefaultLang: "en", SupportedLangs: []string{"en"},
 	}))

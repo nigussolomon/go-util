@@ -47,6 +47,8 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	if enabled(s, "me") {
 		rg.GET("/me", jwt, s.handleMe)
 		rg.GET("/me/permissions", jwt, s.handleMePermissions)
+		rg.GET("/me/sessions", jwt, s.handleListMySessions)
+		rg.DELETE("/me/sessions/:sessionId", jwt, s.handleRevokeMySession)
 	}
 	if enabled(s, "update-password") {
 		rg.POST("/update-password", jwt, s.handleUpdatePassword)
@@ -190,6 +192,44 @@ func abortError(c *gin.Context, err error) {
 // @Failure      409 {object} goerror.AppError "Email already registered"
 // @Failure      403 {object} goerror.AppError "Registration is disabled"
 // @Router       /auth/register [post]
+func (s *Service) isCookieBrowserRequest(c *gin.Context) bool {
+	return s.opts.Cookies != nil && c.GetHeader("X-Portal-Id") != ""
+}
+
+func (s *Service) authTokenPayload(c *gin.Context, tokens Tokens) any {
+	if s.isCookieBrowserRequest(c) {
+		return map[string]any{"authenticated": true}
+	}
+	return tokens
+}
+
+func (s *Service) handleListMySessions(c *gin.Context) {
+	user, err := userFromContext(c)
+	if err != nil {
+		abortError(c, err)
+		return
+	}
+	sessions, err := s.ListUserSessions(fmt.Sprint(user.ID))
+	if err != nil {
+		abortError(c, err)
+		return
+	}
+	respond(c, http.StatusOK, "Sessions fetched successfully", sessions)
+}
+
+func (s *Service) handleRevokeMySession(c *gin.Context) {
+	user, err := userFromContext(c)
+	if err != nil {
+		abortError(c, err)
+		return
+	}
+	if err := s.RevokeUserSession(fmt.Sprint(user.ID), c.Param("sessionId")); err != nil {
+		abortError(c, err)
+		return
+	}
+	respond(c, http.StatusOK, "Session revoked successfully", nil)
+}
+
 func (s *Service) handleRegister(c *gin.Context) {
 	tokens, err := s.Register(c)
 	if err != nil {
@@ -199,7 +239,7 @@ func (s *Service) handleRegister(c *gin.Context) {
 	}
 	s.emitAudit(c, "register", true)
 	s.setSessionCookies(c, tokens)
-	respond(c, http.StatusCreated, "User registered successfully", tokens)
+	respond(c, http.StatusCreated, "User registered successfully", s.authTokenPayload(c, tokens))
 }
 
 // handleLogin godoc
@@ -227,7 +267,7 @@ func (s *Service) handleLogin(c *gin.Context) {
 	}
 	s.emitAudit(c, "login", true)
 	s.setSessionCookies(c, tokens)
-	respond(c, http.StatusOK, "Login successful", tokens)
+	respond(c, http.StatusOK, "Login successful", s.authTokenPayload(c, tokens))
 }
 
 // handleRefresh godoc
@@ -249,7 +289,7 @@ func (s *Service) handleRefresh(c *gin.Context) {
 	}
 	s.emitAudit(c, "refresh", true)
 	s.setSessionCookies(c, tokens)
-	respond(c, http.StatusOK, "Token refreshed successfully", tokens)
+	respond(c, http.StatusOK, "Token refreshed successfully", s.authTokenPayload(c, tokens))
 }
 
 // handleLogout godoc

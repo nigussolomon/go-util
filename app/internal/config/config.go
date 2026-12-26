@@ -292,6 +292,12 @@ func Load() (Config, error) {
 			cfg.S3SecretKey = "minioadmin"
 		}
 	} else {
+		if cfg.Debug {
+			return Config{}, errors.New("config: DEBUG must be false outside APP_ENV=dev")
+		}
+		if cfg.SeedDemoData {
+			return Config{}, errors.New("config: SEED_DEMO_DATA must be false outside APP_ENV=dev")
+		}
 		if cfg.DatabaseDSN == "" {
 			return Config{}, errors.New("config: DATABASE_DSN is required outside APP_ENV=dev")
 		}
@@ -300,6 +306,16 @@ func Load() (Config, error) {
 		}
 		if len(cfg.RefreshSecret) < 32 {
 			return Config{}, errors.New("config: REFRESH_TOKEN_SECRET must be at least 32 bytes outside APP_ENV=dev")
+		}
+		if cfg.JWTSecret == cfg.RefreshSecret {
+			return Config{}, errors.New("config: JWT_SECRET and REFRESH_TOKEN_SECRET must be distinct outside APP_ENV=dev")
+		}
+		if cfg.JWTSecret == "dev-only-jwt-secret-do-not-use-in-production-32b" ||
+			cfg.RefreshSecret == "dev-only-refresh-secret-do-not-use-in-prod-32b" {
+			return Config{}, errors.New("config: dev-only JWT secrets are forbidden outside APP_ENV=dev")
+		}
+		if cfg.ImpersonationEnabled && len(cfg.ImpersonationKey) < 32 {
+			return Config{}, errors.New("config: IMPERSONATION_KEY must be at least 32 bytes when enabled outside APP_ENV=dev")
 		}
 	}
 

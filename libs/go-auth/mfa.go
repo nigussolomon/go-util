@@ -135,7 +135,7 @@ func (s *Service) SaveSecurityAnswers(userID string, inputs []SecurityAnswerInpu
 			return goerror.Keyed(http.StatusBadRequest, goerror.ValidationFailed, nil)
 		}
 		seen[input.QuestionKey] = true
-		hash, err := hashSecret(answer)
+		hash, err := hashPassword(answer)
 		if err != nil {
 			return err
 		}

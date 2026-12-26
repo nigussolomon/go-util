@@ -301,9 +301,14 @@ func (s *Service) rotateSession(claims *TokenClaims) (Tokens, error) {
 	if session.RevokedAt != nil {
 		return Tokens{}, errInvalidToken
 	}
-	// Re-verify the presented nonce against the hash we are about to swap. This
-	// makes the operation safe even if the caller's validation happened earlier.
+	// Re-verify the presented nonce against the hash we are about to swap. If a
+	// validly signed refresh token fails nonce match on an active session, assume
+	// token reuse/theft and revoke the session immediately.
 	if !s.nonceMatches(session.RefreshHash, claims.Nonce) {
+		now := time.Now().UTC()
+		_ = s.db.Model(&Session{}).
+			Where("id = ? AND user_id = ? AND revoked_at IS NULL", uint(sid), claims.UserID).
+			Update("revoked_at", &now).Error
 		return Tokens{}, errInvalidToken
 	}
 

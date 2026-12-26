@@ -97,6 +97,10 @@ func (s *Service) LoginWithOTP(c *gin.Context) (Tokens, error) {
 	if !s.isActive(user) {
 		return Tokens{}, invalidCredentials()
 	}
+	// Never allow passwordless OTP login to downgrade an MFA-enabled account.
+	if s.mfaEnabled(user) {
+		return Tokens{}, invalidCredentials()
+	}
 
 	opts := s.opts.OTP
 	codeField, expiresField, attemptsField, _, lockField, _ := s.otpFields()
