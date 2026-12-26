@@ -599,8 +599,8 @@ func atoiSafe(s string) int {
 			return 0
 		}
 		n = n*10 + int(r-'0')
-		if n > 1_000_000 {
-			return 0
+		if n > 200 {
+			return 200
 		}
 	}
 	return n
