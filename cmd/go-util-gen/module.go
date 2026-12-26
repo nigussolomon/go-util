@@ -218,6 +218,14 @@ func loadManifest(path string) (Project, error) {
 				m.Entity = unquote(value)
 			case "owner":
 				m.Owner = unquote(value)
+			case "ownerCustom":
+				m.OwnerCustom, _ = strconv.ParseBool(value)
+			case "includes":
+				m.Includes = parseInlineList(value)
+			case "readOnly":
+				m.ReadOnly = parseInlineList(value)
+			case "bypass":
+				m.Bypass = parseInlineList(value)
 			case "filters":
 				m.Filters = parseInlineList(value)
 			case "sorts":
