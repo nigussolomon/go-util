@@ -126,6 +126,17 @@ export const authEndpoints = api.injectEndpoints({
       query: () => "/auth/me/permissions",
       providesTags: ["Auth"],
     }),
+    resendVerification: builder.mutation<unknown, { identifier?: string; email?: string }>({
+      query: (body) => ({ url: "/auth/verify/resend", method: "POST", body }),
+    }),
+    getMySessions: builder.query<{ data?: Array<{ id: number; userAgent?: string; ip?: string; createdAt?: string; lastUsedAt?: string }> }, void>({
+      query: () => "/auth/me/sessions",
+      providesTags: ["Auth"],
+    }),
+    revokeMySession: builder.mutation<unknown, number | string>({
+      query: (sessionId) => ({ url: `/auth/me/sessions/${sessionId}`, method: "DELETE" }),
+      invalidatesTags: ["Auth"],
+    }),
   }),
 })
 
@@ -139,6 +150,9 @@ export const {
   useLogoutMutation,
   useGetMeQuery,
   useGetPermissionsQuery,
+  useResendVerificationMutation,
+  useGetMySessionsQuery,
+  useRevokeMySessionMutation,
   useGetAuthConfigQuery,
   useGetOAuthConnectionsQuery,
   useUnlinkOAuthMutation,
